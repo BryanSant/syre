@@ -12,7 +12,8 @@ rules keep it on the work that needs judgment:
   is in the timeline.
 
 Code: `internal/protocol/exec.go` (messages), `internal/worker/control_exec.go` (syred's
-supervisor), `internal/controller/fleet_exec.go` (the tool), `internal/fleetapi/exec.go` (its
+supervisor), `internal/worker/exec_host.go` (the process that hosts a command),
+`internal/controller/fleet_exec.go` (the tool), `internal/fleetapi/exec.go` (its
 schema), `internal/controller/batch_barrier.go` (dispatch batches),
 `internal/worker/chat/manager.go` `restrictOrchestrator` (no local tools).
 
@@ -43,12 +44,13 @@ event in the timeline.
 
 ### Limits: the machine enforces them
 
-`timeout_seconds` is required (1 to 86400), unless the run has check-ins (below). syred starts the command in its own process
-group and kills the whole tree at that limit (`timed_out`), after `idle_timeout_seconds`
-without a byte of output when that is set (`stalled`), on cancel (`canceled`) and when syred
-stops (`canceled`). The limits are timers in syred: they hold with the hub asleep, the link
-down or the Orchestrator's chat closed. A machine runs at most 32 commands at once and
-refuses the next (`rejected`).
+`timeout_seconds` is required (1 to 86400), unless the run has check-ins (below). The
+command runs in its own process group, and its whole tree is killed at that limit
+(`timed_out`), after `idle_timeout_seconds` without a byte of output when that is set
+(`stalled`) and on cancel (`canceled`). The limits are timers in the command's host process
+on the machine (below): they hold with the hub asleep, the link down, the Orchestrator's
+chat closed, or syred stopped. A machine runs at most 32 commands at once and refuses the
+next (`rejected`).
 
 ### Check-ins: for the job no limit fits
 
@@ -65,7 +67,9 @@ the need for a limit:
   otherwise does nothing.
 * **A check-in kills nothing.** A pulse that finds the Orchestrator rate-limited, asleep or
   closed costs only that check-in; the next one comes at the next interval. The job dies of
-  a limit it was given, a cancel, or syred stopping, never of a late answer.
+  a limit it was given or a cancel, never of a late answer.
+* Check-ins fall at whole intervals from the command's start. A syred that restarts sends
+  the next one when it is due: it neither starts the interval again nor repeats one.
 * Check-ins are not spooled: one from an hour ago says nothing now.
 
 Each check-in is a turn of the Orchestrator's model, so the interval is 5 minutes at least
@@ -96,15 +100,77 @@ and the fleet timeline, and wake no Orchestrator chat ([autopilot.md](autopilot.
 
 A result carries the **tail** of each stream: 4 KiB by default, `max_output_bytes` up to
 32 KiB, cut at a line start and at a UTF-8 boundary, with known secret shapes redacted.
-syred keeps only that much per stream. Long output belongs in a file on the machine, read in
-part by a second command.
+The machine keeps little more than that per stream (an output file that passes 128 KiB is
+cut back to its last 32 KiB). Long output belongs in a file on the machine, read in part by
+a second command.
 
 ### The hub keeps no record
 
 An exec id is `x-<machine short id>-<8 hex>`: `status` and `cancel` route by the id alone,
 and the end event carries the asking chat's id (syred got it with the run). A hub restart
 loses nothing. syred keeps a finished command for an hour (200 at most) so its result can
-still be read; after that its id is `unknown`.
+still be read; after that its directory is removed and its id is `unknown`.
+
+### Commands outlive syred
+
+A Syre update restarts syred, and a job of three days must not die of it. So syred does not
+own a command. For each one it starts a **host**: the syred binary run as
+`syred exec-host --dir <run dir>`, detached, which starts the command as its child,
+enforces the limits, and records the end. syred stopping, restarting or crashing ends no
+command.
+
+The host and syred share no socket, only the files of the command's directory,
+`<state dir>/exec/<worker id>/<exec id>/`:
+
+| File | Written by | What |
+|---|---|---|
+| `request.json` | syred, before it starts the host | the `exec.run` payload, the resolved shell invocation and folder |
+| `lock` | the host | locked for as long as the host lives (`internal/filelock`): a pid can be reused, a lock cannot |
+| `state.json` | the host, each time through a temporary file renamed over it | at the start: `version`, `holder_pid`, `child_pid`, `started_at`, status `running`; at the end: the status, `exit_code`, `ended_at`, `duration_ms`, `error` |
+| `stdout.log`, `stderr.log` | the host | the command's output, bounded as above. The last output time is the newer of their two change times |
+| `cancel` | syred | asks the host to kill the tree; the host looks every 200 ms and ends as `canceled` |
+| `detached` | syred | `exec.run` was answered as `running`: the end is owed as `exec.event` |
+| `reported` | syred | the end was delivered, in the answer to `exec.run` or as `exec.event` |
+
+The command's environment is the host's own: syred starts the host with it, so it is in no
+file.
+
+syred's supervisor is a watcher over these directories. `exec.run` writes the request,
+starts the host and waits for `state.json` to say the command ended; `exec.status` reads the
+state and the tails of the two files; `exec.cancel` writes `cancel`. Check-ins stay in syred.
+
+**Adoption.** A syred that starts reads every directory:
+
+* the state says `running` and the host holds its lock: the command is adopted. It counts
+  against the 32, answers `status` and `cancel`, gets its check-ins, and its end is reported
+  with `exec.event` to the chat in `request.json`;
+* the command ended while no syred ran, and there is no `reported`: its `exec.event` is
+  sent now. With `reported`, it is only kept for `status`;
+* the host is gone and the state has no end: the command is `failed` ("its host process
+  died"). Nothing enforces its limits any more, so what is left of its tree is killed. A
+  process is killed by an id read from a file only when it started at the time the record
+  says: ids are reused, most of all after a reboot.
+
+`reported` is written after the event is handed to the spool, so an end is told once across
+restarts (twice only if syred dies between the two).
+
+**Another version's record.** `version` in `state.json` is 1. A syred that finds any other
+number does not read the rest: it kills that host and that command's tree by the two ids
+(which every version keeps, with `version` and `started_at`), and reports the command
+`canceled`, saying that a Syre update changed how commands are hosted. There is no reader
+for an older format.
+
+**Service managers.** The host must not die with the service that runs syred:
+
+* systemd: the unit Syre writes has `KillMode=mixed`, which kills every process left in the
+  unit's control group when syred exits. A syred run by a systemd unit therefore starts each
+  host in a user scope of its own (`systemd-run --user --scope`), outside that group. If the
+  scope cannot be made the host starts without one, and then lives only as long as the unit;
+* launchd: a host is in a session of its own (`setsid`), which launchd leaves alone when
+  the job ends;
+* Windows: a host is in a new process group with a hidden console of its own, and leaves
+  syred's job when the job allows it. A Scheduled Task's job does not allow it, and does
+  not end its processes either when the task ends.
 
 ## Dispatch batches (`manage_work action=dispatch batch_notify=on_all_done_or_failure`)
 

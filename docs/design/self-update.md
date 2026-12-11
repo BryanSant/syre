@@ -9,8 +9,9 @@ choose *when* (Update now, or let busy machines finish first, until a deadline).
 - **No drain and no overlapping daemons.** An update restarts the hub and each syred.
   Running two syred generations at once (active and draining connections, a supervisor, a
   mixed-version window) was rejected: at several releases a week its complexity would run
-  on every update. If losing work at a restart ever matters enough, the answer is a
-  per-session shim (SYR-JYCS4), not a drain.
+  on every update. Where losing work at a restart matters, the answer is a process per
+  session that outlives syred (SYR-JYCS4), not a drain. Fleet commands have one
+  (`fleet-exec.md`, "Commands outlive syred"); agent sessions and terminal tasks do not yet.
 - **The hub updates at once.** A hub restart interrupts nothing: agent sessions live in
   syred, the spool covers the link, browsers reconnect. The quiet window is for syreds.
 - **Agents are not warned ahead.** Their state is already on disk, and a warning costs
@@ -102,7 +103,8 @@ being release builds) is **closed to new work**:
   They are sent as soon as the machine is back on the new version.
 
 Each such machine is updated **when it is idle** (no running turns, terminal tasks or
-background jobs), or at the **deadline** (`update.deadline_minutes`, default 10, counted
+background jobs; a running fleet command does not count, since the update does not stop
+it), or at the **deadline** (`update.deadline_minutes`, default 10, counted
 from when the hub started on the new version, kept across hub restarts), or at once with
 **Update now**. The hub sends `worker.update`, and syred (`internal/worker/daemon_update.go`)
 then:
@@ -122,7 +124,9 @@ then:
    with each busy chat's last activity: the running tool call, background shells,
    sub-agents, and the terminal tasks), cancels each running turn with the agent's own
    interrupt, waits up to 10 s for it to end, closes every agent process, stops the
-   terminal tasks;
+   terminal tasks. Fleet commands (`fleet_exec`) are left running: each has a host process
+   of its own, and the syred that starts next adopts them (`fleet-exec.md`). Only a release
+   that changes how commands are hosted ends them, as `canceled`;
 5. swaps its binary (keeping the old one for the rollback watch), reports `restarting`, and
    restarts the same way as the hub.
 
