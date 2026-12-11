@@ -44,8 +44,9 @@ interface ActivitySpinnerProps {
 }
 
 /**
- * The activity spinner (style A): the avatar fill is the machine and how hot it runs,
- * the ring around it is what the agent is doing.
+ * The activity spinner (style A): the avatar fill is load (the machine's, or on a
+ * pipeline session row the session's own share of it), the ring around it is what the
+ * agent is doing.
  */
 export function ActivitySpinner(props: ActivitySpinnerProps) {
   const state = (): SpinnerState => props.state ?? 'done';

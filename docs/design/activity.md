@@ -467,17 +467,28 @@ in worker updates and `GET /api/fleet`, and as `FleetStore.loadByWorker` (online
 ### Session load
 
 Each attributed session in `WorkerMetrics.Load.Sessions` (`internal/worker/procs`) also carries a
-hub-smoothed 0..1 load score and dominant cause (`cpu` or `mem`), populated by the hub on every
-heartbeat (`internal/capacity/load.go`, `internal/controller/load.go`):
+hub-smoothed 0..1 load `score` and its dominant `cause` (`cpu` or `mem`). syred sends neither; the
+hub sets them on every live heartbeat before it publishes the metrics, so worker updates and
+`GET /api/fleet` never carry a session without them (`internal/capacity/load.go`,
+`internal/controller/load.go`). A `score` of 0 is omitted on the wire.
 
-- **Raw score**: pure machine-share `max(cpu_percent / (cpu_cores * 100), rss_mb / mem_total_mb)`
-  clamped to `0..1`, with ties broken to `cpu`.
+- **Raw score**: the session's share of the machine,
+  `max(cpu_percent / (cpu_cores * 100), rss_mb / mem_total_mb)` clamped to `0..1`, ties to `cpu`.
+  Cores come from the machine's facts (its hello, then each facts report), memory from the
+  heartbeat (the facts when it has none). A size the hub does not know leaves that part 0.
 - **Smoothing**: asymmetric EWMA with the same fast attack (`4 s`, instant snap at `>= 0.85`) and a
-  shorter `12 s` release (`SessionLoadTauDown`) so a session that finishes heavy work cools back to
-  light within a couple of heartbeats instead of lingering hot while idle.
-- **Work Pipeline**: machine headers show host `Worker.load`, while each session row shows its own
-  `SessionLoad.score` (and CPU/RAM in its hover tooltip) so idle or light sessions on a hot machine
-  stay cool.
+  shorter `12 s` release (`SessionLoadTauDown`), so a session that finishes heavy work is light again
+  within two or three samples instead of staying hot while idle. Time is the sample's own
+  (`MachineLoad.at`, the machine's clock): a heartbeat that repeats a sample (the sampler runs every
+  30 s on an idle machine, the heartbeat every 5 s) leaves the score alone, and a sample older than
+  the last one (the clock was set back) starts the score over from that sample.
+- **State**: per machine and session, kept only for the sessions of the machine's latest sample and
+  dropped when the machine disconnects, so a session that returns starts from its raw score.
+- **Work Pipeline**: machine headers show host `Worker.load`; each session row's fill is its own
+  `SessionLoad.score`, and its hover text ends with its CPU and memory ("… · 24% CPU · 1.5 GB",
+  CPU as a share of the machine, in cores when the core count is unknown). A session with no
+  processes in the sample is light (0); a row on a machine that is offline or has sent no load
+  sample has no load data. Its sub-agent and shell rows share the session's fill.
 
 ### Vitals heartbeat (SYR-G8WA3)
 
@@ -612,8 +623,9 @@ tooltip of the "Load over the last" label and is repeated in Settings → Machin
 
 The signed-off design (SYR-K2GAD) renders all three with one **spinner**
 (`web/src/shared/ActivitySpinner.tsx`, logic in `spinner-logic.ts`): the avatar
-fill is the machine (a slowly drifting gradient by load, light blue/teal →
-amber → red, heavy drifts faster), the ring around it is the activity. In Queue, the
+fill is load (a slowly drifting gradient, light blue/teal → amber → red, heavy drifts
+faster): the machine's, except on a Queue session row, where it is the session's own
+("Session load" above). The ring around it is the activity. In Queue, the
 machine's OS mark sits to the left (with a multi-line tooltip showing hostname, agent, load
 level, active sessions, free memory and normalized free CPU) and the agent's mark sits inside the load
 circle (with a focused activity tooltip).
