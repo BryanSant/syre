@@ -82,7 +82,8 @@ run sshd. The relay covers the rest.
    of stdin with the grant's `encoding` and streams at most `max_bytes` decoded bytes into
    B's staging dir under its state dir (see Encoding). Anything else is refused.
 4. If the connection fails within a few seconds, or the grant is refused, A **relays through
-   the hub** (the bytes ride the worker link, chunked, with the same transfer id).
+   the hub** (the bytes ride the machines' bulk sockets, chunked, with the same transfer
+   id; see "The bulk channel").
 5. Both ends report the result; the hub audits issuance, path (direct / relay), size, time
    and outcome. B moves the staged data into place only when the hub says the transfer
    completed and only into the destination B itself owns (a checkout it provisions).
@@ -94,8 +95,14 @@ on both paths.
 
 - **What is compressed.** Files tarballs stream through zstd (`encoding: zstd`,
   `github.com/klauspost/compress/zstd`, pure Go) at level 3. The hub sets the encoding from
-  the kind. A grant may say `none` (kept for tests and for content known to be compressed
-  already), but the hub doesn't issue one.
+  the kind, and issues `none` when the sender's prepare reports the tarball
+  incompressible: at least 90% of its file bytes are in files that are compressed
+  already. A file counts as compressed by its extension, by its header's magic bytes, or
+  when zstd level 1 keeps 92% or more of its first 64 KiB
+  (`internal/transfer/encoding/detect.go`). The same test picks the encoding of a blob
+  upload or download and of a stream, per transfer, with two more rules: payloads under
+  512 bytes are sent raw, and so is everything on a local link (the unix socket), where
+  compression only costs CPU.
 - **Where.** In syred, at the application level, not with ssh `-C`: the same encoded bytes
   go over ssh on the direct path and as relay chunks on the hub path, so both get it and
   the hub relays without decoding.
@@ -120,12 +127,115 @@ on both paths.
   `BenchmarkWorkingTreeTarball`, Apple M4): level 1 (= 2 in klauspost) 3.8x at 435 MB/s on one
   core (536 MB/s on ten), level 3 4.2x at 400 MB/s (483 MB/s on ten); decoding about
   1.9-2.0 GB/s. Both are far faster than any WAN, so level 3's smaller stream wins.
-- **Relay and double compression.** Relayed chunks ride the worker websocket. That link
-  has no permessage-deflate today (SYR-SFYXV is deferred until measured), so there is no
-  double compression and nothing to build now. If SYR-SFYXV turns it on: measure deflate's
-  CPU on zstd chunks (`coder/websocket` has no per-message switch), and either accept it
-  (deflate gives up quickly on incompressible data) or carry relay bulk on a separate
-  websocket with compression off. That separate socket is not built now.
+- **Relay and double compression.** The control link compresses with permessage-deflate
+  on ssh and outbound links (SYR-SFYXV) and `coder/websocket` has no per-message switch,
+  so relayed chunks, like all bulk bytes, travel on a separate websocket with compression
+  off: the bulk channel, below.
+
+## The bulk channel
+
+Every machine's link to the hub is two WebSockets. The **control link** carries JSON
+(hello, heartbeats, RPCs, the spool, chat events) and terminal frames, with
+permessage-deflate on ssh and outbound links. The **bulk socket** carries bulk bytes only,
+with compression off. It exists so that megabytes of file data never run through the
+control link's deflate (zstd output gains nothing from it and pollutes its dictionary) and
+never sit in front of a heartbeat, an RPC answer or a keystroke.
+
+**What travels on it.** Four frame types, and nothing else: relay chunks (`0x10`), blob
+upload chunks (`0x11`), blob download data (`0x12`) and stream data (`0x13`).
+`protocol.IsBulkFrame` is the test. A bulk frame sent on the control link is dropped by
+its reader, and any other frame sent on the bulk socket is dropped by its reader, on both
+the hub and syred. Every control message of these transfers (open, ready, ack, close,
+done, abort) stays on the control link.
+
+**Opening it.** The bulk socket is opened on demand by the first bulk frame to send and
+belongs to one control link:
+
+- When the hub accepts `worker.hello` it mints a 32-byte random token for that link and
+  sends it in `bulk.ready`. The token is the bulk socket's credential.
+- The side that dialed the control link dials the bulk socket. An outbound syred dials
+  `<hub>/ws/worker/bulk` with its machine credential, `X-Syre-Worker` and
+  `X-Syre-Link-Token`; the hub accepts it only when the credential is valid, is not a
+  removed machine's, names the same machine as the header, and the token is that
+  machine's live link's. For ssh, local and guest machines the hub dials syred's local
+  socket at `/syred/bulk` over a second connection of the same transport (a second `ssh`
+  process for ssh), with the hub id and the token; syred accepts it only for its current
+  link's token and never while another hub is attached.
+- The side that does not dial asks with `bulk.dial` on the control link. A dial that does
+  not connect in 15 s fails the frame that wanted it.
+- A browser `Origin` is refused, and the socket never negotiates permessage-deflate.
+
+**Closing it.** A bulk socket with no frame in either direction for 60 s is closed by
+whichever side notices first; the control link is untouched and the next bulk frame opens
+a new one. An idle machine therefore holds one socket (and one `ssh` process), not two.
+When the control link ends, its bulk socket ends with it and its token stops working; a
+machine that reconnects gets a new token with its new link.
+
+**Backpressure.** Each side queues at most 64 frames per bulk socket and a sender waits
+for room, so a slow receiver slows its sender through TCP and through the transfer's own
+ack window; nothing is dropped to make room and memory per socket is bounded (64 frames
+of at most 256 KiB). The hub's bulk reader runs a frame's handler before it reads the
+next, so one machine's bulk transfers share that machine's bulk socket in order, and none
+of it is on the control link's reader.
+
+**Order across the two sockets.** A control message and a bulk frame sent one after the
+other can arrive in either order. Every protocol on the channel is written for that:
+receivers are registered before the message that makes the peer send, the last frame of a
+stream carries its own end marker, a blob sender waits for the ack of its last chunk
+before it sends `blob.put.close` / `blob.get.done`, and a relay receiver that gets
+`transfer.relay.close` early waits for the chunks it counts.
+
+**When it drops.** Losing the bulk socket alone loses the frames in flight and nothing
+else. Every transfer numbers its frames, so the receiver sees the gap on the next frame
+(sent on a new socket) and fails the transfer, or sees nothing and fails it at its 60 s
+stall timer; the owner of the transfer retries as it does for any failure (the blob
+uploader and downloader on their own; a file download or an update when it is asked for
+again). Nothing resumes mid-transfer. A bulk socket closed for idleness in the instant a
+frame is sent on it loses that frame the same way; the sender retries the send once on a
+new socket when it sees the close itself.
+
+### Streams
+
+`internal/bulkstream` is one protocol for a one-shot binary stream between the hub and a
+syred, used where a file moves once and there is nothing to retry or dedupe (blobs and
+relays keep their own protocols). Either end holds an `Endpoint`.
+
+| Kind | Opener | Direction | Carries |
+|---|---|---|---|
+| `fs.read` | hub | syred to hub (pull) | a file's original bytes, whole or one byte range: the file viewer, downloads (HTTP `Range`, 206), the editor's copy |
+| `file.upload` | hub | hub to syred (push) | an attachment, written straight into the session's scratch folder |
+| `worker.update` | syred | hub to syred (pull) | the staged release archive ([self-update.md](self-update.md)) |
+| `guest.binary` | syred | hub to syred (pull) | the syred binary for a guest the host is bootstrapping |
+
+- **Messages** (control link): `stream.open` (kind, a 36-character id, the target; on a
+  push also the size and encoding), `stream.ready` (ok or an error and code; on a pull
+  the size and encoding), `stream.ack`, `stream.done` (a push's result) and
+  `stream.abort` (either end, any time).
+- **Data** (bulk socket): `[0x13][flags][stream id: 36][seq: 8, big-endian][≤256 KiB]`,
+  numbered from 1. The last frame has the EOF flag (`0x01`) and may be empty, so the end
+  of the data is ordered with the data.
+- **Flow control**: the receiver acks each frame once its consumer has taken it; the
+  sender keeps at most 8 frames (2 MiB) unacked. A receiver buffers at most 16 frames, and
+  a sender that overruns the window fails the stream.
+- **Timeouts**: 30 s for `stream.ready`; 60 s without an ack (sender) or a frame
+  (receiver) fails the stream; a push waits 60 s for `stream.done`.
+- **Ending**: closing a pull's reader before EOF, a consumer's error, a cancelled context
+  and a timeout send `stream.abort`, which stops the other end at once. When the control
+  link ends, every stream on it fails on both sides (`Endpoint.PeerClosed`).
+- **Encoding**: the sending side picks `none` or `zstd` per stream and names it in
+  `stream.open` (push) or `stream.ready` (pull). See "What is compressed" under Encoding.
+  The receiver caps decoded bytes at the size it asked for or was told.
+- **Who may open what**: a kind is served only by the end that registered a handler for
+  it. The hub serves `worker.update` and `guest.binary` and nothing else, so a machine
+  cannot open `fs.read` or `file.upload` on the hub or reach another machine through it;
+  syred serves `fs.read` (confined to `allowed_roots` as the file viewer is, and to the
+  version the hub inspected) and `file.upload` (the name is sanitized and the file goes
+  only into syred's scratch folder, at most 12 MiB). `worker.update` serves only an
+  archive of the staged version by its base name; `guest.binary` only for a live
+  bootstrap id, which the hub gave to that host alone.
+- **Scope and limits**: a stream is keyed by the link it was opened on and its id, so
+  another machine that reuses an id reaches nothing. One peer may hold 16 streams open on
+  an endpoint; the next `stream.open` is refused.
 
 ## Threat model
 
@@ -138,7 +248,9 @@ on both paths.
 | Disk filling | `max_bytes` (decoded) in the grant, B's free-space check before accepting |
 | Decompression bomb | Decoder stops at `max_bytes` decoded; encoded bytes capped too; zstd window ≤ 8 MiB |
 | A compromised hub | Can already run work on every machine; grants add no new power. Out of scope, as for the attach key |
-| Eavesdropping | SSH encryption; relay rides the TLS worker link |
+| Eavesdropping | SSH encryption; relay rides the machine's bulk socket, over TLS or ssh as its control link is |
+| A machine using another's bulk socket | The bulk socket needs the link's 32-byte token, sent only on that link, and (outbound) the same machine's credential; it ends with the link |
+| Bulk data starving control traffic | Bulk frames are accepted on the bulk socket only; queues and windows are bounded |
 | Host impersonation | Host keys pinned as for the hub's attach; first use takes them from the hub's record of each machine |
 
 ## Reachability
@@ -203,7 +315,9 @@ and `transfer_receive.go` (daemon), `internal/transfer/payload` (sender data) an
   open), and counts the bytes; it never decodes them. Flow control: at most 16 chunks in
   flight, B acks every 4, and a relay with no progress for 60 s fails. B feeds the chunks in
   order to the same decoder and staging as the direct path; a gap, a reorder or a close
-  whose counts don't match fail it with `ErrCorrupt`.
+  whose counts don't match fail it with `ErrCorrupt`. The chunks travel on the bulk
+  sockets and the close on the control links, so a close that arrives before the last
+  chunks is kept until they come.
 - **Audit.** Each move is one `transfer.complete` or `transfer.failed` event: the actor,
   machines, kind, repo/dir and refs, encoding, path, encoded/decoded (and relayed) bytes,
   duration, outcome, the refusal, and every path attempted or skipped with its reason.

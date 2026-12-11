@@ -140,6 +140,29 @@ bucket, a ranged get reads it back.
 Settings → Storage shows where the blobs are (the backend and its location) and, when
 listing the store failed, why; the backend is set in `hub.toml` only.
 
+## Machines' uploads and downloads
+
+A syred puts a blob into the store (`blob.put`) and gets one out of it (`blob.get`) over
+its link to the hub, whatever the backend. The control messages (`blob.put`, `.ready`,
+`.ack`, `.close`, `.done`, `.abort` and the same for `blob.get`) travel on the control
+link; the bytes travel as binary frames on the link's **bulk socket**, uncompressed by
+the websocket (see "The bulk channel" in [transfer-channel.md](transfer-channel.md)).
+Frames are `[0x11 upload | 0x12 download][id][seq][≤256 KiB]`, numbered from 1, at most 8
+unacked, and either side gives up after 60 s without progress; the uploader and the
+downloader then try again from the start.
+
+- **Encoding.** The sender picks `none` or `zstd` per blob and says so in `blob.put` /
+  `blob.get.ready`: `zstd` only on a link that crosses a network (ssh, outbound) and only
+  when the blob is not compressed already (the test is the transfer channel's). The
+  frames carry the encoded bytes; sizes and digests are always of the decoded blob, the
+  receiver decodes at most the announced size, and the digest is checked on what was
+  decoded.
+- **Order.** The control link and the bulk socket are separate connections, so the
+  sender waits for the ack of its last frame before it sends `blob.put.close` /
+  `blob.get.done`: the end never overtakes the data.
+- A transfer that fails stops sending. An upload whose file cannot be read is aborted on
+  the hub at once (`blob.put.abort`).
+
 ## Deliberately not done
 
 - No Azure Blob Storage (not S3-compatible); no IAM roles, instance metadata or workload

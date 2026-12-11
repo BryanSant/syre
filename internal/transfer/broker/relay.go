@@ -10,8 +10,8 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// The relay: a sender sends the encoded bytes over its worker link, and the hub
-// forwards them to the receiver's without decoding them. The hub checks only the route
+// The relay: a sender sends the encoded bytes over its link's bulk socket, and the hub
+// forwards them to the receiver's bulk socket without decoding them. The hub checks only the route
 // (an open relay from the sending link's machine).
 
 // relayForwardTimeout bounds how long the hub waits for room in the receiver's send
@@ -132,8 +132,10 @@ func (s *Service) abortRelay(ctx context.Context, r *relayRoute, why string) {
 }
 
 // HandleRelay handles the relay's control messages (RelayMessages). Open runs in the
-// background (it waits on the receiver); the others are forwarded inline so they keep
-// their order with the chunks.
+// background (it waits on the receiver); the others are forwarded inline, in the order
+// they came. The chunks travel on the machines' bulk sockets, so a close may reach the
+// receiver before the last of them: it names how many there are, and the receiver waits
+// for them.
 func (s *Service) HandleRelay(ctx context.Context, from fleet.Link, env protocol.Envelope) {
 	switch env.Type {
 	case protocol.MsgTransferRelayOpen:

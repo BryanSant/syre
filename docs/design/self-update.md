@@ -16,8 +16,9 @@ choose *when* (Update now, or let busy machines finish first, until a deadline).
 - **Agents are not warned ahead.** Their state is already on disk, and a warning costs
   tokens and invites rash actions. People see a countdown banner. Agents get a factual note
   *after* the restart.
-- **No compatibility promise for the update messages.** `worker.update` and its chunk and
-  status messages (`internal/protocol/update.go`) change like the rest of the protocol. A
+- **No compatibility promise for the update messages.** `worker.update`, its status
+  message (`internal/protocol/update.go`) and the stream that carries the archive change
+  like the rest of the protocol. A
   syred that cannot take the current hub's update is reinstalled. A syred updates from
   the syred-only archive and refuses the combined one.
 - **Interrupted chats continue on their own by default** (a setting).
@@ -108,9 +109,14 @@ then:
 
 1. checks it can update itself. In a container, the image owns the binary (`unsupported`).
    A package manager updates through itself;
-2. checks the signed `SHA256SUMS` and pulls its syred archive from the hub over its link in 1 MiB
-   chunks (`worker.update.chunk.request` / `.chunk`), so every transport carries it and the
-   machine needs no internet;
+2. checks the signed `SHA256SUMS` and pulls its syred archive from the hub as one
+   `worker.update` stream on its link's bulk socket (see "The bulk channel" in
+   [transfer-channel.md](transfer-channel.md)), so every transport carries it and the
+   machine needs no internet. The hub serves only an archive of the version it staged.
+   The download has no deadline of its own: it fails when the hub sends nothing for 60 s
+   or the link ends, and the bytes are hashed as they arrive and must match the signed
+   hash and size. A failed download is not resumed; the update starts over when the hub
+   next asks;
 3. extracts `syred`, runs `syred --version`;
 4. **stops cleanly**: reports what is busy (`worker.update.status` `stopping`, spooled,
    with each busy chat's last activity: the running tool call, background shells,
