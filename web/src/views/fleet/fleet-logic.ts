@@ -2,7 +2,7 @@ import { ActivityNode, LoadHistory, LoadSample, ProjectGroup, WorkerLoad, active
 import { MachineRole, PolicyDirective, Task, Worker } from '../../core/models/syre.models';
 import { formatResetTime } from '../../core/models/agent-usage';
 import { loadLevelOf } from '../../core/state/activity-logic';
-import { WorkItem, countWorkerSlots } from '../../core/state/work-logic';
+import { WorkItem, countWorkerSlots, policyRefusalWord } from '../../core/state/work-logic';
 import { ShownActivity } from '../../core/models/activity.models';
 import { SpinnerDetail, SpinnerState, activityPhrase, epochMs, loadSolid, spinnerDetailOf, spinnerStateOf } from '../../shared/spinner-logic';
 import { usageText, machineSpec } from '../../shared/machines/machine-specs';
@@ -689,19 +689,5 @@ export function roleBadge(w: Pick<Worker, 'policy'>): string | null {
 
 /** The badge for a policy refusal: what kind of rule holds new work (SYR-V4RER). */
 export function policyBadge(rule: string): string {
-  switch (rule) {
-    case 'role':
-      return 'CONTROL ONLY';
-    case 'quiet_hours':
-      return 'QUIET HOURS';
-    case 'min_free_ram':
-      return 'RAM FLOOR';
-    case 'max_sessions':
-      return 'AT MAX SESSIONS';
-    case 'max_loadavg':
-    case 'reserve_cpu':
-      return 'BUSY';
-    default:
-      return 'POLICY';
-  }
+  return policyRefusalWord(rule).toUpperCase();
 }

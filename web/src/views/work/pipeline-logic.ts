@@ -3,7 +3,7 @@ import { childrenByParent } from '../../shared/node-tree';
 import { QueueItem, SessionLoad, Worker } from '../../core/models/syre.models';
 import { ACTIVITY_READY_LABEL, ShownActivity, SessionStall } from '../../core/models/activity.models';
 import { loadLevelOf, newSessionLabel } from '../../core/state/activity-logic';
-import { WorkItem, admissionWord, sessionStallLine } from '../../core/state/work-logic';
+import { WorkItem, admissionWord, policyRefusalWord, sessionStallLine } from '../../core/state/work-logic';
 import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, SpinnerUsage, activityPhrase, agentDisplayName, epochMs, formatElapsed, loadTextColor, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
@@ -1033,29 +1033,24 @@ export interface MachineSubtitle {
   color: string;
 }
 
-function policyRefusingWord(rule: string): string {
-  switch (rule) {
-    case 'role':
-      return 'control only';
-    case 'quiet_hours':
-      return 'quiet hours';
-    case 'min_free_ram':
-      return 'low RAM';
-    case 'max_sessions':
-      return 'at max';
-    case 'max_loadavg':
-    case 'reserve_cpu':
-      return 'busy';
-    default:
-      return 'policy hold';
-  }
+/** Why an online machine takes no new work, in a word; null while it accepts work. */
+function machineHold(w: Worker): { word: string; tone: 'muted' | 'warn' } | null {
+  if (w.drained) return { word: 'drained', tone: 'muted' };
+  const admission = admissionWord(w);
+  if (admission) return { word: admission, tone: w.admission?.state === 'paused' ? 'muted' : 'warn' };
+  if (w.policy_refusing) return { word: policyRefusalWord(w.policy_refusing.rule), tone: 'warn' };
+  return null;
 }
 
 /**
- * Second line for a machine header row in the Work Pipeline:
- * - online with load & metrics: "light 18% · 12 GiB free"
- * - constrained online machine: "drained · light 18% · 12 GiB free"
- * - offline / starting / reconnecting / unreported / unassigned
+ * The second line of a machine's header in the Work Pipeline, and its colour:
+ * - online: "light 18% · 12 GiB free" in the load's colour ("online · 12 GiB free", muted,
+ *   without a load score; "76% CPU free" when the machine reports no memory total)
+ * - online and taking no new work: "drained · light 18% · 12 GiB free"; without a load
+ *   score, amber for a hold the hub or the policy set, muted for one the user set
+ * - not online: "offline", "starting", "reconnecting" (the hub just woke from sleep)
+ * - "not reporting" for a machine the fleet does not list, "not placed yet" for the rows
+ *   no machine has
  */
 export function formatMachineSubtitle(
   m: Pick<StoryMachine, 'status' | 'machine'>,
@@ -1075,29 +1070,14 @@ export function formatMachineSubtitle(
       return { text, color: 'var(--sy-text-muted)' };
     }
     case 'online': {
-      const parts: string[] = [];
-      let constrained = false;
-      if (worker?.reconnecting_after_sleep) {
-        parts.push('reconnecting');
-        constrained = true;
-      } else if (worker?.drained) {
-        parts.push('drained');
-        constrained = true;
-      } else {
-        const adm = worker ? admissionWord(worker) : '';
-        if (adm) {
-          parts.push(adm);
-          constrained = true;
-        } else if (worker?.policy_refusing) {
-          parts.push(policyRefusingWord(worker.policy_refusing.rule));
-          constrained = true;
-        }
-      }
+      // A hold the user set (drained, paused) is not a warning; one the hub or the policy set is.
+      const hold = worker ? machineHold(worker) : null;
+      const parts: string[] = hold ? [hold.word] : [];
 
       const score = m.machine?.load ?? null;
       if (score != null) {
         parts.push(`${loadLevelOf(score)} ${Math.round(score * 100)}%`);
-      } else if (!constrained) {
+      } else if (!hold) {
         parts.push('online');
       }
 
@@ -1114,7 +1094,7 @@ export function formatMachineSubtitle(
       const color =
         score != null
           ? loadTextColor(score)
-          : constrained
+          : hold?.tone === 'warn'
             ? 'var(--sy-amber)'
             : 'var(--sy-text-muted)';
 
@@ -1133,7 +1113,7 @@ export function formatFreeMem(totalMB: number, usedMB: number): string {
 }
 
 /**
- * Multi-line tooltip for the OS icon in Queue:
+ * Multi-line tooltip of a machine's header in the Work Pipeline:
  *   Daybreak · Antigravity
  *   Load: light · Active: 1
  *   Mem: 12 GiB free · CPU: 82% free

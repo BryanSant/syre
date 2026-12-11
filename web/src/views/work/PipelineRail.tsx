@@ -13,7 +13,7 @@ import {
 import { useApp } from '../../core/app-context';
 import type { SubagentState } from '../../core/models/activity.models';
 import type { LabeledIssue } from '../../core/models/issue-label';
-import type { QueueItem } from '../../core/models/syre.models';
+import type { QueueItem, Worker } from '../../core/models/syre.models';
 import { type WorkItem, canRenameSession, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
 import { AGENT_MARKS } from '../../shared/agent-marks';
@@ -767,8 +767,7 @@ export function PipelineRail(props: PipelineRailProps) {
   };
 
   /** A machine header's hover: its load, what runs on it and what it has free. */
-  const machineTip = (m: StoryMachine) => {
-    const w = m.workerId ? app.fleet.workersById()[m.workerId] : undefined;
+  const machineTip = (w: Worker | undefined) => {
     const h = w && w.status === 'online' ? app.fleet.loadByWorker()[w.id] : undefined;
     const active = w ? (slotsByWorker().get(w.id) ?? w.active_tasks ?? 0) : 0;
     return formatMachineTooltip(w, h, active);
@@ -1026,7 +1025,7 @@ export function PipelineRail(props: PipelineRailProps) {
                           m().workerId ? app.fleet.workersById()[m().workerId] : undefined,
                         );
                         // The machine's load ticks every few seconds; the tooltip and subtitle change only when their text/color does.
-                        const tip = createMemo(() => machineTip(m()), {
+                        const tip = createMemo(() => machineTip(worker()), {
                           equals: (a, b) => a.title === b.title && a.body === b.body,
                         });
                         const sub = createMemo(() => formatMachineSubtitle(m(), worker()), {

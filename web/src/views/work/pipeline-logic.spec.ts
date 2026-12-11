@@ -60,7 +60,7 @@ import {
   transportHint,
   transportIcon,
   transportLabel,
-  windowsStartText, machineRole, roleBadge } from '../fleet/fleet-logic';
+  windowsStartText, machineRole, policyBadge, roleBadge } from '../fleet/fleet-logic';
 
 const NOW = Date.parse('2026-11-23T15:00:00Z');
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -1379,6 +1379,32 @@ describe('formatMachineSubtitle', () => {
       text: 'quiet hours · light 12%',
       color: 'var(--sy-load-light)',
     });
+  });
+
+  it('is amber without a load score only for a hold the hub or the policy set, and names a policy rule as Fleet does', () => {
+    const noLoad = { status: 'online', machine: { name: 'box', load: null } } as const;
+    expect(formatMachineSubtitle(noLoad, worker('w1', 'box', { drained: true }))).toEqual({
+      text: 'drained',
+      color: 'var(--sy-text-muted)',
+    });
+    expect(formatMachineSubtitle(noLoad, worker('w1', 'box', { admission: { state: 'paused' } }))).toEqual({
+      text: 'paused',
+      color: 'var(--sy-text-muted)',
+    });
+    for (const [rule, word] of [
+      ['role', 'control only'],
+      ['min_free_ram', 'RAM floor'],
+      ['max_sessions', 'at max sessions'],
+      ['reserve_cpu', 'busy'],
+      ['user_active', 'policy'],
+    ]) {
+      const w = worker('w1', 'box', { policy_refusing: { rule, message: 'held' } });
+      expect(formatMachineSubtitle(noLoad, w)).toEqual({ text: word, color: 'var(--sy-amber)' });
+      expect(policyBadge(rule)).toBe(word.toUpperCase());
+    }
+    // A drained machine's admission state and policy refusal are not named as well.
+    const both = worker('w1', 'box', { drained: true, admission: { state: 'full' }, policy_refusing: { rule: 'role', message: 'held' } });
+    expect(formatMachineSubtitle(noLoad, both).text).toBe('drained');
   });
 
   it('formats offline, starting, reconnecting, unreported, and unassigned states', () => {

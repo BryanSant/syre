@@ -620,6 +620,25 @@ export function admissionWord(w: Pick<Worker, 'admission'>): string {
   }
 }
 
+/** The kind of machine policy rule that refuses new work, in words ("quiet hours", "busy"). */
+export function policyRefusalWord(rule: string): string {
+  switch (rule) {
+    case 'role':
+      return 'control only';
+    case 'quiet_hours':
+      return 'quiet hours';
+    case 'min_free_ram':
+      return 'RAM floor';
+    case 'max_sessions':
+      return 'at max sessions';
+    case 'max_loadavg':
+    case 'reserve_cpu':
+      return 'busy';
+    default:
+      return 'policy';
+  }
+}
+
 export interface MachineLoadLabel {
   /** The machine's name and its note. */
   text: string;
