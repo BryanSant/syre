@@ -44,22 +44,17 @@ type AdoptReplyResult struct {
 	Error    string               `json:"error,omitempty"`
 }
 
+// isObservedQuestion reports whether q is asked by an observed session Syre has not
+// adopted: it hangs on the session's task and has no chat to answer it in.
 func isObservedQuestion(q store.Question) bool {
 	return q.ChatID == "" && q.TaskID != ""
 }
 
+// observedKey is the ElicitationID of an observed session's question: prefix and a hash
+// of what was asked (a reply's tail, a prompt), by which a repeated report finds it.
 func observedKey(prefix, s string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(s)))
 	return prefix + hex.EncodeToString(sum[:8])
-}
-
-func observedGroupKey(q store.Question) string {
-	for _, r := range q.Refs {
-		if r.Kind == "issue" {
-			return "issue:" + r.Ref
-		}
-	}
-	return "task:" + q.TaskID
 }
 
 // createObservedProse inspects the closing tail of a settled observed session turn
@@ -120,7 +115,7 @@ func (s *Service) createObservedProse(ctx context.Context, t store.Task, account
 		Category:      proseTurnPrefix + match.Rule,
 	}
 	q.Refs = s.Refs(ctx, q.Prompt, q.Context)
-	q.GroupKey = observedGroupKey(q)
+	q.GroupKey = questionGroupKey(q, store.ChatSession{})
 	created, err := s.store.CreateQuestion(ctx, q)
 	s.mu.Unlock()
 
@@ -153,7 +148,7 @@ func idleKeepsObservedQuestion(pending store.Question, replyTail string, newRepl
 // replyTail and newReply as SyncObservedIdle takes them, leaves the task's pending
 // question open, so the task stays waiting_input through the report.
 func (s *Service) ObservedIdleKeepsWaiting(ctx context.Context, taskID, replyTail string, newReply bool) bool {
-	pending, ok := s.PendingObservedForTask(ctx, taskID)
+	pending, ok := s.pendingObservedQuestion(ctx, taskID)
 	return ok && idleKeepsObservedQuestion(pending, protocol.ObservedReplyTail(replyTail), newReply)
 }
 
@@ -174,7 +169,7 @@ func (s *Service) SyncObservedIdle(ctx context.Context, t store.Task, account, r
 		return store.Question{}, false
 	}
 	replyTail = protocol.ObservedReplyTail(replyTail)
-	if pending, ok := s.PendingObservedForTask(ctx, t.ID); ok {
+	if pending, ok := s.pendingObservedQuestion(ctx, t.ID); ok {
 		if idleKeepsObservedQuestion(pending, replyTail, newReply) {
 			return pending, true
 		}
@@ -252,7 +247,7 @@ func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account,
 		Category:      "observed",
 	}
 	q.Refs = s.Refs(ctx, q.Prompt, q.Context)
-	q.GroupKey = observedGroupKey(q)
+	q.GroupKey = questionGroupKey(q, store.ChatSession{})
 	created, err := s.store.CreateQuestion(ctx, q)
 	s.mu.Unlock()
 
@@ -308,9 +303,9 @@ func (s *Service) CloseObservedQuestions(ctx context.Context, taskID, reason str
 	}
 }
 
-// PendingObservedForTask returns the newest pending question attached to an observed
+// pendingObservedQuestion returns the newest pending question attached to an observed
 // task (without a managed ChatID), if any.
-func (s *Service) PendingObservedForTask(ctx context.Context, taskID string) (store.Question, bool) {
+func (s *Service) pendingObservedQuestion(ctx context.Context, taskID string) (store.Question, bool) {
 	if s == nil || s.store == nil || taskID == "" {
 		return store.Question{}, false
 	}
@@ -328,12 +323,6 @@ func (s *Service) PendingObservedForTask(ctx context.Context, taskID string) (st
 		}
 	}
 	return store.Question{}, false
-}
-
-// HasPendingObservedForTask reports whether taskID has an open observed question.
-func (s *Service) HasPendingObservedForTask(ctx context.Context, taskID string) bool {
-	_, ok := s.PendingObservedForTask(ctx, taskID)
-	return ok
 }
 
 // TransferObservedToChat handles open observed questions when a user adopts an observed
@@ -395,7 +384,10 @@ func (s *Service) TransferObservedToChat(ctx context.Context, taskID string, cs 
 // settleObservedTaskIfDone transitions an observed task back from waiting_input to idle
 // (and ActivityDone) once its last pending observed question is dismissed.
 func (s *Service) settleObservedTaskIfDone(ctx context.Context, taskID string) {
-	if s == nil || s.store == nil || taskID == "" || s.HasPendingObservedForTask(ctx, taskID) {
+	if s == nil || s.store == nil || taskID == "" {
+		return
+	}
+	if _, pending := s.pendingObservedQuestion(ctx, taskID); pending {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)

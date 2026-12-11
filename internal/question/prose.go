@@ -701,15 +701,16 @@ func (s *Service) CloseProseOnTurnStart(ctx context.Context, chatID, text string
 	}
 }
 
-// errQuestionNotDismissible is returned when trying to dismiss an active non-prose question.
-var errQuestionNotDismissible = errors.New("only prose or abandoned questions can be dismissed")
+// errQuestionNotDismissible is returned when trying to dismiss a question the agent still
+// waits on in Syre (a live ask_user call, or its own prompt in a managed chat).
+var errQuestionNotDismissible = errors.New("only prose, observed or abandoned questions can be dismissed")
 
 func isQuestionDismissible(q store.Question) bool {
 	return q.Source == store.QuestionSourceProse || q.Source == store.QuestionSourceObserved || (q.Source == store.QuestionSourceAskUser && q.Abandoned)
 }
 
-// Dismiss closes a guessed prose question or an abandoned ask_user question
-// without messaging the agent and records dismissal telemetry.
+// Dismiss closes a guessed prose question, an observed session's prompt or an abandoned
+// ask_user question without messaging the agent and records dismissal telemetry.
 func (s *Service) Dismiss(ctx context.Context, id string) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	causedBy := cause.From(ctx)
