@@ -182,8 +182,6 @@ type Hub struct {
 	wake hostWakeLocks
 	// batches tracks coalesced manage_work dispatch barriers (batch_notify).
 	batches batchBarrierRegistry
-	// workArtifacts tracks worker-uploaded artifacts backed by the hub blob store.
-	workArtifacts workArtifactRegistry
 
 	orch *orchestrator.Service
 

@@ -91,7 +91,7 @@ func TestIssueMCPToolsOnlyOnIssueSessions(t *testing.T) {
 		tkNames = append(tkNames, tl.Name)
 	}
 	slices.Sort(tkNames)
-	wantTk := []string{"ask_user", "code_blame", "issue_check", "issue_comment", "issue_followup", "issue_get", "issue_search", "issue_tree", "recent_events", "release_hold", "request_user_action", "signal_promote", "signal_read", "signal_send", "wait_for", "waiting_on"}
+	wantTk := []string{"ask_user", "code_blame", "forge_status", "issue_check", "issue_comment", "issue_followup", "issue_get", "issue_search", "issue_tree", "recent_events", "release_hold", "request_user_action", "signal_promote", "signal_read", "signal_send", "wait_for", "waiting_on"}
 	if !slices.Equal(tkNames, wantTk) {
 		t.Fatalf("issue chat tools = %v, want %v", tkNames, wantTk)
 	}
