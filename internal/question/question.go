@@ -922,7 +922,10 @@ func (s *Service) AfterCreated(q store.Question) {
 		if level == store.QuestionAutonomyFullAutopilot {
 			grace = 0
 		}
-		if route == DecisionRouteLocalRecommendation {
+		// A prose question's recommended option is Syre's reading of the agent's prose
+		// ("Go ahead"), not a recommendation the agent made through ask_user: nothing
+		// answers it by itself. A policy that auto-answers a prose confirm goes here.
+		if route == DecisionRouteLocalRecommendation && q.Source != store.QuestionSourceProse {
 			if _, ok := s.AutoAnswerByRecommendation(ctx, q, level, grace, false); ok {
 				return
 			}
@@ -1862,7 +1865,11 @@ func (s *Service) IssueCommented(ctx context.Context, issueID string) {
 // View is a question with what the UI shows around it.
 type View struct {
 	store.Question
-	TurnID         string                  `json:"turn_id,omitempty"` // prose questions: turn that ended with the question
+	TurnID string `json:"turn_id,omitempty"` // prose questions: turn that ended with the question
+	// ProseRule and ProseShape say how a prose question was read (ParseProseCategory):
+	// the detector rule that found it and the kind of answer it wants.
+	ProseRule      ProseRule               `json:"prose_rule,omitempty"`
+	ProseShape     ProseShape              `json:"prose_shape,omitempty"`
 	ChatSID        string                  `json:"chat_sid,omitempty"`
 	ChatTitle      string                  `json:"chat_title,omitempty"`
 	TaskSID        string                  `json:"task_sid,omitempty"`
@@ -1960,6 +1967,9 @@ func (v *ViewContext) accountLabel(accountID, agent string) string {
 func (s *Service) View(ctx context.Context, v *ViewContext, q store.Question, withMessages bool) View {
 	v.Load(ctx)
 	out := View{Question: q, MachineName: v.workers[q.WorkerID], Messages: []store.QuestionMessage{}}
+	if q.Source == store.QuestionSourceProse {
+		out.ProseRule, out.ProseShape, _ = ParseProseCategory(q.Category)
+	}
 	out.AccountLabel = v.accountLabel(q.AccountID, q.Agent)
 	if cs := v.Chat(ctx, q.ChatID); cs != nil {
 		out.ChatSID, out.ChatTitle, out.Orchestrator = cs.SID, cs.Title, cs.FleetTools

@@ -137,6 +137,7 @@ func newRootCmd() *cobra.Command {
 		newStopCmd(),
 		selfupdate.NewRestartAfterCmd(),
 		newSchemaChecksumCmd(),
+		newProseCorpusCmd(),
 		newTrayCmd(),
 		newTrayStatusCmd(),
 	)

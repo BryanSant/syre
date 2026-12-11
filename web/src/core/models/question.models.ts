@@ -11,6 +11,15 @@ export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'ca
 /** How the hub learned of a question (store.QuestionSource). */
 export type QuestionSource = 'ask_user' | 'elicitation' | 'prose' | 'observed';
 
+/** The detector rule that found a prose question (question.ProseRule). */
+export type ProseRule = 'question_mark' | 'handoff_phrase' | 'recommendation' | 'next_step';
+
+/**
+ * The kind of answer a prose question wants (question.ProseShape): a yes or no to what
+ * the agent proposes ("Go ahead" / "No"), a pick of one listed alternative, or words.
+ */
+export type ProseShape = 'confirm' | 'choice' | 'open';
+
 export type QuestionImpact = 'low' | 'medium' | 'high';
 
 export type QuestionReversibility = 'reversible' | 'hard_to_reverse';
@@ -170,6 +179,9 @@ export interface Question {
 /** A question with what the UI shows around it (GET /api/questions). */
 export interface QuestionView extends Question {
   turn_id?: string;
+  /** Prose questions: the detector rule that found it and the kind of answer it wants. */
+  prose_rule?: ProseRule;
+  prose_shape?: ProseShape;
   chat_sid?: string;
   chat_title?: string;
   task_sid?: string;
@@ -195,8 +207,10 @@ export interface QuestionAnswerRequest {
   text?: string;
 }
 
+/** The answer "Adopt & reply" sends: one of the question's options, typed text, or both. */
 export interface QuestionAdoptReplyRequest {
-  text: string;
+  option_id?: string;
+  text?: string;
   force_stop?: boolean;
 }
 

@@ -16853,8 +16853,13 @@
         "type": "bool",
         "optional": true
       },
+      "option_id": {
+        "type": "string",
+        "optional": true
+      },
       "text": {
-        "type": "string"
+        "type": "string",
+        "optional": true
       }
     },
     "question.AdoptReplyResult": {
@@ -16954,6 +16959,89 @@
         "optional": true
       },
       "why_now": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "question.CorpusDetection": {
+      "matched": {
+        "type": "bool"
+      },
+      "options": {
+        "type": "[]string",
+        "optional": true
+      },
+      "prompt": {
+        "type": "string",
+        "optional": true
+      },
+      "recommendation": {
+        "type": "string",
+        "optional": true
+      },
+      "recommended": {
+        "type": "string",
+        "optional": true
+      },
+      "rule": {
+        "type": "question.ProseRule",
+        "optional": true
+      },
+      "shape": {
+        "type": "question.ProseShape",
+        "optional": true
+      }
+    },
+    "question.CorpusRow": {
+      "agent": {
+        "type": "string",
+        "optional": true
+      },
+      "answer": {
+        "type": "question.CorpusAnswer",
+        "optional": true
+      },
+      "at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "chat": {
+        "type": "string",
+        "optional": true
+      },
+      "detector": {
+        "type": "question.CorpusDetection"
+      },
+      "file": {
+        "type": "string",
+        "optional": true
+      },
+      "label": {
+        "type": "question.CorpusLabel"
+      },
+      "origin": {
+        "type": "question.CorpusOrigin"
+      },
+      "raised": {
+        "type": "string",
+        "optional": true
+      },
+      "reply": {
+        "type": "string",
+        "optional": true
+      },
+      "seq": {
+        "type": "int64",
+        "optional": true
+      },
+      "tail": {
+        "type": "string"
+      },
+      "turn_id": {
+        "type": "string",
+        "optional": true
+      },
+      "why": {
         "type": "string",
         "optional": true
       }
@@ -17257,6 +17345,14 @@
       },
       "prompt": {
         "type": "string"
+      },
+      "prose_rule": {
+        "type": "question.ProseRule",
+        "optional": true
+      },
+      "prose_shape": {
+        "type": "question.ProseShape",
+        "optional": true
       },
       "rationale": {
         "type": "string",
@@ -24228,10 +24324,46 @@
       "superseded",
       "timeout"
     ],
+    "question.CorpusAnswer": [
+      "no",
+      "other",
+      "pick",
+      "yes"
+    ],
+    "question.CorpusLabel": [
+      "ask",
+      "false_positive",
+      "missed_ask",
+      "not_ask",
+      "true_negative",
+      "true_positive",
+      "unlabelled"
+    ],
+    "question.CorpusOrigin": [
+      "chat",
+      "observed",
+      "transcript"
+    ],
+    "question.CorpusSplit": [
+      "all",
+      "heldout",
+      "tune"
+    ],
     "question.ObservedAdoptState": [
       "adopted",
       "cannot_stop",
       "conflict"
+    ],
+    "question.ProseRule": [
+      "handoff_phrase",
+      "next_step",
+      "question_mark",
+      "recommendation"
+    ],
+    "question.ProseShape": [
+      "choice",
+      "confirm",
+      "open"
     ],
     "registry.Action": [
       "delete",

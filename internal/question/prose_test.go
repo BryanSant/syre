@@ -18,7 +18,7 @@ func TestDetectProseQuestion(t *testing.T) {
 		name        string
 		text        string
 		wantMatch   bool
-		wantRule    string
+		wantRule    ProseRule
 		wantPrompt  string
 		wantContext string // substring expected in Context ("" means Context must be empty)
 	}{

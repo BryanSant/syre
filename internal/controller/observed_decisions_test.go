@@ -76,9 +76,11 @@ func TestObservedProseQuestionLifecycle(t *testing.T) {
 		got, err := cs.st.GetTask(ctx, ext.ID)
 		return err == nil && got.Status == protocol.TaskStatusWaitingInput
 	})
-	if act, ok := cs.h.sessionActivity("task:" + ext.ID); !ok || act.State != protocol.ActivityAsking {
-		t.Fatalf("activity = (%+v, %v), want ActivityAsking", act, ok)
-	}
+	// The hub sets the activity after it stored the task's status.
+	waitFor(t, 3*time.Second, "observed task asking", func() bool {
+		act, ok := cs.h.sessionActivity("task:" + ext.ID)
+		return ok && act.State == protocol.ActivityAsking
+	})
 
 	// GET /api/questions exposes observed metadata (observed, adopt_eligible, task_sid, task_title).
 	code, raw := cs.api(t, http.MethodGet, "/api/questions", nil)
@@ -339,9 +341,20 @@ func TestObservedAdoptAndReplyFlowAndConflict(t *testing.T) {
 		t.Fatalf("question must stay pending after 409 conflict: %+v", cur)
 	}
 
-	// Retry with force_stop=true -> adopts, marks question answered, and sends prompt to worker!
+	// The reply asks for a go-ahead: the question offers it as an option, and an option
+	// the question does not have is refused before the session is touched.
+	if len(q.Options) != 2 || q.Options[0].ID != "go_ahead" || q.Options[1].ID != "no" || q.Category != "prose:question_mark:confirm" {
+		t.Fatalf("observed confirm: category %q options %+v", q.Category, q.Options)
+	}
+	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.ID+"/adopt-reply", map[string]any{"option_id": "option_9", "force_stop": true}); code != http.StatusBadRequest || sawForceStop.Load() {
+		t.Fatalf("adopt-reply with an unknown option: %d %s (adopted: %v)", code, raw, sawForceStop.Load())
+	}
+
+	// Retry with force_stop=true and the option -> adopts, marks question answered, and
+	// sends Syre's sentence for the option, with the typed note, to the worker.
 	code, raw = cs.api(t, http.MethodPost, "/api/questions/"+q.ID+"/adopt-reply", map[string]any{
-		"text":       "Go ahead and push the tag.",
+		"option_id":  "go_ahead",
+		"text":       "Push the tag only.",
 		"force_stop": true,
 	})
 	if code != http.StatusOK {
@@ -354,12 +367,12 @@ func TestObservedAdoptAndReplyFlowAndConflict(t *testing.T) {
 	if !sawForceStop.Load() || okResp.Adopt == nil || !okResp.Adopt.OK || okResp.Adopt.ChatID == "" || okResp.Question == nil {
 		t.Fatalf("unexpected adopt-reply result: %+v", okResp)
 	}
-	if okResp.Question.Status != store.QuestionAnswered || okResp.Question.ChatID != okResp.Adopt.ChatID {
+	if okResp.Question.Status != store.QuestionAnswered || okResp.Question.ChatID != okResp.Adopt.ChatID || okResp.Question.Answer == nil || okResp.Question.Answer.OptionID != "go_ahead" {
 		t.Fatalf("question not bound & answered: %+v", okResp.Question)
 	}
 	select {
 	case p := <-promptCh:
-		if p.ChatID != okResp.Adopt.ChatID || !strings.Contains(p.Text, "Go ahead and push the tag.") {
+		if p.ChatID != okResp.Adopt.ChatID || !strings.Contains(p.Text, "Yes, go ahead.\n\nPush the tag only.") {
 			t.Fatalf("delivered prompt = %+v", p)
 		}
 	case <-time.After(3 * time.Second):

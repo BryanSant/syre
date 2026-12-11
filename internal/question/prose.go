@@ -5,10 +5,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/BryanSant/syre/internal/audit"
 	"github.com/BryanSant/syre/internal/cause"
@@ -23,482 +21,78 @@ import (
 // of its final message. If it is asking the user a question or explicitly waiting for
 // confirmation/input, create a persistent Needs-you question (source = "prose") that
 // auto-closes on reply and can be dismissed with one click if it was a false positive.
+// The detector is in prose_detect.go; this file raises, closes and answers the questions.
 
+// proseTurnPrefix starts the ElicitationID of a prose question raised for a chat turn.
+const proseTurnPrefix = "prose:"
+
+// proseCategoryPrefix starts the Category of a prose question: "prose:<rule>:<shape>".
+const proseCategoryPrefix = "prose:"
+
+// The option ids of a confirm. A choice's options are "option_1", "option_2", ….
 const (
-	proseRuleQuestionMark  = "question_mark"
-	proseRuleHandoffPhrase = "handoff_phrase"
-	proseTurnPrefix        = "prose:"
+	proseOptionGoAhead = "go_ahead"
+	proseOptionNo      = "no"
 )
 
-// proseMatch is the extracted question and surrounding closing context from a turn's prose.
-type proseMatch struct {
-	Prompt  string
-	Context string
-	Rule    string
+// proseCategory is the Category of a prose question found by rule with shape.
+func proseCategory(rule ProseRule, shape ProseShape) string {
+	return proseCategoryPrefix + string(rule) + ":" + string(shape)
 }
 
-var (
-	proseInlineCodeRe   = regexp.MustCompile("`[^`\n]+`")
-	proseMarkdownLinkRe = regexp.MustCompile(`\[([^\]]+)\]\([^)\s]+(?:\s+"[^"]*")?\)`)
-	proseURLRe          = regexp.MustCompile(`https?://\S+`)
-	proseListLineRe     = regexp.MustCompile(`^\s*(?:[-*+•]|\d+[.)]|[A-Za-z][.)]|Option\s+[A-Za-z0-9]+[:.) -])\s+`)
-	proseHeadingRe      = regexp.MustCompile(`^\s*#{1,6}\s+`)
-	proseLeadMarkerRe   = regexp.MustCompile(`^\s*(?:[-*+•]|\d+[.)])\s+`)
-	proseSelfAnswerRe   = regexp.MustCompile(`(?i)^[\s*_"'(\[]*(?:yes|no|nope|yeah|yep|not\s+quite|not\s+really|not\s+exactly|mostly|partially|short\s+answer|in\s+short|because)(?:\b|[.,:;!—-])`)
-	// proseAsideParaRe matches low-confidence closing aside paragraphs starting with
-	// "Note:", "FYI:", "Aside:", "Side note:", or "P.S.:" (with optional markdown emphasis).
-	proseAsideParaRe = regexp.MustCompile(`(?i)^[\s*_"'(\[]*(?:note|fyi|aside|side\s+note|p\.?s\.?)[\s*_"'(\]]*[:—–-]`)
-	// proseSoftClosingOfferRe matches polite optional closing offers like
-	// "let me know if you'd like me to..." that don't block the agent on a decision.
-	proseSoftClosingOfferRe = regexp.MustCompile(`(?i)\blet me know if (?:you(?:'d|’d| would) like|you want|you need|you have any|there(?:'s|’s| is) anything|anything else)\b`)
-	// proseStrongHandoffRes are explicit blocking / confirmation handoff phrases that
-	// always warrant a Needs You card even inside an aside paragraph.
-	proseStrongHandoffRes = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\bplease confirm\b`),
-		regexp.MustCompile(`(?i)\bconfirm (?:if|whether|before|how|which|that you(?:'d|’d| would)?)\b`),
-		regexp.MustCompile(`(?i)\b(?:waiting|paused|holding|stopped) (?:for|on) your (?:input|confirmation|approval|decision|reply|answer|response|go-ahead|feedback)\b`),
-		regexp.MustCompile(`(?i)\bawaiting your (?:input|confirmation|approval|decision|reply|answer|response|go-ahead|feedback)\b`),
-		regexp.MustCompile(`(?i)\b(?:tell|advise) me (?:which|how|whether|if|what)\b`),
-		regexp.MustCompile(`(?i)\b(?:reply|respond) with\b`),
-		regexp.MustCompile(`(?i)\bgive (?:me )?(?:the )?go-ahead\b`),
-		regexp.MustCompile(`(?i)\bbefore i (?:proceed|continue|run|push|merge|delete|deploy|commit|apply|make (?:this|these|that|those) changes?)\b`),
+// ParseProseCategory reads the rule and shape of a prose question from its Category
+// (ok false when category is not a prose question's).
+func ParseProseCategory(category string) (rule ProseRule, shape ProseShape, ok bool) {
+	rest, found := strings.CutPrefix(category, proseCategoryPrefix)
+	if !found {
+		return "", "", false
 	}
-	// proseSoftHandoffRe matches general "let me know ..." handoffs that should trigger
-	// when open-ended/blocking ("Let me know how you'd like to proceed.") but not for
-	// soft closing asides ("Note: ... let me know if you'd like me to...").
-	proseSoftHandoffRe = regexp.MustCompile(`(?i)\blet me know (?:if|whether|how|which|what|when|before|once|your)\b`)
-)
-
-type prosePara struct {
-	raw       string // original prose with code blocks & blockquotes removed (for display)
-	scrubbed  string // inline code, URLs and link targets scrubbed (for matching)
-	isList    bool
-	isHeading bool
+	r, s, _ := strings.Cut(rest, ":")
+	switch rule = ProseRule(r); rule {
+	case proseRuleQuestionMark, proseRuleHandoffPhrase, proseRuleRecommendation, proseRuleNextStep:
+	default:
+		return "", "", false
+	}
+	switch shape = ProseShape(s); shape {
+	case ProseShapeConfirm, ProseShapeChoice, ProseShapeOpen:
+		return rule, shape, true
+	}
+	return "", "", false
 }
 
-// detectProseQuestion inspects the scrubbed closing tail of an assistant's final message
-// and reports whether it appears to be asking the user for a decision, answer, or
-// confirmation.
-func detectProseQuestion(text string) (proseMatch, bool) {
-	paras := splitProseParagraphs(text)
-	if len(paras) == 0 {
-		return proseMatch{}, false
+// proseQuestion is the question a detected prose question is stored as, without where
+// it was asked: prompt, context, category (rule and shape) and the one-click options.
+// A typed answer is always accepted.
+func proseQuestion(m proseMatch) store.Question {
+	q := store.Question{
+		Kind:      store.QuestionKindQuestion,
+		Source:    store.QuestionSourceProse,
+		Prompt:    m.Prompt,
+		Context:   m.Context,
+		AllowText: true,
+		Category:  proseCategory(m.Rule, m.Shape),
 	}
-
-	// Build the closing tail: always include the last non-empty prose paragraph; walk back
-	// up to 2 more paragraphs when the trailing block is a list (e.g. options after a
-	// question) or a short aside/recommendation (e.g. "I think option A is safer.").
-	const (
-		maxTailParas = 3
-		shortParaMax = 240
-		maxTailChars = 900
-	)
-	start := len(paras) - 1
-	totalChars := len(paras[start].scrubbed)
-	for start > 0 && (len(paras)-start) < maxTailParas {
-		cur := paras[start]
-		prev := paras[start-1]
-		if prev.isHeading {
-			break
+	switch m.Shape {
+	case ProseShapeConfirm:
+		// "Go ahead" carries the agent's recommendation verbatim as what it leads to: the
+		// card shows it under the option and the reply quotes it (proseReplyText).
+		q.Options = []store.QuestionOption{
+			{ID: proseOptionGoAhead, Label: "Go ahead", Consequence: m.Recommendation, Recommended: true},
+			{ID: proseOptionNo, Label: "No", Consequence: "Tells the agent not to, and to wait for your next instruction."},
 		}
-		if !cur.isList && len(cur.scrubbed) > shortParaMax {
-			break
-		}
-		if totalChars+len(prev.scrubbed) > maxTailChars {
-			break
-		}
-		start--
-		totalChars += len(prev.scrubbed)
-	}
-	tail := paras[start:]
-
-	// Collect sentences across the closing tail, keeping only the last ~4 sentences (or
-	// all sentences of a short/list tail) so early rhetorical questions don't trigger.
-	type sentence struct {
-		scrubbed  string
-		raw       string
-		paraIdx   int
-		isHeading bool
-	}
-	var sents []sentence
-	for i, p := range tail {
-		if p.isHeading {
-			continue
-		}
-		// Split once, on the raw text, and scrub each sentence: splitting the raw and the
-		// scrubbed text apart pairs the wrong sentences once inline code holds a '?' or '.'.
-		for _, r := range splitSentences(p.raw) {
-			sents = append(sents, sentence{scrubbed: scrubProse(r), raw: r, paraIdx: i, isHeading: p.isHeading})
-		}
-	}
-	if len(sents) == 0 {
-		return proseMatch{}, false
-	}
-
-	// Bound the inspected sentence window from the end when the tail is plain prose
-	// without an options list.
-	hasList := false
-	for _, p := range tail {
-		if p.isList {
-			hasList = true
-			break
-		}
-	}
-	winStart := 0
-	if !hasList && len(sents) > 4 {
-		winStart = len(sents) - 4
-	}
-	window := sents[winStart:]
-
-	// Rule A: any sentence in the closing window ends with a question mark (ignoring
-	// trailing emphasis/quotes/brackets, mid-sentence parentheticals, markdown headings,
-	// and rhetorical questions immediately answered by the agent itself).
-	for i := len(window) - 1; i >= 0; i-- {
-		if window[i].isHeading {
-			continue
-		}
-		if endsWithQuestionMark(window[i].scrubbed) {
-			if i+1 < len(window) && proseSelfAnswerRe.MatchString(window[i+1].scrubbed) {
-				continue
-			}
-			prompt := cleanPromptSentence(window[i].raw)
-			if !hasLetter(prompt) {
-				continue
-			}
-			return proseMatch{
-				Prompt:  textutil.Clip(prompt, 240),
-				Context: proseContext(tail, prompt),
-				Rule:    proseRuleQuestionMark,
-			}, true
-		}
-	}
-
-	// Rule B: unmistakable handoff-without-'?' phrases in the final paragraph (or last 2
-	// sentences of the tail). Low-confidence soft closing asides ("Note:/FYI:/Aside:" or
-	// "let me know if you'd like me to...") are ignored unless paired with an explicit
-	// blocker or confirmation request.
-	handoffStart := max(0, len(window)-2)
-	for i := len(window) - 1; i >= handoffStart; i-- {
-		s := window[i]
-		paraScrubbed := tail[s.paraIdx].scrubbed
-		if !matchesHandoffSentence(s.scrubbed, paraScrubbed) {
-			continue
-		}
-		prompt := cleanPromptSentence(s.raw)
-		if !hasLetter(prompt) {
-			continue
-		}
-		return proseMatch{
-			Prompt:  textutil.Clip(prompt, 240),
-			Context: proseContext(tail, prompt),
-			Rule:    proseRuleHandoffPhrase,
-		}, true
-	}
-
-	return proseMatch{}, false
-}
-
-// splitProseParagraphs strips fenced code blocks and blockquotes and splits the remaining
-// text into non-empty paragraphs with scrubbed copies for matching.
-func splitProseParagraphs(text string) []prosePara {
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	var paras []prosePara
-	var cur []string
-	var inFence string // "```" or "~~~"
-
-	flush := func() {
-		if len(cur) == 0 {
-			return
-		}
-		raw := strings.TrimSpace(strings.Join(cur, "\n"))
-		cur = cur[:0]
-		if raw == "" {
-			return
-		}
-		scrubbed := scrubProse(raw)
-		if !hasLetter(scrubbed) {
-			return
-		}
-		paras = append(paras, prosePara{
-			raw:      raw,
-			scrubbed: scrubbed,
-			isList:   isListParagraph(raw),
-		})
-	}
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if inFence != "" {
-			if strings.HasPrefix(trimmed, inFence) {
-				inFence = ""
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "```") {
-			flush()
-			inFence = "```"
-			continue
-		}
-		if strings.HasPrefix(trimmed, "~~~") {
-			flush()
-			inFence = "~~~"
-			continue
-		}
-		if trimmed == "" {
-			flush()
-			continue
-		}
-		// Skip blockquotes (quoted error output, user messages, or excerpts).
-		if strings.HasPrefix(trimmed, ">") {
-			continue
-		}
-		// Keep markdown headings in their own paragraph so section titles ending in '?'
-		// (FAQ / Q&A headings) are never confused with questions posed to the user.
-		if proseHeadingRe.MatchString(trimmed) {
-			flush()
-			scrubbed := scrubProse(trimmed)
-			if hasLetter(scrubbed) {
-				paras = append(paras, prosePara{
-					raw:       trimmed,
-					scrubbed:  scrubbed,
-					isHeading: true,
-				})
-			}
-			continue
-		}
-		cur = append(cur, line)
-	}
-	flush()
-	return paras
-}
-
-func scrubProse(s string) string {
-	s = proseMarkdownLinkRe.ReplaceAllString(s, "$1")
-	s = proseInlineCodeRe.ReplaceAllString(s, " ")
-	s = proseURLRe.ReplaceAllString(s, " ")
-	return strings.TrimSpace(s)
-}
-
-func isListParagraph(raw string) bool {
-	lines := strings.Split(raw, "\n")
-	listLines := 0
-	nonEmpty := 0
-	for _, l := range lines {
-		if strings.TrimSpace(l) == "" {
-			continue
-		}
-		nonEmpty++
-		if proseListLineRe.MatchString(l) {
-			listLines++
-		}
-	}
-	return nonEmpty > 0 && listLines >= 1 && (listLines == nonEmpty || listLines >= 2)
-}
-
-// maskProse is s with what scrubProse drops (inline code, URLs, markdown links) masked
-// rune for rune, newlines kept: the same positions, with no punctuation inside code or
-// links to split a sentence on.
-func maskProse(s string) string {
-	mask := func(m string) string {
-		return strings.Map(func(r rune) rune {
-			if r == '\n' {
-				return r
-			}
-			return 'x'
-		}, m)
-	}
-	for _, re := range []*regexp.Regexp{proseMarkdownLinkRe, proseInlineCodeRe, proseURLRe} {
-		s = re.ReplaceAllStringFunc(s, mask)
-	}
-	return s
-}
-
-// splitSentences breaks a paragraph into sentence-like chunks while preserving list lines
-// and avoiding splits on common abbreviations or version numbers. Punctuation inside
-// inline code, URLs and links does not end a sentence.
-func splitSentences(p string) []string {
-	var out []string
-	maskLines := strings.Split(maskProse(p), "\n")
-	for li, line := range strings.Split(p, "\n") {
-		// Masked spans start and end on non-space, so trimming both keeps them aligned.
-		masked := []rune(strings.TrimSpace(maskLines[li]))
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		// Split within a line on sentence-ending punctuation (. ! ?) followed by optional
-		// closing quotes/brackets/emphasis and whitespace, deciding on the masked line and
-		// cutting the raw one.
-		raw := []rune(line)
-		runes := masked
-		start := 0
-		parenDepth := 0
-		for i := 0; i < len(runes); i++ {
-			switch runes[i] {
-			case '(':
-				parenDepth++
-			case ')':
-				if parenDepth > 0 {
-					parenDepth--
-				}
-			}
-			if runes[i] != '?' && runes[i] != '!' && runes[i] != '.' {
-				continue
-			}
-			// Ignore punctuation inside parentheses if more text follows inside the parens
-			// (e.g. "I fixed the test (why did it fail? race condition) and checks pass.").
-			if parenDepth > 0 {
-				// Allow splitting only if the closing ')' comes right after this punctuation
-				// and ends the sentence (handled once ')' closes).
-				continue
-			}
-			if runes[i] == '.' && isNonSentencePeriod(runes, i) {
-				continue
-			}
-			end := i + 1
-			for end < len(runes) && isTrailingPunct(runes[end]) {
-				end++
-			}
-			if end == len(runes) || unicode.IsSpace(runes[end]) {
-				seg := strings.TrimSpace(string(raw[start:end]))
-				if seg != "" {
-					out = append(out, seg)
-				}
-				start = end
-				i = end - 1
+		q.Recommendation = proseOptionGoAhead
+	case ProseShapeChoice:
+		for i, o := range m.Options {
+			id := fmt.Sprintf("option_%d", i+1)
+			q.Options = append(q.Options, store.QuestionOption{ID: id, Label: o.Label, Recommended: o.Recommended})
+			if o.Recommended {
+				q.Recommendation = id
 			}
 		}
-		if start < len(runes) {
-			if seg := strings.TrimSpace(string(raw[start:])); seg != "" {
-				out = append(out, seg)
-			}
-		}
+	case ProseShapeOpen:
 	}
-	return out
+	return q
 }
-
-func isTrailingPunct(r rune) bool {
-	switch r {
-	case '*', '_', '~', ')', ']', '"', '\'', '”', '’':
-		return true
-	}
-	return false
-}
-
-// isNonSentencePeriod reports whether the '.' at runes[i] is part of a decimal/version
-// number, numbered list marker ("1. "), or short abbreviation ("e.g.", "i.e.", "vs.").
-func isNonSentencePeriod(runes []rune, i int) bool {
-	// Digit before and after: "1.2"
-	if i > 0 && i+1 < len(runes) && unicode.IsDigit(runes[i-1]) && unicode.IsDigit(runes[i+1]) {
-		return true
-	}
-	// Numbered list prefix at start of line: "1. "
-	if i > 0 && unicode.IsDigit(runes[i-1]) {
-		j := i - 1
-		for j >= 0 && unicode.IsDigit(runes[j]) {
-			j--
-		}
-		if j < 0 {
-			return true
-		}
-	}
-	// Ellipsis "..."
-	if (i > 0 && runes[i-1] == '.') || (i+1 < len(runes) && runes[i+1] == '.') {
-		return true
-	}
-	// Common short abbreviations: e.g., i.e., etc., vs., Mr., Dr.
-	j := i - 1
-	for j >= 0 && (unicode.IsLetter(runes[j]) || runes[j] == '.') {
-		j--
-	}
-	word := strings.ToLower(string(runes[j+1 : i+1]))
-	switch word {
-	case "e.g.", "i.e.", "etc.", "vs.", "mr.", "mrs.", "ms.", "dr.", "st.", "no.", "fig.":
-		return true
-	}
-	return false
-}
-
-func endsWithQuestionMark(s string) bool {
-	t := strings.TrimSpace(s)
-	for len(t) > 0 {
-		r := []rune(t)
-		last := r[len(r)-1]
-		if isTrailingPunct(last) {
-			t = strings.TrimSpace(string(r[:len(r)-1]))
-			continue
-		}
-		return last == '?'
-	}
-	return false
-}
-
-func matchesStrongHandoffPhrase(s string) bool {
-	for _, re := range proseStrongHandoffRes {
-		if re.MatchString(s) {
-			return true
-		}
-	}
-	return false
-}
-
-func matchesHandoffSentence(sentence, paragraph string) bool {
-	if matchesStrongHandoffPhrase(sentence) {
-		return true
-	}
-	if !proseSoftHandoffRe.MatchString(sentence) {
-		return false
-	}
-	if proseAsideParaRe.MatchString(paragraph) || proseSoftClosingOfferRe.MatchString(sentence) {
-		return false
-	}
-	return true
-}
-
-func cleanPromptSentence(s string) string {
-	s = strings.TrimSpace(s)
-	s = proseHeadingRe.ReplaceAllString(s, "")
-	s = proseLeadMarkerRe.ReplaceAllString(s, "")
-	s = strings.TrimSpace(s)
-	// Strip outer wrapping markdown emphasis like "**Should I continue?**".
-	for _, wrap := range []string{"**", "__", "*", "_"} {
-		if strings.HasPrefix(s, wrap) && strings.HasSuffix(s, wrap) && len(s) > 2*len(wrap) {
-			s = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(s, wrap), wrap))
-		}
-	}
-	return strings.TrimSpace(s)
-}
-
-func hasLetter(s string) bool {
-	for _, r := range s {
-		if unicode.IsLetter(r) {
-			return true
-		}
-	}
-	return false
-}
-
-// proseContext builds Context from the closing tail when it adds information beyond the
-// single extracted prompt sentence (e.g. option bullets or a trailing recommendation).
-func proseContext(tail []prosePara, prompt string) string {
-	parts := make([]string, 0, len(tail))
-	for _, p := range tail {
-		if p.raw != "" {
-			parts = append(parts, p.raw)
-		}
-	}
-	full := strings.TrimSpace(strings.Join(parts, "\n\n"))
-	if full == "" || textutil.Clip(cleanPromptSentence(full), 240) == textutil.Clip(prompt, 240) {
-		return ""
-	}
-	const maxContextRunes = 1200
-	if r := []rune(full); len(r) > maxContextRunes {
-		return "…" + strings.TrimSpace(string(r[len(r)-maxContextRunes+1:]))
-	}
-	return full
-}
-
-// --- hub integration --------------------------------------------------------------------
 
 // TurnAssistantText returns the final assistant prose of ev's turn (before ev.Seq).
 func (s *Service) TurnAssistantText(ctx context.Context, chatID string, ev protocol.AgentChatEvent) string {
@@ -602,24 +196,13 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 		}
 	}
 
-	q := store.Question{
-		ChatID:    cs.ID,
-		TaskID:    cs.TaskID,
-		WorkerID:  cs.WorkerID,
-		Agent:     cs.Agent,
-		AccountID: cs.AccountID,
-		Kind:      store.QuestionKindQuestion,
-		Source:    store.QuestionSourceProse,
-		Prompt:    match.Prompt,
-		Context:   match.Context,
-		AllowText: true,
-		Category:  proseTurnPrefix + match.Rule,
-	}
+	q := proseQuestion(match)
+	q.ChatID, q.TaskID, q.WorkerID, q.Agent, q.AccountID = cs.ID, cs.TaskID, cs.WorkerID, cs.Agent, cs.AccountID
 	if ev.TurnID != "" {
 		q.ElicitationID = proseTurnPrefix + ev.TurnID
 	}
 	q.Blocks = s.derivedBlocks(ctx, cs)
-	q.Refs = s.Refs(ctx, q.Prompt, q.Context)
+	q.Refs = s.Refs(ctx, q.Prompt, q.Context, strings.Join(optionLabels(q.Options), " "))
 	q.GroupKey = questionGroupKey(q, cs)
 	created, err := s.store.CreateQuestion(ctx, q)
 	s.mu.Unlock()
@@ -748,7 +331,7 @@ func (s *Service) Dismiss(ctx context.Context, id string) (store.Question, error
 		WorkerID: q.WorkerID,
 		ChatID:   q.ChatID,
 		Summary:  fmt.Sprintf("%s dismissed %s %s (%s)", textutil.Capitalize(cause.DescribeActor(causedBy)), kindLabel, q.SID, textutil.Clip(q.Prompt, 120)),
-		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}),
+		MetaJSON: audit.Meta(dismissalMeta(q)),
 	})
 	return q, nil
 }
@@ -785,6 +368,19 @@ func (s *Service) deliverProseAnswer(ctx context.Context, q store.Question) {
 	s.broadcastQuestion(ctx, cur)
 }
 
+// dismissalMeta is what a dismissal records of q: for a prose question the rule that
+// found it and the shape it was given, so the dismissals say which guesses are wrong.
+func dismissalMeta(q store.Question) map[string]any {
+	meta := map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}
+	if rule, shape, ok := ParseProseCategory(q.Category); ok {
+		meta["rule"], meta["shape"] = rule, shape
+	}
+	return meta
+}
+
+// proseAnswerMessage is the user turn that delivers q's answer to the agent: Syre's own
+// sentence for a chosen option, what the user typed, or both, then the side
+// conversation's summary.
 func proseAnswerMessage(q store.Question) string {
 	if q.Answer == nil {
 		return ""
@@ -792,12 +388,39 @@ func proseAnswerMessage(q store.Question) string {
 	if q.Answer.By.Actor == store.ActorOrchestrator {
 		return strings.TrimSpace(answerResultText(q))
 	}
-	text := strings.TrimSpace(q.Answer.Text)
-	if text == "" {
-		text = strings.TrimSpace(q.Answer.Label)
-	}
+	text := proseReplyText(q, *q.Answer)
 	if q.Answer.Summary != "" {
 		text = fmt.Sprintf("%s\n\n(Side conversation summary: %s)", text, q.Answer.Summary)
 	}
 	return strings.TrimSpace(text)
+}
+
+// proseReplyText is the reply a prose question's answer a becomes. Syre writes the
+// sentence for an option, so the agent reads the same words whoever clicked: "Go ahead"
+// agrees, quoting the agent's recommendation when the question kept one; "No" tells it
+// to stop and wait; a choice's option is named by its label. What the user typed
+// follows the option's sentence, or stands alone.
+func proseReplyText(q store.Question, a store.QuestionAnswer) string {
+	note := strings.TrimSpace(a.Text)
+	var reply string
+	switch a.OptionID {
+	case "":
+		return note
+	case proseOptionGoAhead:
+		reply = "Yes, go ahead."
+		if o := findOption(q, a.OptionID); o != nil && strings.TrimSpace(o.Consequence) != "" {
+			reply = fmt.Sprintf("Yes, go ahead with what you recommended: “%s”", strings.TrimSpace(o.Consequence))
+		}
+	case proseOptionNo:
+		reply = "No, don't do that."
+		if note == "" {
+			reply += " Wait for my next instruction."
+		}
+	default:
+		reply = "Go with: " + textutil.FirstNonBlank(a.Label, a.OptionID)
+	}
+	if note != "" {
+		reply += "\n\n" + note
+	}
+	return reply
 }

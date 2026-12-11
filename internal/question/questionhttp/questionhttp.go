@@ -11,7 +11,7 @@
 //	POST /api/questions/{id}/resume                 resume a held hub-side auto-delivery countdown
 //	POST /api/questions/{id}/snooze   {minutes}     (0 = unsnooze)
 //	POST /api/questions/{id}/dismiss                dismiss a prose, observed, or abandoned question ("not waiting on me")
-//	POST /api/questions/{id}/adopt-reply {text, force_stop?}  adopt an observed session and send the reply
+//	POST /api/questions/{id}/adopt-reply {option_id?, text?, force_stop?}  adopt an observed session and send the reply
 //	                                                (409 with {adopt} while its CLI is live, {error} otherwise)
 //	GET  /api/questions/metrics?days=7
 //	GET/PUT /api/questions/settings

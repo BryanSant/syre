@@ -142,9 +142,11 @@ tool-call title as a subtitle.
    explicitly hands off for confirmation/input (e.g. `"Should I continue? I think it is the
    correct thing to do."`, a question followed by an option list, or `"Let me know how you'd
    like to proceed."`), the hub creates a `source = "prose"` question in the `Decisions` queue
-   (`SYR-5X5NK`, `SYR-EN0RH`). Prose questions auto-close on any reply in the chat, deliver
-   answers from the `Decisions` dialog as a normal chat turn, and offer a one-click "Not
-   waiting on me" dismissal (recorded in question metrics) without messaging the agent. The
+   (`SYR-5X5NK`, `SYR-EN0RH`), with one-click options when the prose wants a go-ahead or
+   lists alternatives ("Prose questions" below). Prose questions auto-close on any reply in
+   the chat, deliver answers from the `Decisions` dialog as a normal chat turn, and offer a
+   one-click "Not waiting on me" dismissal (recorded in question metrics) without messaging
+   the agent. The
    transcript's amber "Replied with a question" pill is driven by that open `prose` question
    so it stays in sync with the `Decisions` rail and clears once answered or dismissed.
    An observed session's reply is read the same way ("Observed sessions" below).
@@ -209,6 +211,136 @@ tool-call title as a subtitle.
   for the user instead). The decision is held for a grace
   period (default 30 s) so the user can override it; a later override reaches the agent as a
   correction note. Per-category auto-delegation rules are off by default.
+* **Prose questions.** The detector (`internal/question/prose_detect.go`) is deterministic
+  and reads only the closing tail of the turn's final message: its last paragraph, and up
+  to two more before it when they are short or a list, with code blocks, quotes, inline
+  code and URLs left out. It works in two steps.
+
+  *Finding the ask* (`findProseCandidate`). The first rule that matches names the sentence
+  that asks; the rule is kept on the question:
+
+  | Rule | Matches | Not matched |
+  |---|---|---|
+  | `question_mark` | a sentence of the last four that ends with `?` | courtesy closers ("Does that make sense?", "Anything else?", "Any questions?"); a question the agent answers itself ("Why was it flaky? The clock…", "…? It turns out…"); a question it quotes (`the installer prints "Overwrite?"`); headings |
+  | `handoff_phrase` | one of the last two sentences hands the turn over without a `?`: "please confirm", "waiting for your approval", "let me know how/which/if…", "say go", "say the word", "give me the go-ahead", "ready when you are", "once you approve, I'll…", "unless you object", "your call", "up to you", "reply with…", "reply "agree" or change it", "tell me to go ahead and I'll…", "if you're happy with this, I'll…", "…still waits for your go-ahead", "…still needs your answer", "the question … is still open", "say which you want and I'll…", "tell me if it still fails" | the same words as narrative ("the server will reply with 200", "I always run lint before I commit", "I'd say go with…", "your call to Flush"); an offer of more work in any wording ("If you'd like, I can…", "I can… if you want", "let me know / tell me / say if you'd like…"); "before I run it, I'll check…" and "the tickets that need your decision are unchanged", which say what the agent does or reports; a `Note:` / `FYI:` paragraph without an explicit request |
+  | `recommendation` | the closing statement is the agent's recommendation: "I recommend we…", "My recommendation: …", "I'd suggest…", "I'd go with…" | a recommendation that is not the last sentence; advice for the user to act on ("I recommend you rotate the token") |
+  | `next_step` | the closing statement names the next step and stops: "Next step would be…", "The next step is to…" | "Next steps are tracked in…", "the next step in the pipeline…" |
+
+  A courtesy closer after the ask is skipped, so "I recommend X. Does that make sense?"
+  is still a closing recommendation. The rules prefer precision: text they are unsure of
+  raises nothing. An offer of more work raises nothing: on the transcripts the rules
+  were tuned on (below), the user's next message took up one such offer in five.
+  `recommendation` and `next_step` fired on 2 and 0 of about 1,300 real turns, so their
+  precision is unmeasured.
+
+  *Shaping it* (`shapeProseCandidate`, the one place a candidate gets its shape, prompt,
+  recommendation and options, so a classifier that refines the deterministic reading
+  replaces that call). The shape (`question.ProseShape`, `prose_shape` on the view) is:
+
+  | Shape | When | Options |
+  |---|---|---|
+  | `confirm` | the agent proposes something and waits for a yes or no: a "Should I…", "Want me to…", "Shall I…", "OK to…", "Sound good?" question, a go-ahead handoff (one that names the word that says yes, "Reply "agree" or…", "Say the word, or…", stays a confirm whatever else the sentence offers), a closing recommendation or next step; a list beside such an ask is what the yes agrees to, not options | `go_ahead` "Go ahead" (recommended) and `no` "No" |
+  | `choice` | the tail lists alternatives: a list next to an ask that is about choosing ("which", "option", "prefer", "pick", "your call"…), items named "Option A…", options stated one per sentence, or a short "X or Y?" question | one per alternative (`option_1`…, 2 to 6), the label the item's text verbatim (list marker, emphasis and a "(recommended)" mark removed; 120 runes) |
+  | `open` | everything else: wh-questions, yes/no questions that propose nothing, "or" between two clauses | none |
+
+  A list of what was done followed by "Should I commit?" is a confirm, not a choice. A
+  choice's option is marked recommended when the agent says which it prefers: a
+  "(recommended)" mark on the item, or a sentence that names one ("I'd go with B", "I
+  recommend Option A", "I'd go with SQLite"); two different preferences mark none. A
+  confirm keeps the sentence "Go ahead" agrees to, verbatim (300 runes), as that option's
+  `consequence`, when one is identifiable: the closing recommendation or next step itself,
+  else the nearest sentence of the tail that states a recommendation, else, for a question
+  that points back ("Sound good?", "Does that work for you?", "Should I proceed?"), the
+  sentence right before it when it says what the agent would do. The card shows it under
+  the option.
+
+  Rule and shape are stored in `questions.category` as `prose:<rule>:<shape>`
+  (`question.ParseProseCategory`); the view carries them as `prose_rule` and `prose_shape`,
+  and a dismissal's timeline event records both (`rule`, `shape`), so dismissals say which
+  guesses are wrong. Every shape takes a typed answer (`allow_text`) and the side
+  conversation, like any question.
+
+  *The reply* is a normal user turn that Syre writes (`proseReplyText`), so the agent reads
+  the same words whoever clicked:
+
+  | Answer | Turn sent |
+  |---|---|
+  | `go_ahead` | `Yes, go ahead.`, or `Yes, go ahead with what you recommended: “<the sentence>”` |
+  | `no` | `No, don't do that. Wait for my next instruction.` (`No, don't do that.` when text is typed with it) |
+  | a choice's option | `Go with: <label>` |
+  | typed text | the text; with an option, on its own paragraph after the option's sentence |
+
+  A side conversation's summary follows in parentheses, as before. The recommended mark on
+  "Go ahead" is Syre's reading of the prose, not a recommendation the agent made through
+  `ask_user`: autopilot's answer-by-recommendation skips prose questions
+  (`Service.AfterCreated`, the one place a policy that auto-answers a confirm would go),
+  and they are routed as before (to the Orchestrator under autopilot, else left open).
+* **Measuring the prose detector.** `syre prose-corpus` (hidden; `internal/question/prose_corpus.go`,
+  `prose_corpus_transcript.go`) measures the detector offline against a hub's history or
+  against agents' own session transcripts. It never reads a Syre home:
+
+  ```
+  cp ~/.syre/syre.db* /var/tmp/corpus/                       # a copy, never the live file
+  syre prose-corpus --db /var/tmp/corpus/syre.db --out /var/tmp/corpus/corpus.jsonl
+  syre prose-corpus --claude-projects ~/.claude/projects --codex-sessions ~/.codex/sessions \
+      --out /var/tmp/corpus/corpus.jsonl                     # both flags repeat
+  syre prose-corpus --replay /var/tmp/corpus/corpus.jsonl    # this build's detector, same rows
+  syre prose-corpus --replay /var/tmp/corpus/corpus.jsonl --split heldout
+  syre prose-corpus --replay /var/tmp/corpus/old.jsonl --as-saved   # the file's own detections
+  ```
+
+  `--db` opens the copy read-only and writes one row per agent-chat turn that ended
+  normally with something said (the turns `CreateFromProse` reads: not a review's or a
+  side conversation's chat, not beside an open `ask_user` or agent prompt): the closing
+  paragraphs of the final answer, what the detector says (rule, shape, prompt, options,
+  recommendation) and a weak label from what happened next:
+
+  | Label | Read from |
+  |---|---|
+  | `true_positive` | a prose question was raised for the turn and answered (the answer is kept) |
+  | `false_positive` | one was raised and dismissed |
+  | `missed_ask` | none was raised and the user's next message reads as an answer (below) |
+  | `true_negative` | none was raised and Syre started the next turn, or the user's next message is long (25 words or more) |
+  | `unlabelled` | anything else (the question expired, the chat ended there, a middling reply) |
+
+  An observed session's reply is kept only as the question it raised (its tail is the
+  question's context), so those rows are all detections, labelled by how the question
+  ended.
+
+  `--claude-projects` (Claude Code's `<dir>/<project>/<session>.jsonl`; a session's
+  sub-agents are not read) and `--codex-sessions` (`rollout-*.jsonl` at any depth) read
+  the agents' own transcripts in place, read-only, through the parsers observed sessions
+  use (`observe.ClaudeEvents`, `observe.CodexEvents`), so side chains, meta records,
+  compaction summaries, tool results and slash commands are already out. A row is a
+  main-chain turn that ended normally on a final message (`TranscriptCorpusRows`); a turn
+  copied into a resumed session's file counts once. No question was raised for these
+  turns, so the label does not depend on a detector. It comes from the user's next
+  prompt, skipping records the harness wrote (a tagged block such as a reminder or a
+  shell command's output, a relayed message, a leading bracketed note):
+
+  | Label | Read from |
+  |---|---|
+  | `ask` | the next prompt reads as an answer, kept as the row's `answer`: `yes` ("yes", "agree", "go ahead", "do it", "push it"…), `no` ("no", "not yet", "hold off"…), `pick` ("option b", "the second one", "do 1 and 3"…) or `other` ("your call"); it opens that way and has 25 words at most, or opens with a plain yes, agree or no at any length |
+  | `not_ask` | the next prompt is 25 words or more and opens with no answer |
+  | `unlabelled` | no later prompt, the harness started the next turn (a background job's notification), or a middling reply |
+
+  The summary gives the counts per label, precision (labelled matches that were asks)
+  and recall (asks matched) overall, per rule its matches, precision, share of all asks
+  and shapes, how many asks answered with a yes, no or pick got options, the answers
+  against the shapes (a yes or a no should meet a `confirm`, a pick a `choice`), and the
+  closing sentences of the asks the detector does not match. `--replay` runs the current
+  detector over a saved corpus, so before and after numbers come from the same rows;
+  `--as-saved` measures the detections saved in the file instead (those of an older
+  build). `--split tune|heldout` measures one part: 70% of the files by a hash of each
+  file's path are for changing rules on, the rest for checking a change generalizes. The
+  rows hold private chat text: keep the file out of repositories. The labels are weak
+  (a dismissed card may have been a real question, a "yes" may answer something earlier,
+  a long reply may answer the question at length, and a hub only ever labelled what its
+  detector of the time raised): read a sample by hand before trusting the numbers. On
+  the transcripts the rules were tuned on, every match the labels called a false positive
+  was, read by hand, a real ask answered at length or left for another topic. The checked-in fixtures
+  (`internal/question/prose_fixture_test.go`) are synthetic and are what the rules are
+  held to.
 * **Observed sessions.** A session started outside Syre has no chat, so its question hangs
   on its task (`questions.task_id`, no `chat_id`; `question.View.observed`, `task_sid`,
   `task_title`, `observed_client`, `adopt_eligible`). Two kinds are raised from syred's
@@ -217,7 +349,8 @@ tool-call title as a subtitle.
   `awaiting_decision` report; its text is the report's `waiting`, else its summary), and a
   `source = "prose"` question when an idle report follows new work and the closing tail of
   the session's reply (`last_reply_tail`, the last 2,400 runes, capped again on the hub)
-  asks something, by the same detector as a managed chat's turn. The question's key is a
+  asks something, by the same detector as a managed chat's turn, with the same shapes and
+  options ("Prose questions" above). The question's key is a
   hash of the prompt or of the reply tail: a report that repeats it reuses the open
   question and never brings back one the user dismissed, while the same prompt after the
   session has worked (it was running, or the report carries new activity) is a new
@@ -226,7 +359,9 @@ tool-call title as a subtitle.
   prompt's question also expires when the session goes idle, a prose question stays
   through idle reports until a new reply replaces it. Such a question cannot be answered,
   delegated or asked about (409): the card offers *Adopt & reply*
-  (`POST /api/questions/{id}/adopt-reply {text, force_stop?}`), which adopts the session
+  (`POST /api/questions/{id}/adopt-reply {option_id?, text?, force_stop?}`: one of the
+  question's options, typed text, or both; a prose question's option buttons send it, and
+  the reply is the same sentence Syre writes for a managed chat), which adopts the session
   (an exited one at once, an idle live CLI by stopping it, a busy one only with
   `force_stop`: without it 409 with the adoption's live `conflict`, or `cannot_stop` for
   a host Syre cannot stop), binds the question to the adopted chat, marks it answered and

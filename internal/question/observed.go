@@ -31,9 +31,12 @@ var ErrObservedNeedsAdopt = errors.New("observed sessions must be adopted before
 // same observed session.
 var ErrAdoptInProgress = errors.New("this session is already being adopted")
 
-// AdoptReplyInput is the request body of POST /api/questions/{id}/adopt-reply.
+// AdoptReplyInput is the request body of POST /api/questions/{id}/adopt-reply: the
+// answer (one of the question's options, typed text, or both, as AnswerInput) and
+// whether a live external CLI may be stopped for it.
 type AdoptReplyInput struct {
-	Text      string `json:"text"`
+	OptionID  string `json:"option_id,omitempty"`
+	Text      string `json:"text,omitempty"`
 	ForceStop bool   `json:"force_stop,omitzero"`
 }
 
@@ -101,20 +104,9 @@ func (s *Service) createObservedProse(ctx context.Context, t store.Task, account
 			s.logger.Warn("expire prior observed prose question failed", "question", stale[i].SID, "err", err)
 		}
 	}
-	q := store.Question{
-		TaskID:        t.ID,
-		WorkerID:      t.WorkerID,
-		Agent:         t.Agent,
-		AccountID:     account,
-		Kind:          store.QuestionKindQuestion,
-		Source:        store.QuestionSourceProse,
-		ElicitationID: key,
-		Prompt:        match.Prompt,
-		Context:       match.Context,
-		AllowText:     true,
-		Category:      proseTurnPrefix + match.Rule,
-	}
-	q.Refs = s.Refs(ctx, q.Prompt, q.Context)
+	q := proseQuestion(match)
+	q.TaskID, q.WorkerID, q.Agent, q.AccountID, q.ElicitationID = t.ID, t.WorkerID, t.Agent, account, key
+	q.Refs = s.Refs(ctx, q.Prompt, q.Context, strings.Join(optionLabels(q.Options), " "))
 	q.GroupKey = questionGroupKey(q, store.ChatSession{})
 	created, err := s.store.CreateQuestion(ctx, q)
 	s.mu.Unlock()
@@ -426,9 +418,8 @@ func bindObservedToChat(q *store.Question, cs store.ChatSession) {
 // is busy or cannot be stopped, and an error with its status otherwise. One adoption
 // runs per session: a second call while the first is in flight is ErrAdoptInProgress.
 func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInput) (AdoptReplyResult, int, error) {
-	text := strings.TrimSpace(in.Text)
-	if text == "" {
-		return AdoptReplyResult{}, http.StatusBadRequest, errors.New("answer text is required")
+	if in.OptionID == "" && strings.TrimSpace(in.Text) == "" {
+		return AdoptReplyResult{}, http.StatusBadRequest, errors.New("choose an option or type a reply")
 	}
 	if s.observed == nil {
 		return AdoptReplyResult{}, http.StatusServiceUnavailable, errors.New("observed session adoption is not available")
@@ -445,6 +436,14 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 		code, err = http.StatusBadRequest, errors.New("question is already attached to a managed chat")
 	case s.adopting[q.TaskID]:
 		code, err = http.StatusConflict, ErrAdoptInProgress
+	}
+	// The answer is resolved before the session is touched: an option the question does
+	// not have adopts nothing.
+	var answer *store.QuestionAnswer
+	if err == nil {
+		if answer, err = resolveAnswer(q, AnswerInput{OptionID: in.OptionID, Text: in.Text}); err != nil {
+			code = http.StatusBadRequest
+		}
 	}
 	if err != nil {
 		s.mu.Unlock()
@@ -485,7 +484,8 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 		cur.Status = store.QuestionAnswered
 		cur.SnoozedUntil = nil
 		cur.ClosedAt = &now
-		cur.Answer = &store.QuestionAnswer{By: causedBy, At: now, Text: text}
+		answer.By, answer.At = causedBy, now
+		cur.Answer = answer
 		err = s.store.UpdateQuestion(ctx, cur)
 	}
 	if err != nil {
@@ -525,8 +525,8 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 		Cause:    causedBy,
 		WorkerID: cur.WorkerID,
 		ChatID:   cur.ChatID,
-		Summary:  fmt.Sprintf("%s adopted session and answered %s (%s): %s", textutil.Capitalize(cause.DescribeActor(causedBy)), cur.SID, textutil.Clip(cur.Prompt, 120), textutil.Clip(text, 120)),
-		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "adopted_chat_sid": adoptRes.ChatSID}),
+		Summary:  fmt.Sprintf("%s adopted session and answered %s (%s): %s", textutil.Capitalize(cause.DescribeActor(causedBy)), cur.SID, textutil.Clip(cur.Prompt, 120), answerChoiceText(answer)),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": answer.OptionID, "adopted_chat_sid": adoptRes.ChatSID}),
 	})
 
 	// Deliver the answer as the first user turn in the newly adopted chat. One that cannot

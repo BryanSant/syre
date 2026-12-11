@@ -190,3 +190,106 @@ describe('QuestionCard (observed external sessions)', () => {
     app.dispose();
   });
 });
+
+const confirmOptions = [
+  { id: 'go_ahead', label: 'Go ahead', consequence: 'I recommend pushing the tag after CI.', recommended: true },
+  { id: 'no', label: 'No', consequence: 'Tells the agent not to, and to wait for your next instruction.' },
+];
+
+describe('QuestionCard (prose question options)', () => {
+  it('answers a managed prose confirm with the clicked option, and still offers a typed answer and Ask about this', async () => {
+    const app = createAppContainer({ hostWindow: null });
+    const q = observedQuestion({
+      id: 'q-prose-1',
+      chat_id: 'chat-1',
+      chat_sid: 'c1',
+      observed: false,
+      adopt_eligible: false,
+      prose_rule: 'question_mark',
+      prose_shape: 'confirm',
+      options: confirmOptions,
+      recommendation: 'go_ahead',
+    });
+    app.questions.apply(q);
+    flush();
+    const answerSpy = vi.spyOn(app.api, 'answerQuestion').mockResolvedValueOnce({ ...q, status: 'answered' });
+
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <QuestionCard question={q} />
+      </AppContext>
+    ));
+
+    expect(screen.getByTestId('question-option-go_ahead')).toHaveTextContent('Go ahead');
+    expect(screen.getByTestId('question-option-go_ahead')).toHaveTextContent('Recommended');
+    expect(screen.getByTestId('question-option-go_ahead')).toHaveTextContent('I recommend pushing the tag after CI.');
+    expect(screen.getByTestId('question-option-no')).toHaveTextContent('No');
+    expect(screen.getByTestId('question-other')).toBeInTheDocument();
+    expect(screen.getByTestId('question-ask')).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId('question-option-go_ahead'));
+    await waitFor(() => {
+      expect(answerSpy).toHaveBeenCalledWith(q.id, { option_id: 'go_ahead' });
+    });
+
+    unmount();
+    app.dispose();
+  });
+
+  it("sends an observed prose question's option through Adopt & reply, again with force_stop after a conflict", async () => {
+    const app = createAppContainer({ hostWindow: null });
+    const q = observedQuestion({ prose_rule: 'question_mark', prose_shape: 'confirm', options: confirmOptions });
+    app.questions.apply(q);
+    flush();
+    const adoptSpy = vi
+      .spyOn(app.api, 'adoptReplyQuestion')
+      .mockResolvedValueOnce({
+        adopt: { ok: false, state: 'conflict', task_id: 'task-ext-1', live: true, pid: 4242, status: 'idle', can_stop: true },
+        error: 'This session is currently active (PID 4242).',
+      })
+      .mockResolvedValueOnce({
+        adopt: { ok: true, state: 'adopted', task_id: 'task-ext-1', chat_id: 'chat-new-1', chat_sid: 'cnew01' },
+        question: { ...q, chat_id: 'chat-new-1', observed: false, status: 'answered' },
+      });
+
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <QuestionCard question={app.questions.question(q.id) ?? q} />
+      </AppContext>
+    ));
+
+    expect(screen.getByTestId('question-option-go_ahead')).not.toBeDisabled();
+    await fireEvent.click(screen.getByTestId('question-option-go_ahead'));
+    await waitFor(() => {
+      expect(adoptSpy).toHaveBeenNthCalledWith(1, q.id, { option_id: 'go_ahead', text: undefined, force_stop: undefined });
+      expect(screen.getByTestId('question-adopt-conflict')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('question-adopt-force')).not.toBeDisabled();
+    await fireEvent.click(screen.getByTestId('question-adopt-force'));
+    await waitFor(() => {
+      expect(adoptSpy).toHaveBeenNthCalledWith(2, q.id, { option_id: 'go_ahead', text: undefined, force_stop: true });
+      expect(app.questions.question(q.id)?.status).toBe('answered');
+    });
+
+    unmount();
+    app.dispose();
+  });
+
+  it('leaves the options of an observed question that cannot be adopted disabled', () => {
+    const app = createAppContainer({ hostWindow: null });
+    const q = observedQuestion({ adopt_eligible: false, prose_shape: 'confirm', options: confirmOptions });
+    app.questions.apply(q);
+    flush();
+
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <QuestionCard question={q} />
+      </AppContext>
+    ));
+
+    expect(screen.getByTestId('question-option-go_ahead')).toBeDisabled();
+
+    unmount();
+    app.dispose();
+  });
+});

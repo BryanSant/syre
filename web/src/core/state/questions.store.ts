@@ -324,21 +324,27 @@ export class QuestionsStore {
   }
 
   /**
-   * Adopts an observed session into a managed chat and sends `text` as the user's answer.
+   * Adopts an observed session into a managed chat and sends the answer (one of the
+   * question's options, typed text, or both) as the user's reply.
    * Returns the server result: the answered `question`, or the `adopt` conflict of a 409
    * when the external CLI is busy or cannot be stopped. Null when it failed otherwise (the
    * question closed meanwhile, its machine is offline, another adoption is running), with
    * the reason in `error`.
    */
-  async adoptReply(q: QuestionView, text: string, forceStop = false): Promise<QuestionAdoptReplyResult | null> {
-    const trimmed = text.trim();
-    if (!trimmed || this.busyIds.has(q.id)) return null;
+  async adoptReply(
+    q: QuestionView,
+    answer: { optionId?: string; text?: string },
+    forceStop = false,
+  ): Promise<QuestionAdoptReplyResult | null> {
+    const trimmed = answer.text?.trim() ?? '';
+    if ((!trimmed && !answer.optionId) || this.busyIds.has(q.id)) return null;
     this.busyIds.add(q.id);
     this.busy.add(q.id);
     this.error.set('');
     try {
       const res = await this.api.adoptReplyQuestion(q.id, {
-        text: trimmed,
+        option_id: answer.optionId,
+        text: trimmed || undefined,
         force_stop: forceStop || undefined,
       });
       if (res.question) {

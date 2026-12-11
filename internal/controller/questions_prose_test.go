@@ -45,12 +45,18 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	if !strings.Contains(q.Context, "I think it is the correct thing to do.") {
 		t.Fatalf("expected context to carry reasoning, got %q", q.Context)
 	}
-	if q.Category != "prose:question_mark" {
-		t.Fatalf("category = %q, want prose:question_mark", q.Category)
+	if q.Category != "prose:question_mark:confirm" {
+		t.Fatalf("category = %q, want prose:question_mark:confirm", q.Category)
+	}
+	if len(q.Options) != 2 || q.Options[0].ID != "go_ahead" || !q.Options[0].Recommended || q.Options[1].ID != "no" {
+		t.Fatalf("a confirm's options = %+v", q.Options)
 	}
 	view := cs.h.questions.View(ctx, cs.h.questions.NewViewContext(), q, false)
 	if view.TurnID != turn1 {
 		t.Fatalf("view.TurnID = %q, want %q", view.TurnID, turn1)
+	}
+	if view.ProseShape != question.ProseShapeConfirm || view.ProseRule != "question_mark" {
+		t.Fatalf("view rule %q shape %q", view.ProseRule, view.ProseShape)
 	}
 
 	// 2. Sending a direct user reply in the chat auto-closes the prose question as answered (delivered via chat).
@@ -79,7 +85,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	}, hubchat.EmitOpts{})
 
 	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
-	if len(qs) != 1 || qs[0].Category != "prose:handoff_phrase" {
+	if len(qs) != 1 || qs[0].Category != "prose:handoff_phrase:open" || len(qs[0].Options) != 0 {
 		t.Fatalf("expected 1 handoff prose question, got %+v", qs)
 	}
 	q2 := qs[0]
@@ -102,7 +108,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{
 		Kind:   protocol.EventMessage,
 		TurnID: turn3,
-		Text:   "Hope that helps — any other questions?",
+		Text:   "The cache is warm now. What should the TTL be?",
 	}, hubchat.EmitOpts{})
 	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{
 		Kind:       protocol.EventTurnEnd,
@@ -276,4 +282,115 @@ func TestProseQuestionExpiresWhenSyreStartsATurn(t *testing.T) {
 	if got.Status != store.QuestionExpired || got.Answer != nil {
 		t.Fatalf("after a Syre-started turn: status=%q answer=%+v, want expired with no answer", got.Status, got.Answer)
 	}
+}
+
+// A prose question's options answer it in one click: the reply the agent gets is Syre's
+// sentence for the option ("Go ahead" quoting the agent's recommendation, a choice named
+// by its label). A courtesy closer raises nothing, and autopilot never clicks "Go ahead"
+// by itself: the option is Syre's reading of the prose, not the agent's recommendation.
+func TestProseQuestionOptionsAnswerInOneClick(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "worker-prose-opt", "prose-opt", claudeAccount("claude", true))
+	chat := cs.createChat(t, map[string]any{"title": "prose options"})
+	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
+		"autonomy_level": store.QuestionAutonomyFullAutopilot,
+		"answer_source":  question.AnswerSourceRecommendation,
+	}); code != http.StatusOK {
+		t.Fatalf("settings: %d %s", code, raw)
+	}
+	turn := func(id, text string) []store.Question {
+		t.Helper()
+		cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: id, Text: text}, hubchat.EmitOpts{})
+		cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: id, StopReason: "end_turn"}, hubchat.EmitOpts{})
+		qs, err := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return qs
+	}
+	answer := func(q store.Question, body map[string]any) string {
+		t.Helper()
+		if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.ID+"/answer", body); code != http.StatusOK {
+			t.Fatalf("answer %v: %d %s", body, code, raw)
+		}
+		p, err := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Text
+	}
+
+	if qs := turn("t0", "All three services restart cleanly now. Does that make sense?"); len(qs) != 0 {
+		t.Fatalf("a courtesy closer raised %+v", qs)
+	}
+
+	qs := turn("t1", "The three commits fix the same bug. I recommend squashing them before the merge. Want me to do that?")
+	if len(qs) != 1 || qs[0].Category != "prose:question_mark:confirm" || qs[0].Answer != nil || qs[0].Options[0].Consequence != "I recommend squashing them before the merge." {
+		t.Fatalf("confirm under autopilot: %+v", qs)
+	}
+	if got, want := answer(qs[0], map[string]any{"option_id": "go_ahead"}), "Yes, go ahead with what you recommended: “I recommend squashing them before the merge.”"; got != want {
+		t.Fatalf("go-ahead reply = %q, want %q", got, want)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, qs[0].ID); got.Status != store.QuestionAnswered || got.Answer == nil || got.Answer.OptionID != "go_ahead" || got.Answer.Delivery != store.DeliveryChat {
+		t.Fatalf("answered confirm: %+v", got.Answer)
+	}
+
+	qs = turn("t2", "Which approach do you prefer?\n\n- Option A: fast\n- Option B: thorough\n\nI recommend Option A.")
+	if len(qs) != 1 || qs[0].Category != "prose:question_mark:choice" || len(qs[0].Options) != 2 || !qs[0].Options[0].Recommended || qs[0].Recommendation != "option_1" || qs[0].Answer != nil {
+		t.Fatalf("choice under autopilot: %+v", qs)
+	}
+	if got, want := answer(qs[0], map[string]any{"option_id": "option_2", "text": "and time it"}), "Go with: Option B: thorough\n\nand time it"; got != want {
+		t.Fatalf("choice reply = %q, want %q", got, want)
+	}
+
+	qs = turn("t3", "The dry run finished without errors. Should I proceed?")
+	if len(qs) != 1 {
+		t.Fatalf("confirm: %+v", qs)
+	}
+	if got, want := answer(qs[0], map[string]any{"option_id": "no"}), "No, don't do that. Wait for my next instruction."; got != want {
+		t.Fatalf("no reply = %q, want %q", got, want)
+	}
+}
+
+// A prose question with options takes the side conversation like any question: a
+// read-only fork answers, and the option's reply then goes to the chat with the
+// conversation's summary.
+func TestProseQuestionSideConversationThenOption(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs, acct := mockFleet(t)
+	chat := cs.createChat(t, map[string]any{"worker_id": "worker-q", "agent": "mock", "account_id": acct})
+	cs.send(t, chat, "hello")
+	waitFor(t, 10*time.Second, "the first turn ended", func() bool {
+		s := mustSession(t, cs.st, chat.ID)
+		return s.Status.Idle() && s.AgentSessionID != "" && cs.h.chatTurnIdle(s)
+	})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "tp", Text: "I recommend squashing the commits before the merge. Want me to do that?"}, hubchat.EmitOpts{})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "tp", StopReason: protocol.StopEndTurn}, hubchat.EmitOpts{})
+	q := cs.waitQuestion(t, chat.ID, "the prose confirm", func(x store.Question) bool {
+		return x.Pending() && x.Category == "prose:question_mark:confirm"
+	})
+
+	cs.postQuestion(t, q, "ask", map[string]any{"text": "Why squash them?"})
+	q = cs.waitQuestion(t, chat.ID, "the fork answered", func(x store.Question) bool {
+		return x.ID == q.ID && x.Thread != nil && x.Thread.Status == "idle"
+	})
+	if q.Thread.Answerer != store.AnswererFork {
+		t.Fatalf("thread: %+v", q.Thread)
+	}
+
+	cs.postQuestion(t, q, "answer", map[string]any{"option_id": "go_ahead"})
+	const reply = "Yes, go ahead with what you recommended: “I recommend squashing the commits before the merge.”\n\n(Side conversation summary: "
+	waitFor(t, 20*time.Second, "the option's reply with the summary", func() bool {
+		evs, _ := cs.st.ListChatEvents(ctx, chat.ID, 0, 5000)
+		for _, e := range evs {
+			var ev protocol.AgentChatEvent
+			if e.Kind == protocol.EventUserMessage && json.Unmarshal([]byte(e.JSON), &ev) == nil && strings.HasPrefix(ev.Text, reply) {
+				return true
+			}
+		}
+		return false
+	})
 }

@@ -89,6 +89,8 @@ export function QuestionCard(props: QuestionCardProps) {
     questionId: string;
     adopt: QuestionAdoptResult;
     error?: string;
+    /** The option whose click hit the conflict: "Stop CLI & reply" sends it again. */
+    optionId?: string;
   } | null>(null);
 
   const pending = createMemo(() => isPending(props.question));
@@ -102,6 +104,9 @@ export function QuestionCard(props: QuestionCardProps) {
     return c && c.questionId === props.question.id ? c : null;
   });
   const canAnswer = createMemo(() => app.questions.canAnswer(props.question));
+  // An observed session's question is answered by adopting the session: its options
+  // click through "Adopt & reply".
+  const canAdoptAnswer = createMemo(() => pending() && adoptEligible());
   const canRevert = createMemo(
     () => !pending() && canAnswer() && !!props.question.checkpoint_ref,
   );
@@ -264,6 +269,10 @@ export function QuestionCard(props: QuestionCardProps) {
   };
 
   const choose = (o: QuestionOption) => {
+    if (isObserved()) {
+      sendAdoptReply(false, o.id);
+      return;
+    }
     void app.questions.answer(props.question, { option_id: o.id });
   };
 
@@ -275,11 +284,12 @@ export function QuestionCard(props: QuestionCardProps) {
     });
   };
 
-  const sendAdoptReply = (forceStop = false) => {
+  // optionId is the option clicked; the typed text goes with it as a note, or alone.
+  const sendAdoptReply = (forceStop = false, optionId?: string) => {
     const t = text().trim();
-    if (!t) return;
+    if (!t && !optionId) return;
     const q = props.question;
-    void app.questions.adoptReply(q, t, forceStop).then((res) => {
+    void app.questions.adoptReply(q, { optionId, text: t }, forceStop).then((res) => {
       if (!res) return;
       if (res.question) {
         setText('');
@@ -290,7 +300,7 @@ export function QuestionCard(props: QuestionCardProps) {
         return;
       }
       if (res.adopt && !res.adopt.ok) {
-        setAdoptConflict({ questionId: q.id, adopt: res.adopt, error: res.error });
+        setAdoptConflict({ questionId: q.id, adopt: res.adopt, error: res.error, optionId });
       }
     });
   };
@@ -823,7 +833,7 @@ export function QuestionCard(props: QuestionCardProps) {
                       'ring-2 ring-[var(--sy-blue)]': chosen(o),
                     },
                   ]}
-                  disabled={!canAnswer() || app.questions.busy.has(props.question.id)}
+                  disabled={!(canAnswer() || canAdoptAnswer()) || app.questions.busy.has(props.question.id)}
                   data-option={o.id}
                   data-proposed={proposedOption(o) ? 'true' : undefined}
                   data-testid={`question-option-${o.id}`}
@@ -956,8 +966,11 @@ export function QuestionCard(props: QuestionCardProps) {
                                   type="button"
                                   class="sy-btn sy-btn-sm sy-btn-danger"
                                   data-testid="question-adopt-force"
-                                  disabled={!text().trim() || app.questions.busy.has(props.question.id)}
-                                  onClick={() => sendAdoptReply(true)}
+                                  disabled={
+                                    (!text().trim() && !conflict().optionId) ||
+                                    app.questions.busy.has(props.question.id)
+                                  }
+                                  onClick={() => sendAdoptReply(true, conflict().optionId)}
                                 >
                                   Stop CLI &amp; reply
                                 </button>
