@@ -10997,6 +10997,10 @@
       }
     },
     "protocol.BlobGetReady": {
+      "encoding": {
+        "type": "protocol.TransferEncoding",
+        "optional": true
+      },
       "error": {
         "type": "string",
         "optional": true
@@ -11011,6 +11015,10 @@
     "protocol.BlobPut": {
       "digest": {
         "type": "string"
+      },
+      "encoding": {
+        "type": "protocol.TransferEncoding",
+        "optional": true
       },
       "id": {
         "type": "string"
@@ -11114,6 +11122,11 @@
       "triggers": {
         "type": "[]protocol.PulseTrigger",
         "optional": true
+      }
+    },
+    "protocol.BulkReadyPayload": {
+      "token": {
+        "type": "string"
       }
     },
     "protocol.ChatDeltaPayload": {
@@ -12202,20 +12215,8 @@
       }
     },
     "protocol.FSReadRequest": {
-      "bytes": {
-        "type": "int64",
-        "optional": true
-      },
-      "offset": {
-        "type": "int64",
-        "optional": true
-      },
       "path": {
         "type": "string"
-      },
-      "version": {
-        "type": "string",
-        "optional": true
       }
     },
     "protocol.FSReadResult": {
@@ -12228,10 +12229,6 @@
       },
       "content": {
         "type": "string",
-        "optional": true
-      },
-      "data": {
-        "type": "[]byte",
         "optional": true
       },
       "error": {
@@ -12283,39 +12280,6 @@
       },
       "roots": {
         "type": "[]protocol.FSRoot"
-      }
-    },
-    "protocol.FileUploadRequest": {
-      "data_base64": {
-        "type": "string"
-      },
-      "filename": {
-        "type": "string"
-      },
-      "session_id": {
-        "type": "string",
-        "optional": true
-      }
-    },
-    "protocol.FileUploadResult": {
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "filename": {
-        "type": "string",
-        "optional": true
-      },
-      "ok": {
-        "type": "bool"
-      },
-      "remote_path": {
-        "type": "string",
-        "optional": true
-      },
-      "size": {
-        "type": "int64",
-        "optional": true
       }
     },
     "protocol.FleetUpdatePayload": {
@@ -12922,57 +12886,6 @@
       "output": {
         "type": "string",
         "optional": true
-      }
-    },
-    "protocol.GuestBinaryChunk": {
-      "arch": {
-        "type": "string"
-      },
-      "bootstrap_id": {
-        "type": "string"
-      },
-      "data": {
-        "type": "[]byte",
-        "optional": true
-      },
-      "eof": {
-        "type": "bool",
-        "optional": true
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "offset": {
-        "type": "int64"
-      },
-      "os": {
-        "type": "string"
-      },
-      "sha256": {
-        "type": "string",
-        "optional": true
-      },
-      "total_size": {
-        "type": "int64",
-        "optional": true
-      }
-    },
-    "protocol.GuestBinaryRequest": {
-      "arch": {
-        "type": "string"
-      },
-      "bootstrap_id": {
-        "type": "string"
-      },
-      "length": {
-        "type": "int"
-      },
-      "offset": {
-        "type": "int64"
-      },
-      "os": {
-        "type": "string"
       }
     },
     "protocol.GuestBootstrapRequest": {
@@ -15374,6 +15287,135 @@
         "optional": true
       }
     },
+    "protocol.StreamAbort": {
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      }
+    },
+    "protocol.StreamAck": {
+      "id": {
+        "type": "string"
+      },
+      "seq": {
+        "type": "uint64"
+      }
+    },
+    "protocol.StreamDone": {
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "filename": {
+        "type": "string",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "ok": {
+        "type": "bool"
+      },
+      "remote_path": {
+        "type": "string",
+        "optional": true
+      },
+      "size": {
+        "type": "int64",
+        "optional": true
+      }
+    },
+    "protocol.StreamOpen": {
+      "arch": {
+        "type": "string",
+        "optional": true
+      },
+      "archive": {
+        "type": "string",
+        "optional": true
+      },
+      "bootstrap_id": {
+        "type": "string",
+        "optional": true
+      },
+      "encoding": {
+        "type": "protocol.TransferEncoding",
+        "optional": true
+      },
+      "filename": {
+        "type": "string",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "protocol.StreamKind"
+      },
+      "length": {
+        "type": "int64",
+        "optional": true
+      },
+      "offset": {
+        "type": "int64",
+        "optional": true
+      },
+      "os": {
+        "type": "string",
+        "optional": true
+      },
+      "path": {
+        "type": "string",
+        "optional": true
+      },
+      "session_id": {
+        "type": "string",
+        "optional": true
+      },
+      "size": {
+        "type": "int64",
+        "optional": true
+      },
+      "version": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "protocol.StreamReady": {
+      "code": {
+        "type": "string",
+        "optional": true
+      },
+      "encoding": {
+        "type": "protocol.TransferEncoding",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "id": {
+        "type": "string"
+      },
+      "ok": {
+        "type": "bool"
+      },
+      "sha256": {
+        "type": "string",
+        "optional": true
+      },
+      "size": {
+        "type": "int64",
+        "optional": true
+      },
+      "version": {
+        "type": "string",
+        "optional": true
+      }
+    },
     "protocol.SubscriptionMeta": {
       "active_slots": {
         "type": "int"
@@ -15880,6 +15922,10 @@
         "type": "int",
         "optional": true
       },
+      "incompressible": {
+        "type": "bool",
+        "optional": true
+      },
       "ok": {
         "type": "bool"
       },
@@ -16365,43 +16411,6 @@
       },
       "sums_sig": {
         "type": "string"
-      },
-      "version": {
-        "type": "string"
-      }
-    },
-    "protocol.WorkerUpdateChunk": {
-      "archive": {
-        "type": "string"
-      },
-      "data": {
-        "type": "[]byte",
-        "optional": true
-      },
-      "eof": {
-        "type": "bool",
-        "optional": true
-      },
-      "error": {
-        "type": "string",
-        "optional": true
-      },
-      "offset": {
-        "type": "int64"
-      },
-      "version": {
-        "type": "string"
-      }
-    },
-    "protocol.WorkerUpdateChunkRequest": {
-      "archive": {
-        "type": "string"
-      },
-      "length": {
-        "type": "int"
-      },
-      "offset": {
-        "type": "int64"
       },
       "version": {
         "type": "string"
@@ -23937,6 +23946,12 @@
       "nvme",
       "ssd",
       "unknown"
+    ],
+    "protocol.StreamKind": [
+      "file.upload",
+      "fs.read",
+      "guest.binary",
+      "worker.update"
     ],
     "protocol.SubagentStatus": [
       "done",
