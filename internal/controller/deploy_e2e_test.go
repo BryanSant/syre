@@ -140,12 +140,12 @@ func waitDeployWithin(t *testing.T, cs *chatServer, envID string, state protocol
 	return d
 }
 
-func pulseTriggers(t *testing.T, cs *chatServer, kind string) []store.FleetEvent {
+func pulseTriggers(t *testing.T, cs *chatServer, kind protocol.PulseTriggerKind) []store.FleetEvent {
 	t.Helper()
 	evs, _ := cs.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Limit: 500})
 	var out []store.FleetEvent
 	for _, e := range evs {
-		if e.Kind == store.EventKindPulse && e.Action == kind {
+		if e.Kind == store.EventKindPulse && e.Action == string(kind) {
 			out = append(out, e)
 		}
 	}

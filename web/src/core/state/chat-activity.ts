@@ -100,7 +100,7 @@ export interface HumanizedTool {
 
 /** Items that must always stay visible inline in the chat stream, never hidden inside activity chrome. */
 export function isPromotedItem(item: TranscriptItem): boolean {
-  return item.type === 'error' || item.type === 'elicitation';
+  return item.type === 'error' || item.type === 'elicitation' || item.type === 'syre_note';
 }
 
 /** Short basename for readable tool labels (strips long paths and upload timestamps). */

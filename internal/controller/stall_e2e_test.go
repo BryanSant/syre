@@ -444,7 +444,7 @@ func pollingCommand() string {
 }
 
 // pulseTriggers returns the summaries of the recorded pulse triggers of kind.
-func (cs *chatServer) pulseTriggers(t *testing.T, kind string) []string {
+func (cs *chatServer) pulseTriggers(t *testing.T, kind protocol.PulseTriggerKind) []string {
 	t.Helper()
 	evs, err := cs.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 100})
 	if err != nil {
@@ -452,7 +452,7 @@ func (cs *chatServer) pulseTriggers(t *testing.T, kind string) []string {
 	}
 	var out []string
 	for _, e := range evs {
-		if e.Action == kind {
+		if e.Action == string(kind) {
 			out = append(out, e.Summary)
 		}
 	}

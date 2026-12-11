@@ -216,8 +216,8 @@ const (
 	// carry it, as a managed chat's title is the chat's.
 	EventUserMessage ChatEventKind = "user_message"
 	EventTitle       ChatEventKind = "title"
-	// EventSyreNote is the hub's note about fleet events (user actions, holds,
-	// requests) put before the agent's prompt (Text, TurnID).
+	// EventSyreNote is a hub-generated note or board pulse (Text, optional Pulse, TurnID)
+	// either prepended to a user's prompt or starting a Syre-initiated turn.
 	EventSyreNote ChatEventKind = "syre_note"
 	// EventNotice is something the user should know about the chat that is neither the
 	// agent's words nor a failure (Text), e.g. a side conversation that had to restart
@@ -351,6 +351,7 @@ type AgentChatEvent struct {
 	RateLimit   *AgentRateLimit   `json:"rate_limit,omitzero"`
 	Error       *AgentChatError   `json:"error,omitzero"`
 	Switch      *MachineSwitch    `json:"switch,omitzero"`
+	Pulse       *BoardPulse       `json:"pulse,omitzero"`
 	// ContinuedIn is the agent's id of the session an EventContinued's carries on in.
 	ContinuedIn string `json:"continued_in,omitempty"`
 

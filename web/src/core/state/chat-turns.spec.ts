@@ -130,4 +130,40 @@ describe('groupTurns', () => {
     expect(t.waitDurationMs).toBe(20_000);
     expect(workSummary(t)).toBe('1 tool call · 40s working · 20s waiting');
   });
+
+  it('groups a pulse-initiated turn with leading notes and no user prompt, and keeps prepended notes out of tool work', () => {
+    const pulse = {
+      autopilot_state: 'off' as const,
+      time: '18:48',
+      fleet_up: 10,
+      fleet_total: 10,
+      ready: 0,
+      dispatchable: 0,
+      running: 0,
+      awaiting_decision: 0,
+      review: 0,
+      triggers: [{ kind: 'exec_finished' as const, summary: 'x-1 on box → completed' }],
+    };
+    const turns = groupTurns(
+      items([
+        ev('user_message', { turn_id: 't1', text: 'fix icon' }),
+        ev('syre_note', { turn_id: 't1', text: '[Syre] Since your last turn:\n- paused box' }),
+        ev('message', { turn_id: 't1', message_id: 'm1', text: 'fixed' }),
+        ev('turn_end', { turn_id: 't1' }),
+        ev('syre_note', { turn_id: 't2', text: '[SYRE PULSE | autopilot off | 18:48]', pulse }),
+        ev('message', { turn_id: 't2', message_id: 'm2', text: 'No action needed.' }),
+        ev('turn_end', { turn_id: 't2' }),
+      ]),
+    );
+    expect(turns).toHaveLength(2);
+    expect(turns[0].prompt?.text).toBe('fix icon');
+    expect(turns[0].notes).toHaveLength(1);
+    expect(turns[0].work).toHaveLength(0);
+
+    expect(turns[1].prompt).toBeUndefined();
+    expect(turns[1].notes).toHaveLength(1);
+    expect(turns[1].notes[0].pulse).toEqual(pulse);
+    expect(turns[1].work).toHaveLength(0);
+    expect(turns[1].answer?.text).toBe('No action needed.');
+  });
 });

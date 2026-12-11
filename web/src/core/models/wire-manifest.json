@@ -3694,7 +3694,7 @@
         "optional": true
       },
       "kind": {
-        "type": "string"
+        "type": "protocol.PulseTriggerKind"
       },
       "project_id": {
         "type": "string",
@@ -9803,6 +9803,10 @@
         "type": "[]protocol.AgentPlanItem",
         "optional": true
       },
+      "pulse": {
+        "type": "*protocol.BoardPulse",
+        "optional": true
+      },
       "rate_limit": {
         "type": "*protocol.AgentRateLimit",
         "optional": true
@@ -14412,7 +14416,7 @@
         "optional": true
       },
       "kind": {
-        "type": "string"
+        "type": "protocol.PulseTriggerKind"
       },
       "project": {
         "type": "string",
@@ -23828,6 +23832,28 @@
       "off",
       "on",
       "paused"
+    ],
+    "protocol.PulseTriggerKind": [
+      "awaiting_decision",
+      "batch_completed",
+      "board_idle",
+      "deploy_awaiting_approval",
+      "deploy_rolled_back",
+      "directive_expiring",
+      "exec_checkin",
+      "exec_finished",
+      "failed",
+      "followups",
+      "incident_opened",
+      "incident_resolved",
+      "maintenance_tripped",
+      "needs_decomposition",
+      "pipeline_failed",
+      "review",
+      "stalled_session",
+      "task_completed",
+      "task_failed",
+      "task_waiting_input"
     ],
     "protocol.RateLimitState": [
       "exhausted",

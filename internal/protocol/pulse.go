@@ -11,62 +11,64 @@ import (
 // PulseMaxTokens is the hard token budget for BoardPulse.Text() (docs/design/autopilot.md).
 const PulseMaxTokens = tokenbudget.Pulse
 
-// PulseTriggerKind constants identify actionable board pulse triggers.
+// PulseTriggerKind identifies an actionable board pulse trigger.
+type PulseTriggerKind string
+
 const (
-	PulseTriggerReview             = "review"
-	PulseTriggerFailed             = "failed"
-	PulseTriggerAwaitingDecision   = "awaiting_decision"
-	PulseTriggerFollowups          = "followups"
-	PulseTriggerNeedsDecomposition = "needs_decomposition"
-	PulseTriggerDirectiveExpiring  = "directive_expiring"
-	PulseTriggerBoardIdle          = "board_idle"
-	PulseTriggerTaskCompleted      = "task_completed"
-	PulseTriggerTaskFailed         = "task_failed"
-	PulseTriggerTaskWaitingInput   = "task_waiting_input"
+	PulseTriggerReview             PulseTriggerKind = "review"
+	PulseTriggerFailed             PulseTriggerKind = "failed"
+	PulseTriggerAwaitingDecision   PulseTriggerKind = "awaiting_decision"
+	PulseTriggerFollowups          PulseTriggerKind = "followups"
+	PulseTriggerNeedsDecomposition PulseTriggerKind = "needs_decomposition"
+	PulseTriggerDirectiveExpiring  PulseTriggerKind = "directive_expiring"
+	PulseTriggerBoardIdle          PulseTriggerKind = "board_idle"
+	PulseTriggerTaskCompleted      PulseTriggerKind = "task_completed"
+	PulseTriggerTaskFailed         PulseTriggerKind = "task_failed"
+	PulseTriggerTaskWaitingInput   PulseTriggerKind = "task_waiting_input"
 	// PulseTriggerStalledSession: an automatic session made no progress through Syre's
 	// notes, a declared wait passed its deadline without progress, or it reached the cap
 	// on declared waiting (docs/design/stall-handling.md). Summary is its fact sheet.
-	PulseTriggerStalledSession = "stalled_session"
+	PulseTriggerStalledSession PulseTriggerKind = "stalled_session"
 	// PulseTriggerPipelineFailed: a pipeline run on a repo's default branch failed
 	// (docs/design/factory.md). Summary names the repo, the failing step and the run.
-	PulseTriggerPipelineFailed = "pipeline_failed"
+	PulseTriggerPipelineFailed PulseTriggerKind = "pipeline_failed"
 	// PulseTriggerDeployAwaitingApproval: a deploy waits for a person's approval in
 	// Decisions (the Orchestrator cannot approve it; it can tell the user).
-	PulseTriggerDeployAwaitingApproval = "deploy_awaiting_approval"
+	PulseTriggerDeployAwaitingApproval PulseTriggerKind = "deploy_awaiting_approval"
 	// PulseTriggerDeployRolledBack: a deploy failed (its health gate, or applying it) and
 	// its targets run the previous release again.
-	PulseTriggerDeployRolledBack = "deploy_rolled_back"
+	PulseTriggerDeployRolledBack PulseTriggerKind = "deploy_rolled_back"
 	// PulseTriggerIncidentOpened: a deployed service's check failed and an incident opened
 	// (or reopened); Summary says what was rolled back and what happened to its issue.
-	PulseTriggerIncidentOpened = "incident_opened"
+	PulseTriggerIncidentOpened PulseTriggerKind = "incident_opened"
 	// PulseTriggerIncidentResolved: an incident's check stayed ok long enough; its issue
 	// stays open.
-	PulseTriggerIncidentResolved = "incident_resolved"
+	PulseTriggerIncidentResolved PulseTriggerKind = "incident_resolved"
 	// PulseTriggerMaintenanceTripped: a scheduled maintenance check crossed its warn or
 	// fail threshold (docs/design/maintenance.md); Summary says what it measured and what
 	// happened to its issue.
-	PulseTriggerMaintenanceTripped = "maintenance_tripped"
+	PulseTriggerMaintenanceTripped PulseTriggerKind = "maintenance_tripped"
 	// PulseTriggerExecCheckin: a fleet_exec command run with check_interval_seconds is
 	// still running at its interval; Summary says for how long and when it last wrote.
-	PulseTriggerExecCheckin = "exec_checkin"
+	PulseTriggerExecCheckin PulseTriggerKind = "exec_checkin"
 	// PulseTriggerExecFinished: a fleet_exec command that outlived its call ended (it
 	// exited, or was killed at a limit or on cancel); Summary says which, where and how.
-	PulseTriggerExecFinished = "exec_finished"
+	PulseTriggerExecFinished PulseTriggerKind = "exec_finished"
 	// PulseTriggerBatchCompleted: every item of a manage_work dispatch batch
 	// (batch_notify=on_all_done_or_failure) has settled; Summary counts and names them.
-	PulseTriggerBatchCompleted = "batch_completed"
+	PulseTriggerBatchCompleted PulseTriggerKind = "batch_completed"
 )
 
 // PulseTrigger describes one actionable change summarized on the Trigger line.
 type PulseTrigger struct {
-	Kind          string    `json:"kind"`
-	IssueSID      string    `json:"issue_sid,omitempty"`
-	IssueSIDs     []string  `json:"issue_sids,omitempty"`
-	UnblockedSIDs []string  `json:"unblocked_sids,omitempty"`
-	Followups     int       `json:"followups,omitzero"`
-	Category      ErrorKind `json:"category,omitempty"`
-	Project       string    `json:"project,omitempty"`
-	Summary       string    `json:"summary,omitempty"`
+	Kind          PulseTriggerKind `json:"kind"`
+	IssueSID      string           `json:"issue_sid,omitempty"`
+	IssueSIDs     []string         `json:"issue_sids,omitempty"`
+	UnblockedSIDs []string         `json:"unblocked_sids,omitempty"`
+	Followups     int              `json:"followups,omitzero"`
+	Category      ErrorKind        `json:"category,omitempty"`
+	Project       string           `json:"project,omitempty"`
+	Summary       string           `json:"summary,omitempty"`
 }
 
 // PulseAutopilot is the autopilot on a pulse's header (BoardPulse.AutopilotState).
@@ -363,6 +365,8 @@ func formatPulseTrigger(tr PulseTrigger) string {
 			return p + " board idle"
 		}
 		return "board idle"
+	case PulseTriggerTaskCompleted, PulseTriggerTaskFailed, PulseTriggerTaskWaitingInput:
+		return strings.TrimSpace(tr.Summary)
 	default:
 		return strings.TrimSpace(tr.Summary)
 	}

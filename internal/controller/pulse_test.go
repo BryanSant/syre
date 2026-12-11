@@ -973,7 +973,7 @@ func TestPulseCursorRestoredAfterRestart(t *testing.T) {
 	add := func(sid string) {
 		t.Helper()
 		meta, _ := json.Marshal(pulseTriggerMeta{Kind: protocol.PulseTriggerReview, IssueSID: sid, Summary: sid + " moved"}, protocol.JSONOptions)
-		if _, err := cs.st.AppendFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindPulse, Action: protocol.PulseTriggerReview,
+		if _, err := cs.st.AppendFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindPulse, Action: string(protocol.PulseTriggerReview),
 			Summary: sid, MetaJSON: string(meta)}); err != nil {
 			t.Fatal(err)
 		}
@@ -1061,7 +1061,7 @@ func TestPulseTriggersAfterPagesForward(t *testing.T) {
 	ctx := context.Background()
 	var ids []int64
 	for i := range 2*pulseTriggerPage + 7 {
-		id, err := th.st.AppendFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindPulse, Action: protocol.PulseTriggerReview, Summary: strconv.Itoa(i)})
+		id, err := th.st.AppendFleetEvent(ctx, store.FleetEvent{Kind: store.EventKindPulse, Action: string(protocol.PulseTriggerReview), Summary: strconv.Itoa(i)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1076,4 +1076,162 @@ func TestPulseTriggersAfterPagesForward(t *testing.T) {
 			t.Fatalf("trigger %d is %d, want %d (oldest first)", i, e.ID, ids[i+1])
 		}
 	}
+}
+
+// A pulse-initiated turn records a structured EventSyreNote (with Pulse populated) in
+// the chat transcript instead of a fake EventUserMessage, and never overwrites an
+// untitled chat's title with the pulse header.
+func TestPulseEmitsSyreNoteWithStructuredPulseNotUserMessage(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 60 * time.Millisecond
+	cs.h.pulseNow = func() time.Time { return time.Date(2026, 12, 10, 18, 48, 0, 0, time.Local) }
+	ctx := context.Background()
+
+	w := cs.connectAgentWorker(t, "w1", "bocabox-1", claudeAccount("claude", true))
+	var seq atomic.Int64
+	finishTurn := func(chatID, turn string) {
+		w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+			ChatID: chatID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: turn,
+		})
+		waitFor(t, 3*time.Second, "turn end", func() bool {
+			return mustSession(t, cs.st, chatID).Status == protocol.ChatStatusDone
+		})
+	}
+
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
+	var cmdr store.ChatSession
+	_ = json.Unmarshal(raw, &cmdr)
+	initialTitle := cmdr.Title
+
+	code := 0
+	w.send(protocol.MsgExecEvent, protocol.ExecEventPayload{
+		ExecID: "x-b1-12345678", OriginChatID: cmdr.ID, Command: "make test",
+		Status: protocol.ExecStatusCompleted, ExitCode: &code, DurationMS: 65_000,
+	})
+
+	env := expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return p.ChatID == cmdr.ID
+	})
+	prompt, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+	if !strings.HasPrefix(prompt.Text, "[SYRE PULSE | autopilot off | 18:48]\n") || !strings.Contains(prompt.Text, "exec finished: x-b1-12345678") {
+		t.Fatalf("unexpected pulse prompt:\n%s", prompt.Text)
+	}
+	finishTurn(cmdr.ID, prompt.TurnID)
+
+	evs, err := cs.st.ListChatEvents(ctx, cmdr.ID, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pulseNote *protocol.AgentChatEvent
+	for _, ce := range evs {
+		if ce.TurnID != prompt.TurnID {
+			continue
+		}
+		if ce.Kind == protocol.EventUserMessage {
+			t.Fatalf("pulse turn emitted EventUserMessage instead of EventSyreNote: %s", ce.JSON)
+		}
+		if ce.Kind == protocol.EventSyreNote {
+			var ev protocol.AgentChatEvent
+			if err := json.Unmarshal([]byte(ce.JSON), &ev, protocol.JSONOptions); err != nil {
+				t.Fatalf("unmarshal syre_note: %v", err)
+			}
+			pulseNote = &ev
+		}
+	}
+	if pulseNote == nil {
+		t.Fatal("expected an EventSyreNote for the pulse turn, got none")
+	}
+	if pulseNote.Pulse == nil {
+		t.Fatalf("expected structured Pulse on EventSyreNote, got nil (text=%q)", pulseNote.Text)
+	}
+	if pulseNote.Pulse.AutopilotState != protocol.PulseAutopilotOff || pulseNote.Pulse.Time != "18:48" || pulseNote.Pulse.FleetUp != 1 || pulseNote.Pulse.FleetTotal != 1 {
+		t.Fatalf("unexpected structured Pulse header: %+v", pulseNote.Pulse)
+	}
+	if len(pulseNote.Pulse.Triggers) != 1 || pulseNote.Pulse.Triggers[0].Kind != protocol.PulseTriggerExecFinished {
+		t.Fatalf("unexpected Pulse triggers: %+v", pulseNote.Pulse.Triggers)
+	}
+	if got := mustSession(t, cs.st, cmdr.ID).Title; got != initialTitle {
+		t.Fatalf("pulse overwrote chat title: %q -> %q", initialTitle, got)
+	}
+}
+
+// External MCP/CLI fleet_exec runs have an empty OriginChatID: their exec_checkin and
+// exec_finished pulses reach external MCP subscribers (syre://pulse) and the fleet
+// timeline, but must never wake an unrelated designated UI Orchestrator chat or be
+// prepended to its next user prompt. Commands started by an internal chat still wake it.
+func TestExternalFleetExecPulseDoesNotWakeDesignatedOrchestrator(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 60 * time.Millisecond
+	ctx := context.Background()
+
+	w := cs.connectAgentWorker(t, "w1", "bocabox-1", claudeAccount("claude", true))
+	b := cs.dialBrowser(t)
+	var seq atomic.Int64
+	finishTurn := func(chatID, turn string) {
+		w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+			ChatID: chatID, Seq: seq.Add(1), Kind: protocol.EventTurnEnd, StopReason: "end_turn", TurnID: turn,
+		})
+		waitFor(t, 3*time.Second, "turn end", func() bool {
+			return mustSession(t, cs.st, chatID).Status == protocol.ChatStatusDone
+		})
+	}
+
+	// Prime an idle designated Orchestrator chat.
+	_, raw := cs.api(t, http.MethodPost, "/api/chats/orchestrator", nil)
+	var cmdr store.ChatSession
+	_ = json.Unmarshal(raw, &cmdr)
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdr.ID, Content: "fix linux logo"})
+	p0, _ := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
+	finishTurn(cmdr.ID, p0.TurnID)
+
+	// External MCP caller runs a background command (OriginChatID == "").
+	w.send(protocol.MsgExecCheckin, protocol.ExecEventPayload{
+		ExecID: "x-ext-11111111", OriginChatID: "", Command: "sleep 330",
+		Status: protocol.ExecStatusRunning, DurationMS: 300_000, IdleSeconds: 299, OutputTail: "loading\n",
+	})
+	code0 := 0
+	w.send(protocol.MsgExecEvent, protocol.ExecEventPayload{
+		ExecID: "x-ext-11111111", OriginChatID: "", Command: "sleep 330",
+		Status: protocol.ExecStatusCompleted, ExitCode: &code0, DurationMS: 330_000,
+	})
+
+	// Wait for external MCP snapshot to record the pulse triggers.
+	waitFor(t, 3*time.Second, "external exec pulse recorded in LatestPulse", func() bool {
+		latest, err := cs.h.LatestPulse(ctx)
+		return err == nil && strings.Contains(latest, "x-ext-11111111") && strings.Contains(latest, "exec finished")
+	})
+
+	// The designated UI Orchestrator must NOT be woken.
+	if extra := w.drain(protocol.MsgAgentChatPrompt, 250*time.Millisecond); len(extra) != 0 {
+		t.Fatalf("external fleet_exec unexpectedly woke designated orchestrator with %d prompt(s)", len(extra))
+	}
+
+	// Sending a subsequent user prompt to the designated Orchestrator must NOT prepend
+	// the unrelated external exec pulses.
+	b.send(protocol.MsgChatSend, hubchat.SendRequest{SessionID: cmdr.ID, Content: "looks good"})
+	pUser, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return p.ChatID == cmdr.ID
+	}))
+	if strings.Contains(pUser.Text, "x-ext-11111111") || strings.Contains(pUser.Text, "[SYRE PULSE |") {
+		t.Fatalf("unrelated external exec pulse leaked into next user prompt:\n%s", pUser.Text)
+	}
+	finishTurn(cmdr.ID, pUser.TurnID)
+
+	// By contrast, a fleet_exec started BY this chat (OriginChatID == cmdr.ID) DOES wake it.
+	w.send(protocol.MsgExecEvent, protocol.ExecEventPayload{
+		ExecID: "x-own-22222222", OriginChatID: cmdr.ID, Command: "go test ./...",
+		Status: protocol.ExecStatusCompleted, ExitCode: &code0, DurationMS: 60_000,
+	})
+	pOwn, _ := protocol.DecodePayload[protocol.AgentChatPrompt](expectWhere(t, w, protocol.MsgAgentChatPrompt, 3*time.Second, func(env protocol.Envelope) bool {
+		p, _ := protocol.DecodePayload[protocol.AgentChatPrompt](env)
+		return p.ChatID == cmdr.ID
+	}))
+	if !strings.Contains(pOwn.Text, "x-own-22222222") {
+		t.Fatalf("expected own exec_finished pulse to wake origin chat, got:\n%s", pOwn.Text)
+	}
+	finishTurn(cmdr.ID, pOwn.TurnID)
 }

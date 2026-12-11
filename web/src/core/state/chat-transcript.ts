@@ -14,6 +14,7 @@ import {
   AgentTokenUsage,
   AgentToolCall,
   ApprovalMode,
+  BoardPulse,
   ChatStatus,
   MachineSwitch,
   ShownToolCall,
@@ -121,8 +122,20 @@ export interface NoticeItem {
   switched?: MachineSwitch;
 }
 
+/** A hub-injected fleet note or board pulse (collapsed by default in the transcript). */
+export interface SyreNoteItem {
+  type: 'syre_note';
+  key: string;
+  turnId: string;
+  text: string;
+  pulse?: BoardPulse;
+  at: string;
+  seqs?: number[];
+}
+
 export type TranscriptItem =
   | NoticeItem
+  | SyreNoteItem
   | UserItem
   | AssistantItem
   | ThoughtItem
@@ -428,6 +441,23 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
       return { ...s, items, status, subtitle: '', pendingUsage: restUsage };
     }
 
+    case AGENT_EVENT.syreNote: {
+      const text = stripTerminal(ev.text ?? '').trim();
+      // Fork/migration replay preambles carry raw conversation history for the model;
+      // the ForkOrigin banner already explains where the chat came from.
+      if (!ev.pulse && (!text || text.startsWith('<syre-session-history'))) return s;
+      const item: SyreNoteItem = {
+        type: 'syre_note',
+        key: `syre:${ev.seq || s.items.length}`,
+        turnId,
+        text,
+        pulse: ev.pulse,
+        at,
+        seqs: ev.seq > 0 ? [ev.seq] : undefined,
+      };
+      return { ...s, items: [...s.items, item] };
+    }
+
     case AGENT_EVENT.notice:
       return ev.text ? { ...s, items: [...s.items, { type: 'notice', key: `notice:${ev.seq || s.items.length}`, turnId, text: ev.text, at }] } : s;
 
@@ -620,6 +650,11 @@ export function transcriptText(items: TranscriptItem[]): string {
       case 'notice':
         out.push(`[note] ${i.text}`);
         break;
+      case 'syre_note': {
+        const firstLine = i.text.split(/\r?\n/).find((l) => l.trim())?.trim() || '';
+        out.push(i.pulse ? `[pulse] ${firstLine || 'Syre pulse'}` : `[syre] ${firstLine}`);
+        break;
+      }
       case 'error':
         out.push(`[error] ${i.error.message || i.error.kind}`);
         break;

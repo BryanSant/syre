@@ -276,7 +276,7 @@ func TestPipelineRunAfterMergeEndToEnd(t *testing.T) {
 	waitFor(t, 5*time.Second, "pipeline_failed pulse trigger", func() bool {
 		evs, _ := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{Limit: 200})
 		for _, e := range evs {
-			if e.Kind == store.EventKindPulse && e.Action == protocol.PulseTriggerPipelineFailed {
+			if e.Kind == store.EventKindPulse && e.Action == string(protocol.PulseTriggerPipelineFailed) {
 				pulse = e
 				return true
 			}
@@ -374,7 +374,7 @@ func TestPipelineRunRefusedIsPlacedByTheFilesRequires(t *testing.T) {
 	// A passed run is not a pulse trigger.
 	evs, _ := cs.st.ListFleetEvents(ctx, store.FleetEventFilter{Limit: 200})
 	for _, e := range evs {
-		if e.Action == protocol.PulseTriggerPipelineFailed {
+		if e.Action == string(protocol.PulseTriggerPipelineFailed) {
 			t.Fatalf("pulse for a passing run: %+v", e)
 		}
 	}

@@ -23,7 +23,7 @@ export const AGENT_EVENT = {
   job: 'job',
   error: 'error',
   userMessage: 'user_message',
-  /** The hub's note about fleet events, put before the agent's prompt. */
+  /** The hub's note or board pulse (put before a prompt, or starting a Syre-initiated turn). */
   syreNote: 'syre_note',
   /** Something the user should know that is neither the agent's words nor a failure. */
   notice: 'notice',
@@ -92,6 +92,8 @@ export interface AgentChatEvent {
 
   /** On machine_switched: where the chat moved and how its conversation came along. */
   switch?: MachineSwitch;
+  /** On syre_note: structured board pulse when this note carries a pulse. */
+  pulse?: BoardPulse;
   /** On continued: the agent's id of the session this one carries on in. */
   continued_in?: string;
   /** On session_ready for an issue-backed chat: its working directory. */
@@ -116,6 +118,60 @@ export interface MachineSwitch {
   repos?: string[];
   replay_turns?: number;
   replay_omitted?: number;
+}
+
+/** Autopilot state on a board pulse header (PulseAutopilot in Go). */
+export type PulseAutopilot = 'on' | 'off' | 'paused';
+
+/** What actionable transition triggered a board pulse (PulseTriggerKind in Go). */
+export type PulseTriggerKind =
+  | 'review'
+  | 'failed'
+  | 'awaiting_decision'
+  | 'followups'
+  | 'needs_decomposition'
+  | 'directive_expiring'
+  | 'board_idle'
+  | 'task_completed'
+  | 'task_failed'
+  | 'task_waiting_input'
+  | 'stalled_session'
+  | 'pipeline_failed'
+  | 'deploy_awaiting_approval'
+  | 'deploy_rolled_back'
+  | 'incident_opened'
+  | 'incident_resolved'
+  | 'maintenance_tripped'
+  | 'exec_checkin'
+  | 'exec_finished'
+  | 'batch_completed';
+
+/** One actionable change summarized on a pulse's Trigger line (PulseTrigger in Go). */
+export interface PulseTrigger {
+  kind: PulseTriggerKind;
+  issue_sid?: string;
+  issue_sids?: string[];
+  unblocked_sids?: string[];
+  followups?: number;
+  category?: ErrorKind;
+  project?: string;
+  summary?: string;
+}
+
+/** Compact hub -> Orchestrator status push carried on syre_note (BoardPulse in Go). */
+export interface BoardPulse {
+  autopilot_state: PulseAutopilot;
+  time: string;
+  fleet_up: number;
+  fleet_total: number;
+  fleet_notable?: string[];
+  ready: number;
+  dispatchable: number;
+  running: number;
+  awaiting_decision: number;
+  awaiting_decision_sids?: string[];
+  review: number;
+  triggers?: PulseTrigger[];
 }
 
 /** What a tool call does (ToolCallKind in Go). */

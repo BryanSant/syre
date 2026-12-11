@@ -3,7 +3,7 @@
  * thinking, plans, notes) and its answer, closed by the turn's end. Pure; no Angular.
  */
 import { cleanProse } from './agent-text';
-import { AssistantItem, ElicitationItem, TranscriptItem, TurnEndItem, UserItem } from './chat-transcript';
+import { AssistantItem, ElicitationItem, SyreNoteItem, TranscriptItem, TurnEndItem, UserItem } from './chat-transcript';
 import { durationMsBetween, formatTurnDuration } from '../../shared/activity-time';
 import { formatDuration } from '../../shared/duration';
 
@@ -15,6 +15,8 @@ export interface TurnBlock {
   key: string;
   turnId: string;
   prompt?: UserItem;
+  /** Leading hub pulses/notes that initiated or accompanied this turn's prompt. */
+  notes: SyreNoteItem[];
   /** Everything between the prompt and the answer, in order. */
   work: TranscriptItem[];
   /** The turn's trailing assistant message (live while streaming, or final once done). */
@@ -83,7 +85,16 @@ function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {
   const prompt = group[0].type === 'user' ? (group[0] as UserItem) : undefined;
   const ends = group.filter((i): i is TurnEndItem => i.type === 'turn_end');
   const end = ends[ends.length - 1];
-  const body = group.filter((i) => i !== prompt && i.type !== 'turn_end');
+  const rest = group.filter((i) => i !== prompt && i.type !== 'turn_end');
+  // Leading Syre notes/pulses (either starting a Syre-initiated turn or attached right
+  // after a user prompt) render as top-of-turn dividers rather than inside tool work.
+  const notes: SyreNoteItem[] = [];
+  let bodyStart = 0;
+  while (bodyStart < rest.length && rest[bodyStart].type === 'syre_note') {
+    notes.push(rest[bodyStart] as SyreNoteItem);
+    bodyStart++;
+  }
+  const body = bodyStart > 0 ? rest.slice(bodyStart) : rest;
   const done = !!end || followed;
   let answerIdx = -1;
   // Extract a trailing assistant message even while the turn is still running so the
@@ -128,6 +139,7 @@ function toBlock(group: TranscriptItem[], followed: boolean): TurnBlock {
     key: `turn:${turnId || first.key}`,
     turnId,
     prompt,
+    notes,
     work,
     answer,
     after,

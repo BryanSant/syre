@@ -210,7 +210,7 @@ func TestFleetExecEndOfALongCommandPulsesTheChatThatRanIt(t *testing.T) {
 	waitFor(t, 5*time.Second, "the exec pulse", func() bool {
 		evs, _ := th.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 10})
 		for _, e := range evs {
-			if e.Action == protocol.PulseTriggerExecFinished {
+			if e.Action == string(protocol.PulseTriggerExecFinished) {
 				pulse = e
 				return true
 			}
@@ -259,7 +259,7 @@ func TestFleetExecLongJobRunsWithCheckinsAndNoLimit(t *testing.T) {
 	waitFor(t, 5*time.Second, "the check-in pulse", func() bool {
 		evs, _ := th.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 10})
 		for _, e := range evs {
-			if e.Action == protocol.PulseTriggerExecCheckin {
+			if e.Action == string(protocol.PulseTriggerExecCheckin) {
 				pulse = e
 				return true
 			}

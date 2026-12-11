@@ -303,8 +303,8 @@ func (s *FleetService) execRequest(ctx context.Context, workerID, machine, msgTy
 }
 
 // handleExecEvent turns what syred reports of a command that outlived its fleet_exec
-// call into a pulse for the chat that ran it (the designated Orchestrator when it names
-// none): its end, or a check-in while it runs.
+// call into a pulse for the chat that ran it (or external MCP subscribers only when
+// OriginChatID is empty): its end, or a check-in while it runs.
 func (h *Hub) handleExecEvent(workerID string, ev protocol.ExecEventPayload) {
 	kind := protocol.PulseTriggerExecFinished
 	if !ev.Status.Ended() {

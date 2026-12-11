@@ -485,7 +485,7 @@ func waitPulsesDelivered(t *testing.T, h *Hub) {
 }
 
 // countPulseEvents counts the recorded pulse triggers of kind.
-func countPulseEvents(t *testing.T, st store.Store, kind string) int {
+func countPulseEvents(t *testing.T, st store.Store, kind protocol.PulseTriggerKind) int {
 	t.Helper()
 	evs, err := st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 1000})
 	if err != nil {
@@ -493,7 +493,7 @@ func countPulseEvents(t *testing.T, st store.Store, kind string) int {
 	}
 	n := 0
 	for _, e := range evs {
-		if e.Action == kind {
+		if e.Action == string(kind) {
 			n++
 		}
 	}

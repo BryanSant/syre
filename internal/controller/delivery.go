@@ -281,6 +281,12 @@ func (r *pulseRouter) targetChatID(ctx context.Context, e store.FleetEvent) stri
 	if e.ChatID != "" {
 		return e.ChatID
 	}
+	// Caller-scoped fleet_exec pulses (exec_finished, exec_checkin) with no OriginChatID
+	// came from an external MCP/CLI caller: deliver to external MCP subscribers only,
+	// never wake an unrelated internal Orchestrator chat.
+	if m.Kind == protocol.PulseTriggerExecFinished || m.Kind == protocol.PulseTriggerExecCheckin {
+		return ""
+	}
 	if m.ProjectLevel {
 		return r.designatedID
 	}
@@ -459,7 +465,8 @@ func (h *Hub) undeliveredEvents(ctx context.Context, cs store.ChatSession) []sto
 // yet: commitNote records it as told only as the turn's prompt goes out, so a send that
 // is refused leaves the events (and the vetoes in them) to the next turn.
 type eventNote struct {
-	text string
+	text  string
+	pulse *protocol.BoardPulse
 	// cursor is the chat's notes cursor once the note is told.
 	cursor int64
 	// vetoes are the veto events in the note, delivered with the turn.
@@ -510,7 +517,9 @@ func (h *Hub) prepareNote(ctx context.Context, chatID string) eventNote {
 		parts = append(parts, h.formatNote(ctx, otherEvents))
 	}
 	if len(pulseEvents) > 0 {
-		parts = append(parts, h.buildBoardPulse(ctx, pulseEvents).Text())
+		bp := h.buildBoardPulse(ctx, pulseEvents)
+		n.pulse = &bp
+		parts = append(parts, bp.Text())
 	}
 	n.text = strings.Join(parts, "\n\n")
 	return n

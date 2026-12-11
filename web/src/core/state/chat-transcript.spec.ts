@@ -560,4 +560,38 @@ describe('chat statuses', () => {
     expect(card.seqs).toEqual([2, 3, 4, 5, 6]);
     expect(s.items.filter((i) => i.type === 'assistant')).toHaveLength(0);
   });
+
+  it('folds syre_note with a structured BoardPulse into a SyreNoteItem and skips fork history preambles', () => {
+    const pulse = {
+      autopilot_state: 'off' as const,
+      time: '18:48',
+      fleet_up: 10,
+      fleet_total: 10,
+      ready: 0,
+      dispatchable: 0,
+      running: 0,
+      awaiting_decision: 0,
+      review: 0,
+      triggers: [{ kind: 'exec_finished' as const, summary: 'x-1 on bocabox-1 → completed after 5m' }],
+    };
+    const s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID), [
+      ev('syre_note', { turn_id: 't1', text: '<syre-session-history chat="c1">\n--- turn 1\n</syre-session-history>' }),
+      ev('syre_note', { turn_id: 't2', text: '[SYRE PULSE | autopilot off | 18:48]\nFleet: 10/10 up', pulse }),
+      ev('syre_note', { turn_id: 't3', text: '[Syre] Since your last turn:\n- 18:50 User paused bocabox-1' }),
+    ]);
+    expect(s.items).toHaveLength(2);
+    expect(s.items[0].type).toBe('syre_note');
+    if (s.items[0].type === 'syre_note') {
+      expect(s.items[0].pulse).toEqual(pulse);
+      expect(s.items[0].seqs).toEqual([2]);
+    }
+    expect(s.items[1].type).toBe('syre_note');
+    if (s.items[1].type === 'syre_note') {
+      expect(s.items[1].pulse).toBeUndefined();
+      expect(s.items[1].text).toContain('User paused bocabox-1');
+    }
+    const plain = transcriptText(s.items);
+    expect(plain).toContain('[pulse] [SYRE PULSE | autopilot off | 18:48]');
+    expect(plain).toContain('[syre] [Syre] Since your last turn:');
+  });
 });

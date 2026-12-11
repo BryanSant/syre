@@ -1345,25 +1345,40 @@ func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req h
 	if err != nil {
 		return err
 	}
-	userEv := protocol.AgentChatEvent{
-		Kind:        protocol.EventUserMessage,
-		TurnID:      turnID,
-		Text:        req.Content,
-		Attachments: req.Attachments,
-		Images:      h.stagedImages.Lookup(req.Attachments),
-	}
-	h.emitChatEvent(ctx, cs.ID, userEv, hubchat.EmitOpts{
-		Update: func(s *store.ChatSession) {
-			s.Status = protocol.ChatStatusWorking
-			s.LastErrorJSON = ""
-			if chatTitleAcceptsPrompt(*s) {
-				if title := chatTitleFromPrompt(req.Content, req.Attachments); title != "" {
-					s.Title = title
-					s.TitleSource = store.ChatTitleSourcePrompt
+	if told != nil {
+		noteEv := protocol.AgentChatEvent{
+			Kind:   protocol.EventSyreNote,
+			TurnID: turnID,
+			Text:   req.Content,
+			Pulse:  told.pulse,
+		}
+		h.emitChatEvent(ctx, cs.ID, noteEv, hubchat.EmitOpts{
+			Update: func(s *store.ChatSession) {
+				s.Status = protocol.ChatStatusWorking
+				s.LastErrorJSON = ""
+			},
+		})
+	} else {
+		userEv := protocol.AgentChatEvent{
+			Kind:        protocol.EventUserMessage,
+			TurnID:      turnID,
+			Text:        req.Content,
+			Attachments: req.Attachments,
+			Images:      h.stagedImages.Lookup(req.Attachments),
+		}
+		h.emitChatEvent(ctx, cs.ID, userEv, hubchat.EmitOpts{
+			Update: func(s *store.ChatSession) {
+				s.Status = protocol.ChatStatusWorking
+				s.LastErrorJSON = ""
+				if chatTitleAcceptsPrompt(*s) {
+					if title := chatTitleFromPrompt(req.Content, req.Attachments); title != "" {
+						s.Title = title
+						s.TitleSource = store.ChatTitleSourcePrompt
+					}
 				}
-			}
-		},
-	})
+			},
+		})
+	}
 	if exhausted != nil {
 		exhausted.TurnID = turnID
 		h.emitChatEvent(ctx, cs.ID, *exhausted, hubchat.EmitOpts{})
@@ -1576,7 +1591,13 @@ func (h *Hub) chatPromptText(ctx context.Context, cs store.ChatSession, req hubc
 		n := h.prepareNote(ctx, cs.ID)
 		events = &n
 		if n.text != "" {
-			prepend(n.text)
+			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
+				Kind:   protocol.EventSyreNote,
+				TurnID: turnID,
+				Text:   n.text,
+				Pulse:  n.pulse,
+			}, hubchat.EmitOpts{})
+			text = n.text + "\n\n" + text
 		}
 	}
 	// Answers to questions the agent stopped waiting for go with its next prompt.

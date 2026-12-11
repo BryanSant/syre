@@ -8,6 +8,7 @@ import { Icon } from '../../../shared/Icon';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { Tooltip } from '../../../shared/Tooltip';
 import { ToolCallCard } from './ToolCallCard';
+import { SyreNoteBlock } from './SyreNoteBlock';
 import { NoticeLine, PlanCard, ThoughtBlock } from './TranscriptParts';
 
 export interface TurnTraceDrawerProps {
@@ -257,6 +258,15 @@ export function TurnTraceDrawer(props: TurnTraceDrawerProps) {
                           />
                         </div>
                       )}
+                    </Match>
+                    <Match
+                      when={
+                        it().type === 'syre_note'
+                          ? (it() as Extract<TranscriptItem, { type: 'syre_note' }>)
+                          : undefined
+                      }
+                    >
+                      {(n) => <SyreNoteBlock dense note={n()} />}
                     </Match>
                     <Match
                       when={

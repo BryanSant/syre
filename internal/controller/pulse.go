@@ -68,7 +68,7 @@ type pulseState struct {
 
 // pulseTriggerMeta is stored in FleetEvent.MetaJSON for EventKindPulse rows.
 type pulseTriggerMeta struct {
-	Kind          string             `json:"kind"`
+	Kind          protocol.PulseTriggerKind `json:"kind"`
 	ProjectID     string             `json:"project_id,omitempty"`
 	ProjectName   string             `json:"project_name,omitempty"`
 	IssueID       string             `json:"issue_id,omitempty"`
@@ -195,7 +195,7 @@ func (h *Hub) recordPulseTrigger(ctx context.Context, meta pulseTriggerMeta, wor
 	pctx := cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "pulse", Confidence: store.ConfidenceCertain})
 	h.recordFleetEvent(pctx, store.FleetEvent{
 		Kind:     store.EventKindPulse,
-		Action:   meta.Kind,
+		Action:   string(meta.Kind),
 		WorkerID: workerID,
 		TaskID:   taskID,
 		ChatID:   chatID,
@@ -205,9 +205,9 @@ func (h *Hub) recordPulseTrigger(ctx context.Context, meta pulseTriggerMeta, wor
 }
 
 func formatPulseTriggerSummary(m pulseTriggerMeta) string {
-	return protocol.BoardPulse{
+	return string(protocol.BoardPulse{
 		Triggers: []protocol.PulseTrigger{metaToProtocolTrigger(m)},
-	}.Triggers[0].Kind + ": " + m.IssueSID + " " + m.Summary
+	}.Triggers[0].Kind) + ": " + m.IssueSID + " " + m.Summary
 }
 
 func parsePulseMeta(e store.FleetEvent) (pulseTriggerMeta, bool) {
@@ -269,7 +269,7 @@ func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *st
 		taskID = tk.Lease.TaskID
 	}
 
-	var kind string
+	var kind protocol.PulseTriggerKind
 	var category protocol.ErrorKind
 	var summary string
 	var unblocked []string
@@ -530,7 +530,8 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 	if t.ParentChatID == "" && t.Origin != protocol.TaskOriginOrchestrator {
 		return
 	}
-	var kind, stateLabel string
+	var kind protocol.PulseTriggerKind
+	var stateLabel string
 	switch t.Status {
 	case protocol.TaskStatusCompleted:
 		kind, stateLabel = protocol.PulseTriggerTaskCompleted, "completed"
@@ -1049,6 +1050,15 @@ func coalescePulseTriggers(events []store.FleetEvent) []protocol.PulseTrigger {
 				idleSeen[key] = true
 				out = append(out, metaToProtocolTrigger(m))
 			}
+		case protocol.PulseTriggerReview, protocol.PulseTriggerFailed, protocol.PulseTriggerAwaitingDecision,
+			protocol.PulseTriggerFollowups, protocol.PulseTriggerDirectiveExpiring,
+			protocol.PulseTriggerTaskCompleted, protocol.PulseTriggerTaskFailed, protocol.PulseTriggerTaskWaitingInput,
+			protocol.PulseTriggerStalledSession, protocol.PulseTriggerPipelineFailed,
+			protocol.PulseTriggerDeployAwaitingApproval, protocol.PulseTriggerDeployRolledBack,
+			protocol.PulseTriggerIncidentOpened, protocol.PulseTriggerIncidentResolved,
+			protocol.PulseTriggerMaintenanceTripped, protocol.PulseTriggerExecCheckin,
+			protocol.PulseTriggerExecFinished, protocol.PulseTriggerBatchCompleted:
+			out = append(out, metaToProtocolTrigger(m))
 		default:
 			out = append(out, metaToProtocolTrigger(m))
 		}

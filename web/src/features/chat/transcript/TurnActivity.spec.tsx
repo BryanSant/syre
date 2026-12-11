@@ -13,6 +13,7 @@ function sampleTurn(overrides: Partial<TurnBlock> = {}): TurnBlock {
   return {
     key: 'turn-1',
     turnId: 't-1',
+    notes: [],
     work: [
       {
         type: 'tool',

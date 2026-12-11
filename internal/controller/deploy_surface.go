@@ -57,7 +57,7 @@ func (h *Hub) onDeployFinished(ctx context.Context, _ events.Meta, ev deploy.Dep
 
 // recordProjectPulse records a project-level pulse trigger (a deploy, incident,
 // pipeline or maintenance event), named for its project, on workerID when one ran it.
-func (h *Hub) recordProjectPulse(ctx context.Context, kind, projectID, workerID, summary string) {
+func (h *Hub) recordProjectPulse(ctx context.Context, kind protocol.PulseTriggerKind, projectID, workerID, summary string) {
 	meta := pulseTriggerMeta{Kind: kind, ProjectID: projectID, ProjectLevel: true, Summary: summary}
 	if p, err := h.store.GetProject(ctx, projectID); err == nil {
 		meta.ProjectName = p.Name

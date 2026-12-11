@@ -66,6 +66,7 @@ import { ErrorCard } from './ErrorCard';
 import { ToolCallCard } from './ToolCallCard';
 import { TurnActivity } from './TurnActivity';
 import { TurnTraceDrawer } from './TurnTraceDrawer';
+import { SyreNoteBlock } from './SyreNoteBlock';
 import { NoticeLine, PlanCard, ThoughtBlock } from './TranscriptParts';
 import './ChatTranscript.css';
 
@@ -152,7 +153,9 @@ function dayDividerLabelFor(turnsList: readonly TurnBlock[], idx: number): strin
 
 function turnLabelOf(t: TurnBlock): string {
   const p = t.prompt?.text.trim();
-  return p ? `Turn: ${p.length > 60 ? `${p.slice(0, 60)}…` : p}` : 'Turn';
+  if (p) return `Turn: ${p.length > 60 ? `${p.slice(0, 60)}…` : p}`;
+  if (t.notes.length > 0) return t.notes[0].pulse ? 'Pulse turn' : 'Syre note turn';
+  return 'Turn';
 }
 
 function copyableTurn(t: TurnBlock): boolean {
@@ -1170,6 +1173,8 @@ export function ChatTranscript(props: ChatTranscriptProps) {
       const seq = 'seqs' in it && it.seqs?.length ? it.seqs[0] : 0;
       if (it.type === 'user' && it.text.toLowerCase().includes(q)) {
         matches.push({ seq, offset, kind: 'user_message', turn_id: it.turnId, key: it.key });
+      } else if (it.type === 'syre_note' && it.text.toLowerCase().includes(q)) {
+        matches.push({ seq, offset, kind: 'syre_note', turn_id: it.turnId, key: it.key });
       } else if (it.type === 'assistant' && it.text.toLowerCase().includes(q)) {
         matches.push({ seq, offset, kind: 'message', turn_id: it.turnId, key: it.key });
       } else if (
@@ -1626,6 +1631,16 @@ export function ChatTranscript(props: ChatTranscriptProps) {
 
           <Match
             when={
+              getItem().type === 'syre_note'
+                ? (getItem() as Extract<TranscriptItem, { type: 'syre_note' }>)
+                : undefined
+            }
+          >
+            {(n) => <SyreNoteBlock note={n()} />}
+          </Match>
+
+          <Match
+            when={
               getItem().type === 'notice'
                 ? (getItem() as Extract<TranscriptItem, { type: 'notice' }>)
                 : undefined
@@ -1745,6 +1760,10 @@ export function ChatTranscript(props: ChatTranscriptProps) {
                       <Show when={t().prompt}>
                         {(pr) => renderItem(() => pr())}
                       </Show>
+
+                      <For each={t().notes} keyed={(n) => n.key}>
+                        {(n) => renderItem(() => n())}
+                      </For>
 
                       <Show when={hasActivityInTurn(t())}>
                         <div class="sy-ti" data-key={`work:${t().key}`}>

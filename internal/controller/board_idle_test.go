@@ -71,7 +71,7 @@ func boardIdleCounts(t *testing.T, st store.Store) (pulses, finishes int) {
 		t.Fatal(err)
 	}
 	for _, e := range evs {
-		if e.Action == protocol.PulseTriggerBoardIdle {
+		if e.Action == string(protocol.PulseTriggerBoardIdle) {
 			pulses++
 		}
 	}
