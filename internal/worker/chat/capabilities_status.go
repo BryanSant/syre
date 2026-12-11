@@ -62,7 +62,8 @@ func CLIStatus(ctx context.Context, acct Account) protocol.AgentAccount {
 		switch {
 		case strings.Contains(low, "not authenticated") || strings.Contains(low, "not logged in"):
 			a.Auth.State = protocol.AuthLoggedOut
-		case strings.Contains(low, "logged in"):
+		case strings.Contains(low, "logged in"), strings.Contains(low, "you are using xai_api_key"):
+			// The second is a subscription that is an API key (its slot sets the key).
 			a.Auth.State = protocol.AuthOK
 		}
 	}

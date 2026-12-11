@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +17,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/scratch"
 	"github.com/BryanSant/syre/internal/worker/drivers"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
 
 // MockAgent is the agent name of the in-process mock engine (--enable-mock-driver).
@@ -411,8 +411,8 @@ func copyEnv(env map[string]string) map[string]string {
 	return out
 }
 
-// EnvList renders an account's Env as sorted KEY=VALUE entries, to append after the
-// daemon's environment (later entries win in os/exec).
+// EnvList renders an account's Env as sorted KEY=VALUE entries, to lay over the
+// daemon's environment with shellenv.Overlay.
 func EnvList(acct Account) []string {
 	keys := make([]string, 0, len(acct.Env))
 	for k := range acct.Env {
@@ -426,28 +426,8 @@ func EnvList(acct Account) []string {
 	return out
 }
 
-// AccountEnviron returns base with the account's Env applied (overriding existing keys).
+// AccountEnviron returns base with the account's Env applied: its keys replace base's,
+// and one it clears (an empty value) is removed (shellenv.Overlay).
 func AccountEnviron(base []string, acct Account) []string {
-	if len(acct.Env) == 0 {
-		return append([]string(nil), base...)
-	}
-	fold := runtime.GOOS == "windows"
-	key := func(k string) string {
-		if fold {
-			return strings.ToUpper(k)
-		}
-		return k
-	}
-	override := map[string]bool{}
-	for k := range acct.Env {
-		override[key(k)] = true
-	}
-	out := make([]string, 0, len(base)+len(acct.Env))
-	for _, kv := range base {
-		k, _, _ := strings.Cut(kv, "=")
-		if !override[key(k)] {
-			out = append(out, kv)
-		}
-	}
-	return append(out, EnvList(acct)...)
+	return shellenv.Overlay(base, EnvList(acct))
 }

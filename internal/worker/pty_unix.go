@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 )
@@ -33,9 +34,7 @@ func startPlatformPty(_ context.Context, opts PtyStartOptions) (PtyProcess, erro
 	bin, args, launch := preparePty(opts)
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = opts.Dir
-	env := os.Environ()
-	env = append(env, "TERM=xterm-256color")
-	env = append(env, opts.Env...)
+	env := shellenv.Overlay(append(os.Environ(), "TERM=xterm-256color"), opts.Env)
 	env = append(env, utf8LocaleEnv(env, runtime.GOOS)...)
 	cmd.Env = env
 

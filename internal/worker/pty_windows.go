@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/BryanSant/syre/internal/worker/guard"
+	"github.com/BryanSant/syre/internal/worker/shellenv"
 	"github.com/UserExistsError/conpty"
 	"golang.org/x/sys/windows"
 )
@@ -30,9 +31,7 @@ type windowsPtyProcess struct {
 func startPlatformPty(_ context.Context, opts PtyStartOptions) (PtyProcess, error) {
 	bin, args, launch := preparePty(opts)
 	cmdLine := buildWindowsCommandLine(bin, args)
-	env := os.Environ()
-	env = append(env, "TERM=xterm-256color")
-	env = append(env, opts.Env...)
+	env := shellenv.Overlay(append(os.Environ(), "TERM=xterm-256color"), opts.Env)
 
 	cptyOpts := []conpty.ConPtyOption{
 		conpty.ConPtyDimensions(int(opts.Cols), int(opts.Rows)),

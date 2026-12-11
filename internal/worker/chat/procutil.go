@@ -13,7 +13,6 @@ import (
 	"maps"
 	"os"
 	"os/exec"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -215,44 +214,18 @@ func isNotFound(err error) bool {
 	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)
 }
 
-// MergeEnv applies overrides (KEY=VALUE) on top of base, replacing existing keys.
-// On Windows keys compare case-insensitively.
 // envPairs flattens env overrides to KEY=VALUE, sorted.
 func envPairs(env map[string]string) []string {
 	return EnvList(Account{Env: env})
 }
 
+// MergeEnv applies overrides on top of base, replacing existing keys; an override with
+// an empty value removes the variable (shellenv.Overlay).
 func MergeEnv(base []string, overrides map[string]string) []string {
 	if len(overrides) == 0 {
 		return base
 	}
-	norm := func(k string) string {
-		if envCaseInsensitive {
-			return strings.ToUpper(k)
-		}
-		return k
-	}
-	over := make(map[string]bool, len(overrides))
-	for k := range overrides {
-		over[norm(k)] = true
-	}
-	out := make([]string, 0, len(base)+len(overrides))
-	for _, kv := range base {
-		k, _, _ := strings.Cut(kv, "=")
-		if over[norm(k)] {
-			continue
-		}
-		out = append(out, kv)
-	}
-	keys := make([]string, 0, len(overrides))
-	for k := range overrides {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		out = append(out, k+"="+overrides[k])
-	}
-	return out
+	return shellenv.Overlay(base, envPairs(overrides))
 }
 
 // IsProbeDir reports whether dir is (inside) a scratch dir syred's own probes run
