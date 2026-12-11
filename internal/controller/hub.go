@@ -55,6 +55,10 @@ type workerConn struct {
 	agents  []string
 	version string
 
+	// size is the machine's cores and memory from its hello and its later facts: what a
+	// session's load is a share of (load.go; read with machineSize).
+	size atomic.Pointer[machineSize]
+
 	mu          sync.Mutex
 	activeTasks map[string]bool
 

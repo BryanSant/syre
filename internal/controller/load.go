@@ -24,6 +24,9 @@ type loadEntry struct {
 	bucket vitalsBucket
 }
 
+// sessionLoadEntry is one session's smoothed score (unrounded: a score rounded for the
+// wire and fed back would stop decaying at 0.001) and the time of the sample it is from,
+// by the machine's clock.
 type sessionLoadEntry struct {
 	score float64
 	at    time.Time
@@ -195,75 +198,79 @@ func sessionLoadKey(s protocol.SessionLoad) string {
 	}
 }
 
-// withSmoothedSessionLoads returns a copy of m whose Load.Sessions carry hub-smoothed
-// 0..1 scores and dominant causes, without mutating m or its existing slices (safe for
-// concurrent readers of h.workerMetrics). Returns m unchanged when m or m.Load is nil.
-func (h *Hub) withSmoothedSessionLoads(workerID string, w store.Worker, m *protocol.WorkerMetrics, now time.Time) *protocol.WorkerMetrics {
-	if m == nil || m.Load == nil {
-		return m
-	}
-	var cpuCores int
-	memTotalMB := m.MemTotalMB
-	if f := protocol.DecodeMachineFacts(w.FactsJSON); f != nil {
-		cpuCores = f.CPUCores
-		if memTotalMB == 0 {
-			memTotalMB = f.RAMTotalMB
-		}
-	}
-	sampleAt := m.Load.At
-	if sampleAt.IsZero() {
-		sampleAt = now
-	}
-	sessions := h.smoothSessionLoads(workerID, cpuCores, memTotalMB, m.Load.Sessions, sampleAt)
-	loadCopy := *m.Load
-	loadCopy.Sessions = sessions
-	metricsCopy := *m
-	metricsCopy.Load = &loadCopy
-	return &metricsCopy
+// machineSize is what a session's load is a share of: the machine's logical cores and
+// memory, from its hello and each later facts report (0: unknown).
+type machineSize struct {
+	cpuCores   int
+	ramTotalMB uint64
 }
 
-// smoothSessionLoads folds raw into workerID's per-session EWMA state at sampleAt and
-// returns a fresh slice with Score and Cause populated.
-func (h *Hub) smoothSessionLoads(workerID string, cpuCores int, memTotalMB uint64, raw []protocol.SessionLoad, sampleAt time.Time) []protocol.SessionLoad {
+func machineSizeOf(f *protocol.MachineFacts) *machineSize {
+	if f == nil {
+		return &machineSize{}
+	}
+	return &machineSize{cpuCores: f.CPUCores, ramTotalMB: f.RAMTotalMB}
+}
+
+// machineSize is the connection's machine size (zero before its facts are known).
+func (wc *workerConn) machineSize() machineSize {
+	if s := wc.size.Load(); s != nil {
+		return *s
+	}
+	return machineSize{}
+}
+
+// scoreSessionLoads sets Score and Cause on each session of a heartbeat's metrics, in
+// place: m is the heartbeat's own, so it is scored before anything else can read it (a
+// reader of the hub's metrics never sees a session without its score). A heartbeat
+// without sessions drops the machine's smoothing state.
+func (h *Hub) scoreSessionLoads(workerID string, size machineSize, m *protocol.WorkerMetrics, now time.Time) {
+	if m == nil {
+		return
+	}
+	var sessions []protocol.SessionLoad
+	sampleAt := now
+	if m.Load != nil {
+		sessions = m.Load.Sessions
+		if !m.Load.At.IsZero() {
+			sampleAt = m.Load.At
+		}
+	}
+	memTotalMB := m.MemTotalMB
+	if memTotalMB == 0 {
+		memTotalMB = size.ramTotalMB
+	}
 	h.load.mu.Lock()
 	defer h.load.mu.Unlock()
-	if len(raw) == 0 {
+	if len(sessions) == 0 {
 		delete(h.load.sessions, workerID)
-		return nil
+		return
 	}
 	if h.load.sessions == nil {
 		h.load.sessions = map[string]map[string]sessionLoadEntry{}
 	}
 	prevMap := h.load.sessions[workerID]
-	nextMap := make(map[string]sessionLoadEntry, len(raw))
-	out := make([]protocol.SessionLoad, len(raw))
-	for i, s := range raw {
-		rawScore, cause := capacity.SessionRawLoad(s.CPUPercent, s.RSSMB, cpuCores, memTotalMB)
-		key := sessionLoadKey(s)
-		var prev sessionLoadEntry
-		var had bool
-		if key != "" && prevMap != nil {
-			prev, had = prevMap[key]
+	nextMap := make(map[string]sessionLoadEntry, len(sessions))
+	for i := range sessions {
+		s := &sessions[i]
+		raw, cause := capacity.SessionRawLoad(s.CPUPercent, s.RSSMB, size.cpuCores, memTotalMB)
+		key := sessionLoadKey(*s)
+		prev, had := prevMap[key]
+		dt := sampleAt.Sub(prev.at)
+		if had && dt < 0 {
+			// The sample is older than the last one: the machine's clock was set back.
+			// Start over from this sample (holding the old score until the clock caught
+			// up would freeze it for as long as the step was).
+			had = false
 		}
-		var dt time.Duration
-		if had {
-			dt = sampleAt.Sub(prev.at)
-		}
-		score := capacity.SmoothSessionLoad(prev.score, had, rawScore, dt)
-		score = math.Round(capacity.Clamp01(score)*1000) / 1000
-		at := sampleAt
-		if had && dt <= 0 {
-			at = prev.at
-		}
+		entry := sessionLoadEntry{score: capacity.Clamp01(capacity.SmoothSessionLoad(prev.score, had, raw, dt)), at: sampleAt}
 		if key != "" {
-			nextMap[key] = sessionLoadEntry{score: score, at: at}
+			nextMap[key] = entry
 		}
-		s.Score = score
+		s.Score = math.Round(entry.score*1000) / 1000
 		s.Cause = cause
-		out[i] = s
 	}
 	h.load.sessions[workerID] = nextMap
-	return out
 }
 
 // forgetLoad drops a worker's load (disconnected or removed). Its in-progress history

@@ -198,6 +198,7 @@ func (h *Hub) newWorkerConn(ctx context.Context, ls *linkSession) *workerConn {
 		wg:          &ls.wg,
 		linkSeq:     h.linkSeqs.Add(1),
 	}
+	wc.size.Store(machineSizeOf(hw.Facts))
 	for _, a := range hw.ChatAgents {
 		wc.chatAgents[a] = true
 	}
@@ -697,6 +698,7 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 
 	if p.Metrics != nil {
 		p.Metrics.OpenChats = p.ActiveChatIDs
+		h.scoreSessionLoads(wc.id, wc.machineSize(), p.Metrics, time.Now())
 		h.mu.Lock()
 		h.workerMetrics[wc.id] = p.Metrics
 		h.mu.Unlock()
@@ -719,12 +721,6 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 	skew, _ := wc.skew.Offset()
 	h.stalls.OnProgress(ctx, p.Progress, skew, p.At)
 	if w, err := h.store.GetWorker(ctx, wc.id); err == nil {
-		if p.Metrics != nil && p.Metrics.Load != nil {
-			p.Metrics = h.withSmoothedSessionLoads(wc.id, w, p.Metrics, now)
-			h.mu.Lock()
-			h.workerMetrics[wc.id] = p.Metrics
-			h.mu.Unlock()
-		}
 		metrics := p.Metrics
 		if metrics == nil {
 			metrics = h.WorkerMetrics(wc.id)
@@ -746,6 +742,7 @@ func (h *Hub) onWorkerFacts(ctx context.Context, wc *workerConn, env protocol.En
 		return
 	}
 	h.setWorkerCheckouts(wc.id, p.Facts.Checkouts)
+	wc.size.Store(machineSizeOf(&p.Facts))
 	b, err := json.Marshal(p.Facts, protocol.JSONOptions)
 	if err != nil {
 		return
