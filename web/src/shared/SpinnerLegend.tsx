@@ -33,8 +33,8 @@ export function SpinnerLegend() {
       triggerTestId="spinner-legend"
     >
       <p class="m-0 mb-2.5 fs-12 leading-snug text-[var(--sy-text-secondary)]">
-        The fill is the machine and how loaded it is (light blue → amber → red). The ring is what the
-        agent is doing.
+        The fill shows load (light blue → amber → red): host load on machine avatars, and each
+        session’s own CPU and memory share on pipeline rows. The ring is what the agent is doing.
       </p>
       <ul class="m-0 p-0 list-none grid grid-cols-2 gap-x-3 gap-y-2">
         <For each={STATES}>

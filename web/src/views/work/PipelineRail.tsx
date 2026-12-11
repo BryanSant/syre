@@ -332,6 +332,7 @@ function PipelineChildLineBody(props: { line: StoryLine; ctx: LineContext }) {
               tps={props.line.tps}
               size={22}
               detail={props.ctx.spinnerDetailFor(props.line)}
+              usage={props.line.usage}
               fading={props.line.doneFading}
             />
           </Show>
@@ -431,6 +432,7 @@ function PipelineLineBody(props: { line: StoryLine; ctx: TopLineContext }) {
             coarse={props.line.coarse}
             tps={props.line.tps}
             detail={props.ctx.spinnerDetailFor(props.line)}
+            usage={props.line.usage}
             fading={props.line.doneFading}
           />
           <span class="flex-1 min-w-0 flex flex-col">

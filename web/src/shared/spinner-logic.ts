@@ -27,6 +27,16 @@ export interface SpinnerDetail {
 /** At most this many sub-agent dots orbit the ring; the rest show as "+N". */
 const MAX_DOTS = 4;
 
+/** One session's own CPU and memory use, shown in its spinner tooltip. */
+export interface SpinnerUsage {
+  /** Cumulative CPU% across the session's process tree (100 per core). */
+  cpuPercent: number;
+  /** Worker core count used to normalize CPU% into % of the machine. */
+  cpuCores?: number;
+  /** Resident memory in MiB across the session's process tree. */
+  rssMb: number;
+}
+
 /** One machine as the avatar shows it. */
 export interface SpinnerMachine {
   name: string;
@@ -203,19 +213,44 @@ export function describeMachine(m: SpinnerMachine): string {
   return `${m.name} · ${loadLevelOf(m.load)} ${Math.round(m.load * 100)}%${m.cause ? ` · ${m.cause}` : ''}`;
 }
 
+function formatUsageMem(mb: number): string {
+  if (mb >= 1024) return `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB`;
+  return `${Math.round(mb)} MB`;
+}
+
+/** "24% CPU · 1.2 GB" (or "2.4 cores · 1.2 GB" when core count is unknown); '' when absent. */
+export function describeUsage(u: SpinnerUsage | null | undefined): string {
+  if (!u) return '';
+  const parts: string[] = [];
+  if (u.cpuCores && u.cpuCores > 0) {
+    const pct = Math.max(0, Math.min(100, Math.round(u.cpuPercent / u.cpuCores)));
+    parts.push(`${pct}% CPU`);
+  } else {
+    parts.push(`${(Math.max(0, u.cpuPercent) / 100).toFixed(1)} cores`);
+  }
+  if (u.rssMb > 0) parts.push(formatUsageMem(u.rssMb));
+  return parts.join(' · ');
+}
+
 /**
  * Focused activity tooltip for an agent-in-load-circle spinner:
- * "Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents".
+ * "Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents · 24% CPU · 1.2 GB".
  */
 export function describeActivity(
   state: SpinnerState,
-  opts: { coarse?: boolean; tps?: number; agent?: string; detail?: SpinnerDetail | null } = {},
+  opts: {
+    coarse?: boolean;
+    tps?: number;
+    agent?: string;
+    detail?: SpinnerDetail | null;
+    usage?: SpinnerUsage | null;
+  } = {},
 ): string {
   let word = SPINNER_WORDS[state];
   if (state === 'speaking' && opts.tps) word += ` ${Math.round(opts.tps)} tok/s`;
   if (opts.coarse) word += ' (observed, coarse)';
   const who = agentDisplayName(opts.agent);
-  return [who, word, describeDetail(opts.detail)].filter(Boolean).join(' · ');
+  return [who, word, describeDetail(opts.detail), describeUsage(opts.usage)].filter(Boolean).join(' · ');
 }
 
 /**

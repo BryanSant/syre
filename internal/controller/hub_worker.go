@@ -719,6 +719,12 @@ func (h *Hub) onWorkerHeartbeat(ctx context.Context, wc *workerConn, env protoco
 	skew, _ := wc.skew.Offset()
 	h.stalls.OnProgress(ctx, p.Progress, skew, p.At)
 	if w, err := h.store.GetWorker(ctx, wc.id); err == nil {
+		if p.Metrics != nil && p.Metrics.Load != nil {
+			p.Metrics = h.withSmoothedSessionLoads(wc.id, w, p.Metrics, now)
+			h.mu.Lock()
+			h.workerMetrics[wc.id] = p.Metrics
+			h.mu.Unlock()
+		}
 		metrics := p.Metrics
 		if metrics == nil {
 			metrics = h.WorkerMetrics(wc.id)

@@ -137,6 +137,9 @@ export interface WorkerMetrics {
   open_chats?: string[];
 }
 
+/** Resource dominating a session's load score (SessionLoadCause in Go). */
+export type SessionLoadCause = 'cpu' | 'mem';
+
 /** One session's processes (WorkerMetrics.load.sessions). CPU is 100 per core. */
 export interface SessionLoad {
   task_id?: string;
@@ -147,6 +150,10 @@ export interface SessionLoad {
   peak_rss_mb: number;
   procs: number;
   orphans?: number;
+  /** Hub-smoothed 0..1 share of the machine's CPU and memory. */
+  score?: number;
+  /** The resource dominating score. */
+  cause?: SessionLoadCause;
 }
 
 export interface ProcessLoad {

@@ -79,3 +79,43 @@ func TestSmoothLoadAsymmetricEWMA(t *testing.T) {
 		t.Fatalf("zero dt changed the score to %v", got)
 	}
 }
+
+func TestSessionRawLoadAndSmoothing(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		cpuPct    float64
+		rssMB     uint64
+		cores     int
+		memTotal  uint64
+		wantRaw   float64
+		wantCause protocol.SessionLoadCause
+	}{
+		{"idle session", 0.5, 256, 16, 32768, 256.0 / 32768.0, protocol.SessionLoadCauseMem},
+		{"cpu heavy", 1200, 1024, 16, 32768, 0.75, protocol.SessionLoadCauseCPU},
+		{"mem heavy", 50, 12288, 16, 16384, 0.75, protocol.SessionLoadCauseMem},
+		{"tie breaks to cpu", 800, 8192, 16, 16384, 0.5, protocol.SessionLoadCauseCPU},
+		{"clamped above 1", 2000, 40000, 8, 16384, 1.0, protocol.SessionLoadCauseCPU},
+		{"unknown capacity", 400, 2048, 0, 0, 0, protocol.SessionLoadCauseCPU},
+	}
+	for _, c := range cases {
+		raw, cause := SessionRawLoad(c.cpuPct, c.rssMB, c.cores, c.memTotal)
+		if cause != c.wantCause || math.Abs(raw-c.wantRaw) > 1e-6 {
+			t.Errorf("%s: raw=%v cause=%s, want %v %s", c.name, raw, cause, c.wantRaw, c.wantCause)
+		}
+	}
+
+	// Instant snap upward at >= LoadSnapAt.
+	if got := SmoothSessionLoad(0.1, true, 0.9, 5*time.Second); got != 0.9 {
+		t.Fatalf("snap upward = %v, want 0.9", got)
+	}
+	// Release uses SessionLoadTauDown (12s), cooling much faster than host LoadTauDown (35s).
+	gotDown := SmoothSessionLoad(0.9, true, 0, 10*time.Second)
+	wantDown := 0.9 * math.Exp(-10.0/SessionLoadTauDown.Seconds())
+	if math.Abs(gotDown-wantDown) > 1e-9 {
+		t.Fatalf("session decay after 10s = %v, want %v", gotDown, wantDown)
+	}
+	if gotDown >= LoadMediumAt {
+		t.Fatalf("session should cool below medium within 10s (got %v)", gotDown)
+	}
+}

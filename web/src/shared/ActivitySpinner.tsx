@@ -5,6 +5,7 @@ import {
   type SpinnerDetail,
   type SpinnerMachine,
   type SpinnerState,
+  type SpinnerUsage,
   describeActivity,
   describeMachine,
   describeSpinner,
@@ -35,6 +36,8 @@ interface ActivitySpinnerProps {
   label?: string;
   /** Shells and sub-agents beside the main loop (badge and orbiting dots). */
   detail?: SpinnerDetail | null;
+  /** The session's own CPU and memory usage (shown in agentMark tooltips). */
+  usage?: SpinnerUsage | null;
   /** True while the done checkmark badge is fading out before transitioning to idle. */
   fading?: boolean;
   class?: string;
@@ -92,6 +95,7 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
         tps: props.tps,
         agent: props.agent,
         detail: props.detail,
+        usage: props.usage,
       });
     }
     return describeSpinner(state(), machines(), {

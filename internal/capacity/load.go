@@ -54,11 +54,14 @@ const (
 var LoadCauses = []LoadCause{LoadCauseCPU, LoadCauseMem, LoadCauseGPU, LoadCauseDisk}
 
 // Asymmetric EWMA time constants (SYR-AFM5H): fast attack on rising load, slow release
-// on falling load, and instant snap upward at or above LoadSnapAt.
+// on falling load, and instant snap upward at or above LoadSnapAt. Per-session load uses
+// a shorter release (SessionLoadTauDown) so a session that finishes heavy work cools back
+// to light within a couple of heartbeats instead of lingering hot while idle.
 const (
-	LoadTauUp   = 4 * time.Second
-	LoadTauDown = 35 * time.Second
-	LoadSnapAt  = 0.85
+	LoadTauUp          = 4 * time.Second
+	LoadTauDown        = 35 * time.Second
+	SessionLoadTauDown = 12 * time.Second
+	LoadSnapAt         = 0.85
 )
 
 // LoadLevelOf maps a score to light / medium / heavy.
@@ -202,6 +205,16 @@ func RawLoad(c map[LoadCause]float64) (float64, LoadCause) {
 // EWMA over dt: fast attack (LoadTauUp) on rising load with an instant snap at or above
 // LoadSnapAt, and slow release (LoadTauDown) on falling load.
 func SmoothLoad(prev float64, hasPrev bool, raw float64, dt time.Duration) float64 {
+	return smoothLoadWith(prev, hasPrev, raw, dt, LoadTauUp, LoadTauDown)
+}
+
+// SmoothSessionLoad folds a session's raw load into its previous smoothed score using
+// fast attack (LoadTauUp, snap at >= LoadSnapAt) and brisk release (SessionLoadTauDown).
+func SmoothSessionLoad(prev float64, hasPrev bool, raw float64, dt time.Duration) float64 {
+	return smoothLoadWith(prev, hasPrev, raw, dt, LoadTauUp, SessionLoadTauDown)
+}
+
+func smoothLoadWith(prev float64, hasPrev bool, raw float64, dt, tauUp, tauDown time.Duration) float64 {
 	if !hasPrev || dt <= 0 {
 		if hasPrev {
 			return prev
@@ -211,10 +224,27 @@ func SmoothLoad(prev float64, hasPrev bool, raw float64, dt time.Duration) float
 	if raw > prev && raw >= LoadSnapAt {
 		return raw
 	}
-	tau := LoadTauDown
+	tau := tauDown
 	if raw > prev {
-		tau = LoadTauUp
+		tau = tauUp
 	}
 	alpha := 1 - math.Exp(-dt.Seconds()/tau.Seconds())
 	return prev + alpha*(raw-prev)
+}
+
+// SessionRawLoad computes a session's unsmoothed 0..1 share of its machine's CPU and
+// memory capacity (max of cpu_percent/(cores*100) and rss_mb/mem_total_mb) and the
+// dominant cause (ties break to cpu). Unknown capacity (<= 0) leaves that component 0.
+func SessionRawLoad(cpuPercent float64, rssMB uint64, cpuCores int, memTotalMB uint64) (float64, protocol.SessionLoadCause) {
+	var cpu, mem float64
+	if cpuCores > 0 && cpuPercent > 0 {
+		cpu = Clamp01(cpuPercent / (float64(cpuCores) * 100))
+	}
+	if memTotalMB > 0 && rssMB > 0 {
+		mem = Clamp01(float64(rssMB) / float64(memTotalMB))
+	}
+	if mem > cpu {
+		return mem, protocol.SessionLoadCauseMem
+	}
+	return cpu, protocol.SessionLoadCauseCPU
 }

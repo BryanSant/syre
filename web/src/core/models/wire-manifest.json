@@ -14823,6 +14823,10 @@
       }
     },
     "protocol.SessionLoad": {
+      "cause": {
+        "type": "protocol.SessionLoadCause",
+        "optional": true
+      },
       "chat_id": {
         "type": "string",
         "optional": true
@@ -14846,6 +14850,10 @@
       },
       "rss_mb": {
         "type": "uint64"
+      },
+      "score": {
+        "type": "float64",
+        "optional": true
       },
       "task_id": {
         "type": "string",
@@ -23899,6 +23907,10 @@
       "compose",
       "image",
       "static"
+    ],
+    "protocol.SessionLoadCause": [
+      "cpu",
+      "mem"
     ],
     "protocol.ShedReason": [
       "commit_limit_low",

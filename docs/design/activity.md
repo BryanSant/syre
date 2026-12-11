@@ -464,6 +464,21 @@ those conditions itself. Levels: **light < 0.4, medium 0.4–0.75, heavy > 0.75*
 Exposed as `Worker.load` (`score`, `raw`, `level`, `cause`, `components`, `full`, `updated_at`)
 in worker updates and `GET /api/fleet`, and as `FleetStore.loadByWorker` (online workers only).
 
+### Session load
+
+Each attributed session in `WorkerMetrics.Load.Sessions` (`internal/worker/procs`) also carries a
+hub-smoothed 0..1 load score and dominant cause (`cpu` or `mem`), populated by the hub on every
+heartbeat (`internal/capacity/load.go`, `internal/controller/load.go`):
+
+- **Raw score**: pure machine-share `max(cpu_percent / (cpu_cores * 100), rss_mb / mem_total_mb)`
+  clamped to `0..1`, with ties broken to `cpu`.
+- **Smoothing**: asymmetric EWMA with the same fast attack (`4 s`, instant snap at `>= 0.85`) and a
+  shorter `12 s` release (`SessionLoadTauDown`) so a session that finishes heavy work cools back to
+  light within a couple of heartbeats instead of lingering hot while idle.
+- **Work Pipeline**: machine headers show host `Worker.load`, while each session row shows its own
+  `SessionLoad.score` (and CPU/RAM in its hover tooltip) so idle or light sessions on a hot machine
+  stay cool.
+
 ### Vitals heartbeat (SYR-G8WA3)
 
 syred's heartbeat carries only vitals it can read without a subprocess, in well under a

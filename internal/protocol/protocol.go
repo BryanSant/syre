@@ -621,6 +621,14 @@ type ProcessKillResult struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// SessionLoadCause is the resource dominating a session's load score (SessionLoad.Cause).
+type SessionLoadCause string
+
+const (
+	SessionLoadCauseCPU SessionLoadCause = "cpu"
+	SessionLoadCauseMem SessionLoadCause = "mem"
+)
+
 // SessionLoad is one session's processes in a sample. Exactly one of TaskID, ChatID
 // and ExternalID (an observed session) is set.
 type SessionLoad struct {
@@ -634,6 +642,11 @@ type SessionLoad struct {
 	// Orphans are processes kept by lineage: no longer under the session's tree (a
 	// build daemon, a dev server), or still running after the session ended.
 	Orphans int `json:"orphans,omitzero"`
+	// Score is the hub's EWMA-smoothed 0..1 share of the machine's CPU and memory
+	// this session's processes account for (omitted by syred; populated by the hub).
+	Score float64 `json:"score,omitzero"`
+	// Cause is the resource dominating Score ("cpu" or "mem"), set by the hub.
+	Cause SessionLoadCause `json:"cause,omitempty"`
 }
 
 // WorkerPortsPayload is a machine's listening TCP ports (worker.ports).

@@ -24,9 +24,17 @@ type loadEntry struct {
 	bucket vitalsBucket
 }
 
+type sessionLoadEntry struct {
+	score float64
+	at    time.Time
+}
+
 type loadState struct {
 	mu      sync.Mutex
 	workers map[string]loadEntry
+	// sessions holds each worker's per-session EWMA state (workerID → session key → entry),
+	// pruned on every heartbeat to the sessions present in that worker's latest sample.
+	sessions map[string]map[string]sessionLoadEntry
 	// pending holds finished history buckets until the next flush (load_history.go).
 	pending []store.VitalsSample
 }
@@ -173,6 +181,91 @@ func (h *Hub) workerLoad(workerID string) *fleetapi.WorkerLoad {
 	return &wh
 }
 
+// sessionLoadKey identifies one SessionLoad entry within a worker's EWMA table.
+func sessionLoadKey(s protocol.SessionLoad) string {
+	switch {
+	case s.TaskID != "":
+		return "task:" + s.TaskID
+	case s.ChatID != "":
+		return "chat:" + s.ChatID
+	case s.ExternalID != "":
+		return "observed:" + s.ExternalID
+	default:
+		return ""
+	}
+}
+
+// withSmoothedSessionLoads returns a copy of m whose Load.Sessions carry hub-smoothed
+// 0..1 scores and dominant causes, without mutating m or its existing slices (safe for
+// concurrent readers of h.workerMetrics). Returns m unchanged when m or m.Load is nil.
+func (h *Hub) withSmoothedSessionLoads(workerID string, w store.Worker, m *protocol.WorkerMetrics, now time.Time) *protocol.WorkerMetrics {
+	if m == nil || m.Load == nil {
+		return m
+	}
+	var cpuCores int
+	memTotalMB := m.MemTotalMB
+	if f := protocol.DecodeMachineFacts(w.FactsJSON); f != nil {
+		cpuCores = f.CPUCores
+		if memTotalMB == 0 {
+			memTotalMB = f.RAMTotalMB
+		}
+	}
+	sampleAt := m.Load.At
+	if sampleAt.IsZero() {
+		sampleAt = now
+	}
+	sessions := h.smoothSessionLoads(workerID, cpuCores, memTotalMB, m.Load.Sessions, sampleAt)
+	loadCopy := *m.Load
+	loadCopy.Sessions = sessions
+	metricsCopy := *m
+	metricsCopy.Load = &loadCopy
+	return &metricsCopy
+}
+
+// smoothSessionLoads folds raw into workerID's per-session EWMA state at sampleAt and
+// returns a fresh slice with Score and Cause populated.
+func (h *Hub) smoothSessionLoads(workerID string, cpuCores int, memTotalMB uint64, raw []protocol.SessionLoad, sampleAt time.Time) []protocol.SessionLoad {
+	h.load.mu.Lock()
+	defer h.load.mu.Unlock()
+	if len(raw) == 0 {
+		delete(h.load.sessions, workerID)
+		return nil
+	}
+	if h.load.sessions == nil {
+		h.load.sessions = map[string]map[string]sessionLoadEntry{}
+	}
+	prevMap := h.load.sessions[workerID]
+	nextMap := make(map[string]sessionLoadEntry, len(raw))
+	out := make([]protocol.SessionLoad, len(raw))
+	for i, s := range raw {
+		rawScore, cause := capacity.SessionRawLoad(s.CPUPercent, s.RSSMB, cpuCores, memTotalMB)
+		key := sessionLoadKey(s)
+		var prev sessionLoadEntry
+		var had bool
+		if key != "" && prevMap != nil {
+			prev, had = prevMap[key]
+		}
+		var dt time.Duration
+		if had {
+			dt = sampleAt.Sub(prev.at)
+		}
+		score := capacity.SmoothSessionLoad(prev.score, had, rawScore, dt)
+		score = math.Round(capacity.Clamp01(score)*1000) / 1000
+		at := sampleAt
+		if had && dt <= 0 {
+			at = prev.at
+		}
+		if key != "" {
+			nextMap[key] = sessionLoadEntry{score: score, at: at}
+		}
+		s.Score = score
+		s.Cause = cause
+		out[i] = s
+	}
+	h.load.sessions[workerID] = nextMap
+	return out
+}
+
 // forgetLoad drops a worker's load (disconnected or removed). Its in-progress history
 // bucket still goes out with the next flush (dropped by the store if the machine is gone).
 func (h *Hub) forgetLoad(workerID string) {
@@ -181,5 +274,6 @@ func (h *Hub) forgetLoad(workerID string) {
 		h.load.pending = append(h.load.pending, e.bucket.sample(workerID))
 	}
 	delete(h.load.workers, workerID)
+	delete(h.load.sessions, workerID)
 	h.load.mu.Unlock()
 }

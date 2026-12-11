@@ -9,6 +9,7 @@ import {
   describeActivity,
   describeDetail,
   describeSpinner,
+  describeUsage,
   formatElapsed,
   loadFill,
   machineInitials,
@@ -126,6 +127,11 @@ describe('spinner logic', () => {
       'desk · medium 55% · cpu — thinking · 2 agents · 3 shells (2 busy)',
     );
     expect(describeActivity('thinking', { agent: 'agy', detail: d })).toBe('Antigravity · thinking · 2 agents · 3 shells (2 busy)');
+    expect(describeUsage({ cpuPercent: 384, cpuCores: 16, rssMb: 1536 })).toBe('24% CPU · 1.5 GB');
+    expect(describeUsage({ cpuPercent: 240, rssMb: 256 })).toBe('2.4 cores · 256 MB');
+    expect(describeActivity('working', { agent: 'claude', usage: { cpuPercent: 1280, cpuCores: 16, rssMb: 2048 } })).toBe(
+      'Claude · working · 80% CPU · 2.0 GB',
+    );
     // Done: shells left running and background sub-agents stay.
     expect(spinnerDetailOf({ state: 'done', nodes: [{ id: 'p', kind: 'shell', state: 'idle', dangling: true }, { id: 'a', kind: 'subagent', state: 'working' }] })).toEqual({ shells: 1, shellsBusy: 0, subs: ['working'] });
     // Four dots, then "+N".
@@ -217,7 +223,9 @@ describe('queue story', () => {
     expect(new Set(p.inFlight.map((l) => l.state))).toEqual(new Set(['asking', 'working', 'speaking']));
     const a = p.inFlight.find((l) => l.id === 'a')!;
     expect(a.now).toBe('Run: go test ./...');
-    expect(a.machines).toEqual([{ name: 'desk', load: 0.58, cause: 'cpu', os: 'linux' }]);
+    // Without per-session process attribution yet, rows do not borrow the host's load; the machine header carries it.
+    expect(a.machines).toEqual([{ name: 'desk', load: null, cause: undefined, os: 'linux' }]);
+    expect(p.machines.find((m) => m.workerId === 'w1')!.machine).toEqual({ name: 'desk', load: 0.58, cause: 'cpu', os: 'linux' });
     expect(p.inFlight.find((l) => l.id === 'b')!.machines[0].load).toBeNull();
     expect(p.queued.map((l) => l.id)).toEqual(['q1', 'q2']);
     expect(p.queued[0].machines).toEqual([]);
@@ -226,6 +234,84 @@ describe('queue story', () => {
     expect(p.done.map((l) => l.id)).toEqual(['d']);
     expect(p.done[0].opacity).toBeLessThan(0.75);
     expect(p.done[0].opacity).toBeGreaterThan(0.35);
+  });
+
+  it('scopes each session row to its own process load while the machine header keeps host load', () => {
+    const hotWorker = worker('w1', 'desk', {
+      facts: { cpu_cores: 16, ram_total_mb: 32768 } as Worker['facts'],
+      metrics: {
+        cpu_percent: 92,
+        mem_used_mb: 24576,
+        mem_total_mb: 32768,
+        loadavg: 14,
+        open_chats: ['c-idle'],
+        load: {
+          at: iso(NOW),
+          agent_cpu_percent: 1320,
+          other_cpu_percent: 150,
+          agent_rss_mb: 20000,
+          other_rss_mb: 4000,
+          sessions: [
+            { task_id: 't-hot', cpu_percent: 1312, rss_mb: 1536, peak_rss_mb: 2048, procs: 8, score: 0.82, cause: 'cpu' },
+            { chat_id: 'c-idle', cpu_percent: 0.5, rss_mb: 256, peak_rss_mb: 300, procs: 1, score: 0.008, cause: 'mem' },
+            { external_id: 'ext-mem', cpu_percent: 10, rss_mb: 18022, peak_rss_mb: 18022, procs: 2, score: 0.55, cause: 'mem' },
+          ],
+        },
+      },
+    });
+    const tasks = [
+      task('t-hot', 'running'),
+      task('t-unlisted', 'running'),
+      task('t-obs', 'running', { origin: 'external', project_id: '', external_id: 'ext-mem', workdir: '/tmp/scratch' }),
+    ];
+    const chats: ChatSession[] = [
+      {
+        id: 'c-idle',
+        sid: 'ccidle',
+        backend: 'agent',
+        title: 'Idle chat',
+        agent: 'codex',
+        worker_id: 'w1',
+        project_id: 'p1',
+        status: 'idle',
+        created_at: iso(NOW - 600_000),
+        updated_at: iso(NOW - 120_000),
+      } as ChatSession,
+    ];
+    const story = storyFor(
+      tasks,
+      [
+        act('t-hot', 'working', { label: 'Run: cargo build' }),
+        act('t-unlisted', 'thinking'),
+        act('t-obs', 'working', { label: 'Indexing' }),
+        { chat_id: 'c-idle', state: 'done', since: iso(NOW - 120_000), at: iso(NOW - 120_000) },
+      ],
+      chats,
+      [hotWorker],
+    );
+    const jk = story.find((p) => p.name === 'JumpKick')!;
+    const ext = story.find((p) => p.name === 'External Agents')!;
+
+    // Machine header reflects host load (0.58 from storyFor's load map).
+    expect(jk.machines[0].machine).toEqual({ name: 'desk', load: 0.58, cause: 'cpu', os: 'linux' });
+
+    const hotRow = jk.inFlight.find((l) => l.id === 't-hot')!;
+    expect(hotRow.machines).toEqual([{ name: 'desk', load: 0.82, cause: 'cpu', os: 'linux' }]);
+    expect(hotRow.usage).toEqual({ cpuPercent: 1312, cpuCores: 16, rssMb: 1536 });
+
+    const idleChat = jk.inFlight.find((l) => l.id === 'c-idle')!;
+    expect(idleChat.machines).toEqual([{ name: 'desk', load: 0.008, cause: 'mem', os: 'linux' }]);
+    expect(idleChat.usage).toEqual({ cpuPercent: 0.5, cpuCores: 16, rssMb: 256 });
+
+    // Online machine with process attribution, session has no processes -> cool (0), no usage line.
+    const unlisted = jk.inFlight.find((l) => l.id === 't-unlisted')!;
+    expect(unlisted.machines).toEqual([{ name: 'desk', load: 0, cause: undefined, os: 'linux' }]);
+    expect(unlisted.usage).toBeUndefined();
+
+    // Observed session matched by external_id.
+    const obsRow = ext.inFlight.find((l) => l.id === 't-obs')!;
+    expect(obsRow.machines).toEqual([{ name: 'desk', load: 0.55, cause: 'mem', os: 'linux' }]);
+    expect(obsRow.usage).toEqual({ cpuPercent: 10, cpuCores: 16, rssMb: 18022 });
   });
 
   it('drops a project whose work finished more than the fade window ago', () => {

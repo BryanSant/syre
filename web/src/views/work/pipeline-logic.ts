@@ -1,10 +1,10 @@
 import { ActivityNode, NodeKind, OTHER_WORK_KEY, ProjectGroup, SubagentState, WorkItem as ActivityItem, WorkerLoad, activeAgentNodes, agentStateOfNode, isNodeFinished, shellCounts } from '../../core/models/activity.models';
 import { childrenByParent } from '../../shared/node-tree';
-import { QueueItem, Worker } from '../../core/models/syre.models';
+import { QueueItem, SessionLoad, Worker } from '../../core/models/syre.models';
 import { ACTIVITY_READY_LABEL, ShownActivity, SessionStall } from '../../core/models/activity.models';
 import { loadLevelOf, newSessionLabel } from '../../core/state/activity-logic';
 import { WorkItem, sessionStallLine } from '../../core/state/work-logic';
-import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, activityPhrase, agentDisplayName, epochMs, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
+import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, SpinnerUsage, activityPhrase, agentDisplayName, epochMs, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
  * Work's "Queue" story (signed-off design): per project its name, the orchestrator's
@@ -131,6 +131,8 @@ export interface StoryLine {
   /** The project it belongs to (or "External Agents"). */
   project: string;
   machines: SpinnerMachine[];
+  /** This session's own attributed CPU and memory usage (tooltip detail). */
+  usage?: SpinnerUsage;
   /** Shells and sub-agents (compact badges on the spinner). */
   detail: SpinnerDetail | null;
   /** 1 = fully visible; terminated done lines fade toward 0.35 after DONE_HOLD_MS before they drop out. */
@@ -235,10 +237,43 @@ export function terminalState(mi: WorkItem, a: ShownActivity | undefined): { sta
   return { state: 'idle', now: 'at the prompt' };
 }
 
-function machinesFor(workerId: string, inp: StoryInputs): SpinnerMachine[] {
+function findSessionLoad(
+  w: Worker,
+  it: Pick<ActivityItem, 'kind' | 'id' | 'observed'>,
+  mi?: WorkItem,
+): SessionLoad | undefined {
+  const list = w.metrics?.load?.sessions;
+  if (!list?.length) return undefined;
+  if (it.kind === 'chat') {
+    return list.find((s) => s.chat_id === it.id);
+  }
+  const extId = it.observed ? mi?.task?.external_id : undefined;
+  return list.find((s) => s.task_id === it.id || (extId ? s.external_id === extId : false));
+}
+
+function sessionMachinesFor(
+  workerId: string,
+  it: Pick<ActivityItem, 'kind' | 'id' | 'observed'>,
+  mi: WorkItem | undefined,
+  inp: StoryInputs,
+): { machines: SpinnerMachine[]; usage?: SpinnerUsage } {
   const w = workerId ? inp.workers[workerId] : undefined;
-  if (!w) return [];
-  return [spinnerMachine(w.name, w.status === 'online' ? inp.load[w.id] : null, w.os)];
+  if (!w) return { machines: [] };
+  if (w.status !== 'online' || !w.metrics?.load) {
+    return { machines: [spinnerMachine(w.name, null, w.os)] };
+  }
+  const sl = findSessionLoad(w, it, mi);
+  if (!sl) {
+    return { machines: [spinnerMachine(w.name, { score: 0 }, w.os)] };
+  }
+  return {
+    machines: [spinnerMachine(w.name, { score: sl.score ?? 0, cause: sl.cause }, w.os)],
+    usage: {
+      cpuPercent: sl.cpu_percent,
+      cpuCores: w.facts?.cpu_cores,
+      rssMb: sl.rss_mb,
+    },
+  };
 }
 
 function doneAt(it: ActivityItem, mi: WorkItem | undefined, inp: StoryInputs): number {
@@ -332,7 +367,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     nowTitle = stall?.facts || stallLine;
     nowWrap = undefined;
   }
-  const machines = machinesFor(it.workerId, inp);
+  const { machines, usage } = sessionMachinesFor(it.workerId, it, mi, inp);
   const agent = it.agent || mi?.agent || '';
   const base: NodeLineBase = { it, mi, project, machines, agent, now: inp.now, keyPrefix: `${it.kind}:${it.id}` };
   const nodeChildren = nodeLines(base, childrenByParent(it.activity.nodes ?? []), '');
@@ -366,6 +401,7 @@ function lineFor(it: ActivityItem, project: string, inp: StoryInputs): StoryLine
     workerId: it.workerId || '',
     project,
     machines,
+    usage,
     detail,
     opacity,
     observed: it.observed,
@@ -620,6 +656,7 @@ export function shownLineKeys(lines: readonly StoryLine[], collapsed: (l: StoryL
 export function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
   const you = mi.control === 'YOU';
   const t = terminalState(mi, inp.terminalActivity?.(mi.id));
+  const { machines, usage } = sessionMachinesFor(mi.workerId, { kind: 'task', id: mi.id, observed: false }, mi, inp);
   return {
     key: `task:${mi.id}`,
     id: mi.id,
@@ -635,7 +672,8 @@ export function terminalLine(mi: WorkItem, inp: StoryInputs): StoryLine {
     agent: 'terminal',
     workerId: mi.workerId || '',
     project: 'Terminal',
-    machines: machinesFor(mi.workerId, inp),
+    machines,
+    usage,
     detail: null,
     opacity: 1,
     observed: false,
