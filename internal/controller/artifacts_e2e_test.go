@@ -18,8 +18,6 @@ import (
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/gitutil/gittest"
 
-	"github.com/coder/websocket"
-
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/ids"
@@ -52,9 +50,7 @@ func linkUpload(t *testing.T, fw *fakeWorker, runID string, data []byte, chunk i
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := fw.conn.Write(fw.ctx, websocket.MessageBinary, frame); err != nil {
-			t.Fatal(err)
-		}
+		fw.sendBulk(frame)
 		ack, _ := protocol.DecodePayload[protocol.BlobPutAck](fw.expect(protocol.MsgBlobPutAck, 5*time.Second))
 		if ack.ID != id || ack.Seq != seq {
 			t.Fatalf("ack %+v, want seq %d", ack, seq)
@@ -196,7 +192,7 @@ func TestBlobLinkUploadRefusals(t *testing.T) {
 	build.send(protocol.MsgBlobPut, protocol.BlobPut{ID: id, Scope: run.ID, Digest: string(blob.DigestOf(want)), Size: int64(len(want))})
 	build.expect(protocol.MsgBlobPutReady, 5*time.Second)
 	frame, _ := protocol.EncodeBlobChunk(id, 2, want)
-	_ = build.conn.Write(build.ctx, websocket.MessageBinary, frame)
+	build.sendBulk(frame)
 	if d, _ := protocol.DecodePayload[protocol.BlobPutDone](build.expect(protocol.MsgBlobPutDone, 5*time.Second)); d.OK || !strings.Contains(d.Error, "chunk 2") {
 		t.Fatalf("out of order: %+v", d)
 	}
@@ -206,7 +202,7 @@ func TestBlobLinkUploadRefusals(t *testing.T) {
 	build.send(protocol.MsgBlobPut, protocol.BlobPut{ID: id, Scope: run.ID, Digest: string(blob.DigestOf(want)), Size: int64(len(want))})
 	build.expect(protocol.MsgBlobPutReady, 5*time.Second)
 	frame, _ = protocol.EncodeBlobChunk(id, 1, want[:4])
-	_ = build.conn.Write(build.ctx, websocket.MessageBinary, frame)
+	build.sendBulk(frame)
 	build.expect(protocol.MsgBlobPutAck, 5*time.Second)
 	build.close()
 	waitFor(t, 5*time.Second, "the upload dropped", func() bool {
