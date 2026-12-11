@@ -89,6 +89,7 @@ export interface ChatComposerHandle {
   chooseModel: (id: string) => void;
   chooseEffort: (id: string) => void;
   chooseApproval: (mode: AgentApprovalMode) => void;
+  approvalFixed: () => string;
 }
 
 function draftKey(sessionId: string): string {
@@ -533,6 +534,10 @@ export function ChatComposer(props: ChatComposerProps) {
       chooseModel,
       chooseEffort,
       chooseApproval,
+      approvalFixed: () =>
+        untrack(() => props.scopeMode)
+          ? "The Orchestrator has no approval mode: it acts through Syre's tools only."
+          : '',
     });
     return () => {
       recognition?.abort();

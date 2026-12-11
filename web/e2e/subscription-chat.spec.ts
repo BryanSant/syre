@@ -128,7 +128,7 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     }
   });
 
-  test('no API key is configured and the composer offers the mock account, models, efforts and approvals', async ({ page, api }) => {
+  test('no API key is configured and the composer offers the mock account, models and efforts, and no approval menu', async ({ page, api }) => {
     const settings = await api<{ llm_api_key_set: boolean }>('GET', '/api/settings');
     expect(settings.llm_api_key_set).toBe(false);
 
@@ -174,29 +174,9 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     await picker.getByTestId('model-search').press('Escape');
     await expect(picker).toBeHidden();
 
-    // (b) approval popover: the account's own modes; choosing one updates the chip.
-    // The four session permission modes. The chat keeps the approval mode of the chat open
-    // before it too (see the model above): start from Auto.
-    const approval = chat.getByTestId('approval-chip');
-    const modes = page.getByRole('menu', { name: 'Approval mode' });
-    await approval.click();
-    await modes.locator('[data-mode="auto"]').click();
-    await expect(modes).toBeHidden();
-    await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Auto');
-    await approval.click();
-    await expect(modes.getByRole('menuitemradio')).toHaveCount(4);
-    for (const [id, label] of [
-      ['plan', 'Plan'],
-      ['ask', 'Ask'],
-      ['auto', 'Auto'],
-      ['full-access', 'Full access'],
-    ]) {
-      await expect(modes.locator(`[data-mode="${id}"]`)).toContainText(label);
-    }
-    await expect(modes.locator('[data-mode="plan"]')).toContainText('Read-only planning and exploration');
-    await modes.locator('[data-mode="ask"]').click();
-    await expect(modes).toBeHidden();
-    await expect(approval).toHaveAttribute('aria-label', 'Approval mode: Ask');
+    // (b) no approval menu: the Orchestrator acts through Syre's tools only.
+    await expect(chat.getByTestId('approval-chip')).toHaveCount(0);
+    await expect(chat.getByTestId('orchestrator-access')).toHaveText('Syre tools only');
   });
 
   test('a normal prompt streams a reply and a tool card; status goes working to done', async ({ page }) => {

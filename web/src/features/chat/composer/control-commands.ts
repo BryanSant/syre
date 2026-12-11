@@ -14,6 +14,8 @@ export interface ControlComposer {
   chooseModel: (id: string) => void;
   chooseEffort: (id: string) => void;
   chooseApproval: (mode: AgentApprovalMode) => void;
+  /** What to say when the chat has no approval mode to choose (the Orchestrator); else ''. */
+  approvalFixed?: () => string;
 }
 
 /**
@@ -62,6 +64,11 @@ export function runControlCommand(
       return true;
     }
     case 'approval': {
+      const fixed = comp?.approvalFixed?.();
+      if (fixed) {
+        comp?.showNotice(fixed);
+        return true;
+      }
       const modes = comp?.selectedAccount()?.approval_modes ?? [];
       if (!modes.length) {
         comp?.showNotice('No approval modes available for the selected account.');
