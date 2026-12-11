@@ -366,3 +366,65 @@ func TestObservedAdoptAndReplyFlowAndConflict(t *testing.T) {
 		t.Fatal("timed out waiting for MsgAgentChatPrompt after adopt-reply")
 	}
 }
+
+// A native prompt the user dismissed stays dismissed while the session keeps showing it
+// (its row is reported again for another reason), and is raised again once the session
+// has worked in between.
+func TestObservedPromptDismissedIsNotRaisedAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "w1", "bocabox", claudeAccount("claude", true))
+
+	prompt := protocol.ExternalSessionPayload{
+		ExternalID: "obs-dismiss-1",
+		Agent:      "claude",
+		Account:    "claude",
+		Cwd:        "/tmp/repo",
+		Status:     protocol.ChatStatusAwaitingDecision,
+		Waiting:    "approve Bash: rm -rf dist",
+		Source:     protocol.ObservedSourceTranscript,
+		Activity:   protocol.ActivityNew,
+		Title:      "Clean build",
+	}
+	open := func() []store.Question {
+		ext, err := cs.st.GetExternalTask(ctx, "w1", prompt.ExternalID)
+		if err != nil {
+			return nil
+		}
+		qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{TaskID: ext.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
+		return qs
+	}
+	w.send(protocol.MsgExternalSession, prompt)
+	waitFor(t, 3*time.Second, "prompt question", func() bool { return len(open()) == 1 })
+	first := open()[0]
+	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+first.ID+"/dismiss", nil); code != http.StatusOK {
+		t.Fatalf("POST dismiss: %d %s", code, raw)
+	}
+
+	// The same prompt reported again, with nothing new in the session (its title changed).
+	again := prompt
+	again.Activity, again.Title = protocol.ActivityNone, "Clean the build output"
+	w.send(protocol.MsgExternalSession, again)
+	waitFor(t, 3*time.Second, "the repeated report", func() bool {
+		ext, err := cs.st.GetExternalTask(ctx, "w1", prompt.ExternalID)
+		return err == nil && ext.Title == again.Title && ext.Status == protocol.TaskStatusWaitingInput
+	})
+	if qs := open(); len(qs) != 0 {
+		t.Fatalf("dismissed prompt was raised again: %+v", qs)
+	}
+
+	// The session works, then shows the same prompt: that one is new.
+	working := again
+	working.Status, working.Waiting, working.Activity = protocol.ChatStatusWorking, "", protocol.ActivityNew
+	w.send(protocol.MsgExternalSession, working)
+	waitFor(t, 3*time.Second, "task running", func() bool {
+		ext, err := cs.st.GetExternalTask(ctx, "w1", prompt.ExternalID)
+		return err == nil && ext.Status == protocol.TaskStatusRunning
+	})
+	w.send(protocol.MsgExternalSession, again)
+	waitFor(t, 3*time.Second, "the prompt raised after new work", func() bool {
+		qs := open()
+		return len(qs) == 1 && qs[0].ID != first.ID
+	})
+}

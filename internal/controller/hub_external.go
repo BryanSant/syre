@@ -120,14 +120,16 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 	var hasAskingQuestion bool
 	if updated, err := h.store.GetTask(ctx, taskID); err == nil {
 		if h.questions != nil {
+			// The report follows new work in the session: what it asks is new, not what the
+			// session already showed in an earlier report.
+			newWork := prev == protocol.TaskStatusRunning || p.Activity == protocol.ActivityNew
 			switch {
 			case p.Reset || status == protocol.TaskStatusRunning || protocol.IsTerminalTaskStatus(status):
 				h.questions.CloseObservedQuestions(ctx, taskID, "external session moved on")
 			case p.Status == protocol.ChatStatusAwaitingDecision:
-				askingQuestion, hasAskingQuestion = h.questions.SyncObservedPrompt(ctx, updated, p.Account, textutil.FirstNonBlank(p.Waiting, p.Summary))
+				askingQuestion, hasAskingQuestion = h.questions.SyncObservedPrompt(ctx, updated, p.Account, textutil.FirstNonBlank(p.Waiting, p.Summary), newWork)
 			case p.Status == protocol.ChatStatusIdle:
-				tryDetect := prev == protocol.TaskStatusRunning || p.Activity == protocol.ActivityNew
-				askingQuestion, hasAskingQuestion = h.questions.SyncObservedIdle(ctx, updated, p.Account, p.LastReplyTail, tryDetect)
+				askingQuestion, hasAskingQuestion = h.questions.SyncObservedIdle(ctx, updated, p.Account, p.LastReplyTail, newWork)
 				if hasAskingQuestion && updated.Status != protocol.TaskStatusWaitingInput {
 					if promoted, serr := h.setTaskStatus(ctx, taskID, protocol.TaskStatusWaitingInput, updated.Summary, "", nil, *t.Cause); serr == nil {
 						updated = promoted

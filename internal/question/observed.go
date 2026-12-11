@@ -182,9 +182,12 @@ func (s *Service) SyncObservedIdle(ctx context.Context, t store.Task, account, r
 
 // SyncObservedPrompt creates or reuses a pending Decisions question when an observed
 // external session reports a genuine awaiting_decision state (e.g. Claude permission
-// prompt, waitingFor, Copilot ask_user). Returns (question, true) when a pending
-// question exists for this prompt.
-func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account, prompt string) (store.Question, bool) {
+// prompt, waitingFor, Copilot ask_user). newPrompt says the report follows new work in
+// the session (it was running, or the report carries new activity): without it the
+// report repeats the prompt the session already showed, so one the user dismissed is
+// not raised again. Returns (question, true) when a pending question exists for this
+// prompt.
+func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account, prompt string, newPrompt bool) (store.Question, bool) {
 	if s == nil || s.store == nil || t.ID == "" || t.Origin != protocol.TaskOriginExternal {
 		return store.Question{}, false
 	}
@@ -197,22 +200,30 @@ func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account,
 
 	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
-	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
-		TaskID:   t.ID,
-		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
-		Limit:    50,
-	})
+	// Newest first, closed ones too: the latest prompt question says whether this prompt
+	// was dismissed.
+	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{TaskID: t.ID, Limit: 50})
 	if err != nil {
 		s.mu.Unlock()
 		return store.Question{}, false
 	}
 	var stale []store.Question
+	latestPrompt := true
 	for _, e := range existing {
-		if e.Source == store.QuestionSourceObserved && e.ElicitationID == key {
-			s.mu.Unlock()
-			return e, true
+		if e.Source == store.QuestionSourceObserved {
+			if e.ElicitationID == key && e.Pending() {
+				s.mu.Unlock()
+				return e, true
+			}
+			if latestPrompt && e.ElicitationID == key && e.Status == store.QuestionDismissed && !newPrompt {
+				s.mu.Unlock()
+				return store.Question{}, false
+			}
+			latestPrompt = false
 		}
-		stale = append(stale, e)
+		if e.Pending() {
+			stale = append(stale, e)
+		}
 	}
 	now := time.Now().UTC()
 	for i := range stale {
