@@ -64,6 +64,8 @@ func TestFleetExecValidatesBeforeAnythingRuns(t *testing.T) {
 		"no command":       {All: true, TimeoutSeconds: 10},
 		"no limit":         {Command: "uptime", All: true},
 		"limit too long":   {Command: "uptime", All: true, TimeoutSeconds: protocol.ExecMaxTimeoutSeconds + 1},
+		"check too often":  {Command: "uptime", All: true, CheckIntervalSeconds: protocol.ExecMinCheckIntervalSeconds - 1},
+		"check too rarely": {Command: "uptime", All: true, CheckIntervalSeconds: protocol.ExecMaxCheckIntervalSeconds + 1},
 		"no machines":      {Command: "uptime", TimeoutSeconds: 10},
 		"too much output":  {Command: "uptime", All: true, TimeoutSeconds: 10, MaxOutputBytes: protocol.ExecMaxOutputBytes + 1},
 		"unknown action":   {Action: "keepalive", ExecIDs: []string{"x-a-1"}},
@@ -219,6 +221,55 @@ func TestFleetExecEndOfALongCommandPulsesTheChatThatRanIt(t *testing.T) {
 		t.Fatalf("pulse goes to chat %q on %q", pulse.ChatID, pulse.WorkerID)
 	}
 	for _, want := range []string{"x-abc-12345678", "one", "failed", "exit 2", "12m34s", "make all", "make: *** [all] Error 2"} {
+		if !strings.Contains(pulse.Summary, want) {
+			t.Fatalf("pulse %q lacks %q", pulse.Summary, want)
+		}
+	}
+}
+
+func TestFleetExecLongJobRunsWithCheckinsAndNoLimit(t *testing.T) {
+	th := newTestHub(t)
+	fw := th.connectWorker(t, testWorkerInfo("w-1", "one"), nil, "w-1")
+	seen := execWorker(t, fw, func(p protocol.ExecRunPayload) protocol.ExecRunResult {
+		return protocol.ExecRunResult{ExecID: p.ExecID, Status: protocol.ExecStatusRunning}
+	})
+	res, err := th.svc.FleetExec(orchestratorCtx("chat-1"), fleetapi.FleetExecInput{Command: "./load-data.sh", All: true, CheckIntervalSeconds: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := seen()
+	if len(got) != 1 || got[0].TimeoutSeconds != 0 || got[0].CheckIntervalSeconds != 3600 || got[0].WaitSeconds != int(fleetExecInlineWait/time.Second) {
+		t.Fatalf("payload = %+v", got)
+	}
+	if !strings.Contains(res.Note, "check-in") || !strings.Contains(res.Note, "1h0m0s") {
+		t.Fatalf("note = %q", res.Note)
+	}
+	// With check-ins a limit may pass a day; without them it may not.
+	if _, err := th.svc.FleetExec(orchestratorCtx("chat-1"), fleetapi.FleetExecInput{Command: "x", All: true, CheckIntervalSeconds: 3600, TimeoutSeconds: 3 * protocol.ExecMaxTimeoutSeconds}); err != nil {
+		t.Fatalf("a three-day limit with check-ins: %v", err)
+	}
+
+	// syred's check-in becomes a check-in pulse for the chat, saying how long it has
+	// been silent.
+	fw.send(protocol.MsgExecCheckin, protocol.ExecEventPayload{
+		ExecID: got[0].ExecID, OriginChatID: "chat-1", Command: "./load-data.sh", Status: protocol.ExecStatusRunning,
+		DurationMS: 2 * 3600_000, IdleSeconds: 5400, OutputTail: "loaded 41%\nwaiting for lock\n",
+	})
+	var pulse store.FleetEvent
+	waitFor(t, 5*time.Second, "the check-in pulse", func() bool {
+		evs, _ := th.st.ListFleetEvents(context.Background(), store.FleetEventFilter{Kind: store.EventKindPulse, Limit: 10})
+		for _, e := range evs {
+			if e.Action == protocol.PulseTriggerExecCheckin {
+				pulse = e
+				return true
+			}
+		}
+		return false
+	})
+	if pulse.ChatID != "chat-1" {
+		t.Fatalf("check-in goes to chat %q", pulse.ChatID)
+	}
+	for _, want := range []string{"still running after 2h0m0s", "last output 1h30m0s ago", "./load-data.sh", "waiting for lock"} {
 		if !strings.Contains(pulse.Summary, want) {
 			t.Fatalf("pulse %q lacks %q", pulse.Summary, want)
 		}

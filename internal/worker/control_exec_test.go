@@ -137,6 +137,34 @@ func TestExecRunAnswersRunningAfterTheWaitAndReportsTheEnd(t *testing.T) {
 	}
 }
 
+func TestExecCheckinsReportARunningCommandAndKillNothing(t *testing.T) {
+	// A check interval's "second" is a millisecond here: a check-in every 300ms.
+	s := execSupervisor{second: time.Millisecond}
+	var evs execEvents
+	shell, cmd := execSleep(30)
+	// No wall-clock limit at all: allowed with check-ins, refused without.
+	if res := s.Run(protocol.ExecRunPayload{ExecID: "n1", Shell: shell, Command: cmd}, evs.emit); res.Status != protocol.ExecStatusRejected {
+		t.Fatalf("a command with no limit and no check-ins ran: %+v", res)
+	}
+	res := s.Run(protocol.ExecRunPayload{ExecID: "c1", Shell: shell, Command: cmd, CheckIntervalSeconds: protocol.ExecMinCheckIntervalSeconds, OriginChatID: "chat-1"}, evs.emit)
+	if res.Status != protocol.ExecStatusRunning {
+		t.Fatalf("result = %+v", res)
+	}
+	got := evs.wait(t, 2)
+	for _, ev := range got[:2] {
+		if ev.ExecID != "c1" || ev.Status != protocol.ExecStatusRunning || ev.OriginChatID != "chat-1" || ev.DurationMS <= 0 || !ev.EndedAt.IsZero() {
+			t.Fatalf("check-in = %+v", ev)
+		}
+	}
+	// Nobody answered the check-ins, and the command is still running.
+	if st := s.Status(protocol.ExecControlPayload{ExecID: "c1"}); st.Status != protocol.ExecStatusRunning {
+		t.Fatalf("after unanswered check-ins the command is %s", st.Status)
+	}
+	if res := s.Cancel(protocol.ExecControlPayload{ExecID: "c1"}); res.Status != protocol.ExecStatusCanceled {
+		t.Fatalf("cancel = %+v", res)
+	}
+}
+
 func TestExecCancelAndShutdownKillAndReport(t *testing.T) {
 	var s execSupervisor
 	var evs execEvents

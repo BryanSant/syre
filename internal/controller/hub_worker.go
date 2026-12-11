@@ -624,7 +624,7 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.subscriptions.OnUsageObserved(wc.id, env)
 	case protocol.MsgSessionActivity:
 		h.onSessionActivity(ctx, wc, env)
-	case protocol.MsgExecEvent:
+	case protocol.MsgExecEvent, protocol.MsgExecCheckin:
 		if ev, err := protocol.DecodePayload[protocol.ExecEventPayload](env); err == nil {
 			h.handleExecEvent(wc.id, ev)
 		}

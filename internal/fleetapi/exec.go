@@ -46,9 +46,12 @@ type FleetExecInput struct {
 	Tools          []string `json:"tools,omitempty"`
 	GPU            bool     `json:"gpu,omitzero"`
 
-	// action=run: the limits. TimeoutSeconds is required.
+	// action=run: the limits. TimeoutSeconds is required unless CheckIntervalSeconds is set.
 	TimeoutSeconds     int `json:"timeout_seconds,omitzero"`
 	IdleTimeoutSeconds int `json:"idle_timeout_seconds,omitzero"`
+	// CheckIntervalSeconds, for a job that may rightly outlast any limit: Syre pulses the
+	// Orchestrator a check-in at that interval, and TimeoutSeconds becomes optional.
+	CheckIntervalSeconds int `json:"check_interval_seconds,omitzero"`
 
 	// MaxOutputBytes bounds the tail of stdout and of stderr returned per machine.
 	MaxOutputBytes int `json:"max_output_bytes,omitzero"`
@@ -88,23 +91,24 @@ const FleetExecDesc = "Run a shell command on fleet machines through syred: no a
 var FleetExecSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"action":               map[string]any{"type": "string", "enum": anySlice(ExecActions)},
-		"command":              map[string]any{"type": "string"},
-		"dir":                  map[string]any{"type": "string"},
-		"shell":                map[string]any{"type": "string", "description": "sh, bash, zsh, fish; Windows: bash, pwsh, cmd"},
-		"env":                  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "KEY=VALUE"},
-		"machines":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"all":                  map[string]any{"type": "boolean"},
-		"group":                map[string]any{"type": "string"},
-		"os":                   map[string]any{"type": "string"},
-		"arch":                 map[string]any{"type": "string"},
-		"virtualization":       map[string]any{"type": "string", "enum": anySlice(protocol.Virtualizations)},
-		"tools":                map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"gpu":                  map[string]any{"type": "boolean"},
-		"timeout_seconds":      map[string]any{"type": "integer", "description": "1-86400, required for run"},
-		"idle_timeout_seconds": map[string]any{"type": "integer", "description": "kill when silent this long"},
-		"max_output_bytes":     map[string]any{"type": "integer", "description": "default 4096, max 32768"},
-		"exec_ids":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"action":                 map[string]any{"type": "string", "enum": anySlice(ExecActions)},
+		"command":                map[string]any{"type": "string"},
+		"dir":                    map[string]any{"type": "string"},
+		"shell":                  map[string]any{"type": "string", "description": "sh, bash, zsh, fish; Windows: bash, pwsh, cmd"},
+		"env":                    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "KEY=VALUE"},
+		"machines":               map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"all":                    map[string]any{"type": "boolean"},
+		"group":                  map[string]any{"type": "string"},
+		"os":                     map[string]any{"type": "string"},
+		"arch":                   map[string]any{"type": "string"},
+		"virtualization":         map[string]any{"type": "string", "enum": anySlice(protocol.Virtualizations)},
+		"tools":                  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"gpu":                    map[string]any{"type": "boolean"},
+		"timeout_seconds":        map[string]any{"type": "integer", "description": "1-86400, required for run"},
+		"check_interval_seconds": map[string]any{"type": "integer", "description": "300-86400. Rare: only for a job that may rightly run longer than any limit (days). Syre wakes you at this interval to judge it; timeout_seconds is then optional"},
+		"idle_timeout_seconds":   map[string]any{"type": "integer", "description": "kill when silent this long"},
+		"max_output_bytes":       map[string]any{"type": "integer", "description": "default 4096, max 32768"},
+		"exec_ids":               map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 	},
 }
 

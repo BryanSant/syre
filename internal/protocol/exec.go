@@ -1,6 +1,9 @@
 package protocol
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // A fleet command (the Orchestrator's fleet_exec tool) is a shell command syred runs
 // itself: no agent, no model tokens. The hub sends exec.run to each machine. Every
@@ -16,6 +19,9 @@ const (
 	MsgExecStatus       = "exec.status"
 	MsgExecStatusResult = "exec.status.result"
 	MsgExecEvent        = "exec.event"
+	// MsgExecCheckin is an exec.event for a command still running: a check-in. It is
+	// not spooled (a check-in of an hour ago says nothing now).
+	MsgExecCheckin = "exec.checkin"
 )
 
 // ExecStatus is the state of a fleet command on one machine.
@@ -61,9 +67,17 @@ func (s ExecStatus) Ended() bool {
 }
 
 // Limits of a fleet command, enforced by the hub (the tool's contract) and again by
-// syred (a command never runs without a wall-clock limit).
+// syred. A command never runs unwatched: it has a wall-clock limit, or check-ins that
+// bring it before the Orchestrator at an interval, or both.
 const (
-	ExecMaxTimeoutSeconds = 24 * 60 * 60
+	// ExecMaxTimeoutSeconds is the longest wall-clock limit of a command with no
+	// check-ins; ExecMaxWatchedTimeoutSeconds of one with them (it may also have none).
+	ExecMaxTimeoutSeconds        = 24 * 60 * 60
+	ExecMaxWatchedTimeoutSeconds = 30 * 24 * 60 * 60
+	// A check-in is a turn of the Orchestrator's model: not more often than every
+	// ExecMinCheckIntervalSeconds, and at least once in ExecMaxCheckIntervalSeconds.
+	ExecMinCheckIntervalSeconds = 5 * 60
+	ExecMaxCheckIntervalSeconds = 24 * 60 * 60
 	// ExecDefaultOutputBytes and ExecMaxOutputBytes bound the tail of each of stdout and
 	// stderr that a result carries: the Orchestrator reads it, so it costs tokens.
 	ExecDefaultOutputBytes = 4 << 10
@@ -84,8 +98,12 @@ type ExecRunPayload struct {
 	Shell string `json:"shell,omitempty"`
 	// Env is laid over syred's environment (KEY=VALUE; KEY= removes the variable).
 	Env []string `json:"env,omitempty"`
-	// TimeoutSeconds is the wall-clock limit. Required.
-	TimeoutSeconds int `json:"timeout_seconds"`
+	// TimeoutSeconds is the wall-clock limit. Required unless CheckIntervalSeconds is set.
+	TimeoutSeconds int `json:"timeout_seconds,omitzero"`
+	// CheckIntervalSeconds reports the command, while it runs, every that long
+	// (exec.checkin), for the Orchestrator to judge whether it is healthy. A check-in
+	// kills nothing, answered or not: only a limit or a cancel does.
+	CheckIntervalSeconds int `json:"check_interval_seconds,omitzero"`
 	// IdleTimeoutSeconds kills the command when it writes nothing for that long; 0 = no
 	// idle limit.
 	IdleTimeoutSeconds int `json:"idle_timeout_seconds,omitzero"`
@@ -121,8 +139,9 @@ type ExecControlPayload struct {
 	OutputBytes int    `json:"output_bytes,omitzero"`
 }
 
-// ExecEventPayload reports the end of a command whose exec.run was answered as running.
-// syred spools it: it reaches the hub after a reconnect too.
+// ExecEventPayload reports a command whose exec.run was answered as running: its end
+// (exec.event, which syred spools: it reaches the hub after a reconnect too) or, with
+// Status running, a check-in (exec.checkin).
 type ExecEventPayload struct {
 	ExecID       string     `json:"exec_id"`
 	OriginChatID string     `json:"origin_chat_id,omitempty"`
@@ -130,9 +149,30 @@ type ExecEventPayload struct {
 	Status       ExecStatus `json:"status"`
 	ExitCode     *int       `json:"exit_code,omitzero"`
 	DurationMS   int64      `json:"duration_ms,omitzero"`
+	// IdleSeconds is how long a running command has written nothing (a check-in).
+	IdleSeconds int64 `json:"idle_seconds,omitzero"`
 	// OutputTail is the end of the command's output (stderr when it failed and wrote
 	// any, else stdout), at most ExecEventOutputBytes.
 	OutputTail string    `json:"output_tail,omitempty"`
 	Error      string    `json:"error,omitempty"`
 	EndedAt    time.Time `json:"ended_at,omitzero"`
+}
+
+// ExecLimitsError says what is wrong with a command's limits ("" when they are valid).
+func ExecLimitsError(timeoutSeconds, idleTimeoutSeconds, checkIntervalSeconds int) string {
+	maxTimeout := ExecMaxTimeoutSeconds
+	if checkIntervalSeconds != 0 {
+		maxTimeout = ExecMaxWatchedTimeoutSeconds
+	}
+	switch {
+	case checkIntervalSeconds != 0 && (checkIntervalSeconds < ExecMinCheckIntervalSeconds || checkIntervalSeconds > ExecMaxCheckIntervalSeconds):
+		return fmt.Sprintf("check_interval_seconds must be %d..%d", ExecMinCheckIntervalSeconds, ExecMaxCheckIntervalSeconds)
+	case timeoutSeconds == 0 && checkIntervalSeconds == 0:
+		return fmt.Sprintf("timeout_seconds is required (1..%d): the command is killed at that limit, so a hung one is never left running. Only for a job that may rightly run longer, set check_interval_seconds instead: Syre then wakes you at that interval to judge it", ExecMaxTimeoutSeconds)
+	case timeoutSeconds < 0 || timeoutSeconds > maxTimeout:
+		return fmt.Sprintf("timeout_seconds must be 1..%d (up to %d with check_interval_seconds)", ExecMaxTimeoutSeconds, ExecMaxWatchedTimeoutSeconds)
+	case idleTimeoutSeconds < 0:
+		return "idle_timeout_seconds must not be negative"
+	}
+	return ""
 }

@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,6 +79,10 @@ func (d *Daemon) recvExecStatus(_ context.Context, env protocol.Envelope) {
 // sendExecEvent reports a command's end; the message is spooled (daemon_spool.go), so it
 // reaches the hub after a reconnect too.
 func (d *Daemon) sendExecEvent(ev protocol.ExecEventPayload) {
+	if !ev.Status.Ended() {
+		d.sendJSON(protocol.MsgExecCheckin, ev)
+		return
+	}
 	d.sendJSON(protocol.MsgExecEvent, ev)
 }
 
@@ -96,6 +101,9 @@ const (
 type execSupervisor struct {
 	mu   sync.Mutex
 	runs map[string]*execRun
+	// second is the length of a check interval's second (time.Second when 0; tests
+	// shorten it).
+	second time.Duration
 }
 
 // execRun is one command: running, or ended and kept for exec.status.
@@ -131,10 +139,9 @@ func (s *execSupervisor) Run(req protocol.ExecRunPayload, emit func(protocol.Exe
 		return reject("exec_id is required")
 	case strings.TrimSpace(req.Command) == "":
 		return reject("command is required")
-	case req.TimeoutSeconds <= 0 || req.TimeoutSeconds > protocol.ExecMaxTimeoutSeconds:
-		return reject(fmt.Sprintf("timeout_seconds must be 1..%d: a command never runs without a limit", protocol.ExecMaxTimeoutSeconds))
-	case req.IdleTimeoutSeconds < 0:
-		return reject("idle_timeout_seconds must not be negative")
+	}
+	if why := protocol.ExecLimitsError(req.TimeoutSeconds, req.IdleTimeoutSeconds, req.CheckIntervalSeconds); why != "" {
+		return reject(why)
 	}
 
 	s.mu.Lock()
@@ -165,7 +172,7 @@ func (s *execSupervisor) Run(req protocol.ExecRunPayload, emit func(protocol.Exe
 	s.runs[r.id] = r
 	s.mu.Unlock()
 
-	go r.supervise(cmd, emit)
+	go r.supervise(cmd, emit, cmp.Or(s.second, time.Second))
 
 	wait := time.NewTimer(time.Duration(max(req.WaitSeconds, 0)) * time.Second)
 	defer wait.Stop()
@@ -183,13 +190,24 @@ func (s *execSupervisor) Run(req protocol.ExecRunPayload, emit func(protocol.Exe
 
 // supervise waits for the command, kills its tree at a limit or on request, records the
 // end, and reports it when the run request was already answered.
-func (r *execRun) supervise(cmd *exec.Cmd, emit func(protocol.ExecEventPayload)) {
+func (r *execRun) supervise(cmd *exec.Cmd, emit func(protocol.ExecEventPayload), second time.Duration) {
 	waitDone := make(chan error, 1)
 	reaped := make(chan struct{})
 	go func() { waitDone <- cmd.Wait(); close(reaped) }()
 
-	limit := time.NewTimer(time.Duration(r.req.TimeoutSeconds) * time.Second)
-	defer limit.Stop()
+	// No wall-clock limit (a command with check-ins may have none): a nil channel.
+	var limitC <-chan time.Time
+	if r.req.TimeoutSeconds > 0 {
+		limit := time.NewTimer(time.Duration(r.req.TimeoutSeconds) * time.Second)
+		defer limit.Stop()
+		limitC = limit.C
+	}
+	var checkC <-chan time.Time
+	if r.req.CheckIntervalSeconds > 0 {
+		t := time.NewTicker(time.Duration(r.req.CheckIntervalSeconds) * second)
+		defer t.Stop()
+		checkC = t.C
+	}
 	var idleC <-chan time.Time
 	idle := time.Duration(r.req.IdleTimeoutSeconds) * time.Second
 	if idle > 0 {
@@ -205,9 +223,15 @@ loop:
 		select {
 		case waitErr = <-waitDone:
 			break loop
-		case <-limit.C:
+		case <-limitC:
 			end = execEndTimeout
 		case end = <-r.kill:
+		case <-checkC:
+			// A check-in: the command goes on whatever comes of it.
+			if emit != nil {
+				emit(r.event())
+			}
+			continue
 		case <-idleC:
 			if r.idleFor() < idle {
 				continue
@@ -293,11 +317,20 @@ func (r *execRun) event() protocol.ExecEventPayload {
 	r.mu.Lock()
 	ev := protocol.ExecEventPayload{
 		ExecID: r.id, OriginChatID: r.req.OriginChatID, Status: r.status, ExitCode: r.exitCode,
-		DurationMS: r.duration.Milliseconds(), Error: r.errText, EndedAt: r.endedAt.UTC(),
+		DurationMS: r.duration.Milliseconds(), Error: r.errText,
 		Command: textutil.EllipsizeRunes(textutil.FirstLine(strings.TrimSpace(r.req.Command)), execEventCommandRunes),
 	}
-	failed := r.status != protocol.ExecStatusCompleted
+	ended := r.ended
+	failed := ended && r.status != protocol.ExecStatusCompleted
+	if ended {
+		ev.EndedAt = r.endedAt.UTC()
+	} else {
+		ev.DurationMS = time.Since(r.started).Milliseconds()
+	}
 	r.mu.Unlock()
+	if !ended {
+		ev.IdleSeconds = int64(r.idleFor() / time.Second)
+	}
 	if failed {
 		ev.OutputTail, _ = r.stderr.tail(protocol.ExecEventOutputBytes)
 	}

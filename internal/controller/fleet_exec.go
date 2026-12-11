@@ -95,7 +95,10 @@ func (s *FleetService) fleetExecRun(ctx context.Context, in fleetapi.FleetExecIn
 	}
 
 	origin, _ := cause.ChatOriginFrom(ctx)
-	wait := min(time.Duration(in.TimeoutSeconds)*time.Second+fleetExecEndMargin, fleetExecInlineWait)
+	wait := fleetExecInlineWait
+	if in.TimeoutSeconds > 0 {
+		wait = min(time.Duration(in.TimeoutSeconds)*time.Second+fleetExecEndMargin, wait)
+	}
 	results := make([]fleetapi.FleetExecMachineResult, len(targets))
 	var wg sync.WaitGroup
 	for i, w := range targets {
@@ -104,7 +107,7 @@ func (s *FleetService) fleetExecRun(ctx context.Context, in fleetapi.FleetExecIn
 			defer wg.Done()
 			p := protocol.ExecRunPayload{
 				ExecID: newExecID(w.SID), Command: cmd, Dir: strings.TrimSpace(in.Dir), Shell: strings.TrimSpace(in.Shell), Env: in.Env,
-				TimeoutSeconds: in.TimeoutSeconds, IdleTimeoutSeconds: in.IdleTimeoutSeconds,
+				TimeoutSeconds: in.TimeoutSeconds, IdleTimeoutSeconds: in.IdleTimeoutSeconds, CheckIntervalSeconds: in.CheckIntervalSeconds,
 				WaitSeconds: int(wait / time.Second), OutputBytes: in.MaxOutputBytes, OriginChatID: origin.ID,
 			}
 			rctx, cancel := context.WithTimeout(ctx, wait+fleetExecRPCMargin)
@@ -125,6 +128,10 @@ func (s *FleetService) fleetExecRun(ctx context.Context, in fleetapi.FleetExecIn
 	out.Results = append(results, skipped...)
 	if running > 0 {
 		out.Note = fmt.Sprintf("%d still running: Syre pulses you when each ends (exec finished). Do not poll; action=status reads output so far, action=cancel kills.", running)
+		if in.CheckIntervalSeconds > 0 {
+			out.Note += fmt.Sprintf(" Every %s Syre also pulses you a check-in (exec check-in): judge from it whether the command is healthy, and cancel it if it is hung. Nothing kills it for you%s.",
+				time.Duration(in.CheckIntervalSeconds)*time.Second, map[bool]string{true: " before its limit", false: ""}[in.TimeoutSeconds > 0])
+		}
 	}
 	if len(targets) > 0 {
 		s.hub.recordFleetEvent(ctx, store.FleetEvent{
@@ -140,10 +147,8 @@ func validateFleetExecRun(cmd string, in fleetapi.FleetExecInput) error {
 	switch {
 	case cmd == "":
 		return errors.New("command is required for fleet_exec action=run")
-	case in.TimeoutSeconds < 1 || in.TimeoutSeconds > protocol.ExecMaxTimeoutSeconds:
-		return fmt.Errorf("timeout_seconds is required (1..%d): the command is killed at that limit, so it can never be left running", protocol.ExecMaxTimeoutSeconds)
-	case in.IdleTimeoutSeconds < 0:
-		return errors.New("idle_timeout_seconds must not be negative")
+	case protocol.ExecLimitsError(in.TimeoutSeconds, in.IdleTimeoutSeconds, in.CheckIntervalSeconds) != "":
+		return errors.New(protocol.ExecLimitsError(in.TimeoutSeconds, in.IdleTimeoutSeconds, in.CheckIntervalSeconds))
 	case in.MaxOutputBytes < 0 || in.MaxOutputBytes > protocol.ExecMaxOutputBytes:
 		return fmt.Errorf("max_output_bytes must be 0..%d; redirect longer output to a file on the machine", protocol.ExecMaxOutputBytes)
 	}
@@ -297,35 +302,50 @@ func (s *FleetService) execRequest(ctx context.Context, workerID, machine, msgTy
 	return res
 }
 
-// handleExecEvent turns the end of a command that outlived its fleet_exec call into a
-// pulse for the chat that ran it (the designated Orchestrator when it names none).
+// handleExecEvent turns what syred reports of a command that outlived its fleet_exec
+// call into a pulse for the chat that ran it (the designated Orchestrator when it names
+// none): its end, or a check-in while it runs.
 func (h *Hub) handleExecEvent(workerID string, ev protocol.ExecEventPayload) {
+	kind := protocol.PulseTriggerExecFinished
 	if !ev.Status.Ended() {
-		return
+		if ev.Status != protocol.ExecStatusRunning {
+			return
+		}
+		kind = protocol.PulseTriggerExecCheckin
 	}
 	h.recordPulseTrigger(h.ctx, pulseTriggerMeta{
-		Kind:    protocol.PulseTriggerExecFinished,
-		Summary: execEventSummary(h.workerLabel(h.ctx, workerID), ev),
+		Kind: kind, Summary: execEventSummary(h.workerLabel(h.ctx, workerID), ev),
 	}, workerID, "", ev.OriginChatID)
 }
 
-// execEventSummary is the pulse line of an ended command: which, where, how it ended,
-// and the last line it wrote when it did not complete.
+// execEventSummary is the pulse line of a command. Ended: which, where, how, and the
+// last line it wrote when it did not complete. A check-in: how long it has run, how long
+// since it last wrote anything (what tells a hung command from a busy one) and its last
+// line.
 func execEventSummary(machine string, ev protocol.ExecEventPayload) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s on %s → %s", ev.ExecID, machine, ev.Status)
-	if ev.ExitCode != nil && *ev.ExitCode != 0 {
-		fmt.Fprintf(&b, " (exit %d)", *ev.ExitCode)
+	ran := (time.Duration(ev.DurationMS) * time.Millisecond).Round(time.Second)
+	if ev.Status == protocol.ExecStatusRunning {
+		fmt.Fprintf(&b, "%s on %s still running after %s, ", ev.ExecID, machine, ran)
+		if ev.OutputTail == "" {
+			b.WriteString("no output yet")
+		} else {
+			fmt.Fprintf(&b, "last output %s ago", time.Duration(ev.IdleSeconds)*time.Second)
+		}
+	} else {
+		fmt.Fprintf(&b, "%s on %s → %s", ev.ExecID, machine, ev.Status)
+		if ev.ExitCode != nil && *ev.ExitCode != 0 {
+			fmt.Fprintf(&b, " (exit %d)", *ev.ExitCode)
+		}
+		fmt.Fprintf(&b, " after %s", ran)
 	}
-	fmt.Fprintf(&b, " after %s", (time.Duration(ev.DurationMS) * time.Millisecond).Round(time.Second))
 	if ev.Command != "" {
 		fmt.Fprintf(&b, ": %s", ev.Command)
 	}
 	if ev.Status != protocol.ExecStatusCompleted {
 		detail := ev.Error
 		if last := lastLine(ev.OutputTail); last != "" {
-			detail = strings.TrimSpace(detail + " · " + last)
-			detail = strings.TrimPrefix(detail, "· ")
+			detail = strings.TrimPrefix(strings.TrimSpace(detail+" · "+last), "· ")
 		}
 		if detail != "" {
 			b.WriteString(" — " + textutil.EllipsizeRunes(detail, 160))

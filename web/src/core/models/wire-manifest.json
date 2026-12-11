@@ -5593,6 +5593,10 @@
         "type": "string",
         "optional": true
       },
+      "check_interval_seconds": {
+        "type": "int",
+        "optional": true
+      },
       "command": {
         "type": "string",
         "optional": true
@@ -11931,6 +11935,10 @@
         "type": "*int",
         "optional": true
       },
+      "idle_seconds": {
+        "type": "int64",
+        "optional": true
+      },
       "origin_chat_id": {
         "type": "string",
         "optional": true
@@ -11944,6 +11952,10 @@
       }
     },
     "protocol.ExecRunPayload": {
+      "check_interval_seconds": {
+        "type": "int",
+        "optional": true
+      },
       "command": {
         "type": "string"
       },
@@ -11975,7 +11987,8 @@
         "optional": true
       },
       "timeout_seconds": {
-        "type": "int"
+        "type": "int",
+        "optional": true
       },
       "wait_seconds": {
         "type": "int",
