@@ -16,8 +16,9 @@ import (
 // window is used up. The account's subscription cools down until the window resets, so
 // everything new moves to the next one in the person's order at once. When that leaves
 // the chat another account (routing.NextAccount, through retargetChat) and the turn
-// failed before the agent did anything, the hub says so in the chat and sends the
-// person's message again there: no click, and no work done twice. A turn that had
+// failed before the agent did anything, the hub says so in the chat and sends what
+// started the turn again there (the person's message, or Syre's own note for a turn it
+// started): no click, and no work done twice. A turn that had
 // already answered or run a tool is left as it failed, with its error card, because
 // sending it again would repeat that work.
 func (h *Hub) moveChatOffUsedUpAccount(ctx context.Context, chatID, turnID string, failed protocol.AgentChatError) {
@@ -41,13 +42,20 @@ func (h *Hub) moveChatOffUsedUpAccount(ctx context.Context, chatID, turnID strin
 	if !ok {
 		return
 	}
-	text := fmt.Sprintf("%s is used up. Syre moved this chat to %s and sent your message again.",
-		h.accountName(ctx, from), h.accountName(ctx, moved.AccountID))
+	// A turn Syre started goes again as one (a note, not a user's message). Its events
+	// were told as it first went out, so the note sent again carries none to commit.
+	var told *eventNote
+	what := "your message"
+	if prompt.Kind == protocol.EventSyreNote {
+		told, what = &eventNote{text: prompt.Text, pulse: prompt.Pulse}, "its note"
+	}
+	text := fmt.Sprintf("%s is used up. Syre moved this chat to %s and sent %s again.",
+		h.accountName(ctx, from), h.accountName(ctx, moved.AccountID), what)
 	h.emitChatEvent(ctx, chatID, protocol.AgentChatEvent{Kind: protocol.EventNotice, Text: text}, hubchat.EmitOpts{})
 	// The send moves the chat itself (settleChatTarget), records the substitution and
 	// tells the browsers.
 	req := hubchat.SendRequest{SessionID: chatID, Content: prompt.Text, Attachments: prompt.Attachments}
-	if err := h.sendAgentChat(ctx, cs, req); err != nil {
+	if err := h.sendAgentChatNote(ctx, cs, req, told); err != nil {
 		h.logger.Warn("resend after a used-up account", "chat_id", chatID, "from", from, "to", moved.AccountID, "err", err)
 	}
 }
@@ -57,8 +65,8 @@ var agentDidSomething = []protocol.ChatEventKind{
 	protocol.EventMessage, protocol.EventMessageDelta, protocol.EventToolCall, protocol.EventSubagent, protocol.EventJob,
 }
 
-// unansweredPrompt is the person's message that started turn turnID, when the turn
-// ended before the agent answered or ran a tool.
+// unansweredPrompt is what started turn turnID (the person's message, or Syre's note
+// for a turn of its own), when the turn ended before the agent answered or ran a tool.
 func (h *Hub) unansweredPrompt(ctx context.Context, chatID, turnID string) (protocol.AgentChatEvent, bool) {
 	events, err := h.store.ListChatEventsBefore(ctx, chatID, math.MaxInt64, 500)
 	if err != nil {
@@ -73,7 +81,7 @@ func (h *Hub) unansweredPrompt(ctx context.Context, chatID, turnID string) (prot
 		if slices.Contains(agentDidSomething, e.Kind) {
 			return protocol.AgentChatEvent{}, false
 		}
-		if e.Kind == protocol.EventUserMessage {
+		if e.BeginsTurn() {
 			if json.Unmarshal([]byte(e.JSON), &prompt, protocol.JSONOptions) != nil {
 				return protocol.AgentChatEvent{}, false
 			}

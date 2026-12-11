@@ -92,3 +92,53 @@ func TestChatThatAnsweredIsNotSentAgain(t *testing.T) {
 		t.Fatalf("the chat moved without a send: %+v", s)
 	}
 }
+
+// A turn Syre started (a board pulse) that fails on a used-up account goes again on the
+// next one as what it was: Syre's note with its pulse, starting the turn, and not a
+// message from the person.
+func TestPulseTurnOnAUsedUpAccountIsSentAgainAsANote(t *testing.T) {
+	t.Parallel()
+	cs := newChatServer(t)
+	cs.h.PulseDebounce = 60 * time.Millisecond
+	w := cs.connectAgentWorker(t, "w1", "box", claudeAccount("claude", true), claudeAccount("claude2", false))
+
+	chat := cs.createChat(t, map[string]any{"account_id": "claude", "fleet_tools": true})
+	if err := cs.st.SetSettings(context.Background(), map[string]string{orchestratorChatSetting: chat.ID}); err != nil {
+		t.Fatal(err)
+	}
+	code := 0
+	w.send(protocol.MsgExecEvent, protocol.ExecEventPayload{
+		ExecID: "x-b1-12345678", OriginChatID: chat.ID, Command: "make test",
+		Status: protocol.ExecStatusCompleted, ExitCode: &code, DurationMS: 65_000,
+	})
+	prompt, _ := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
+	if !strings.HasPrefix(prompt.Text, "[SYRE PULSE |") {
+		t.Fatalf("the pulse turn's prompt:\n%s", prompt.Text)
+	}
+	w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{ChatID: chat.ID, Seq: 1, TurnID: prompt.TurnID, Kind: protocol.EventError,
+		Error: &protocol.AgentChatError{Kind: protocol.ErrKindUsageLimit, Message: "weekly limit reached"}})
+
+	again, err := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 5*time.Second))
+	if err != nil || again.Text != prompt.Text || again.TurnID == prompt.TurnID {
+		t.Fatalf("the pulse was not sent again: %+v %v", again, err)
+	}
+	if s := mustSession(t, cs.st, chat.ID); s.AccountID != "claude2" {
+		t.Fatalf("the chat did not move: %+v", s)
+	}
+	for _, turn := range []string{prompt.TurnID, again.TurnID} {
+		if user, notes := turnStarters(t, cs.st, chat.ID, turn); user != 0 || len(notes) != 1 || !notes[0].StartsTurn || notes[0].Pulse == nil {
+			t.Fatalf("turn %s: %d user message(s), notes %+v; want Syre's pulse note alone, starting the turn", turn, user, notes)
+		}
+	}
+	evs, err := cs.st.ListChatEvents(context.Background(), chat.ID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := false
+	for _, ce := range evs {
+		said = said || ce.Kind == protocol.EventNotice && strings.Contains(ce.JSON, "sent its note again")
+	}
+	if !said {
+		t.Fatal("the chat did not say Syre sent its note again")
+	}
+}
