@@ -251,8 +251,9 @@ export function LoadAvatar(props: LoadAvatarProps) {
   const fill = createMemo(() => loadFill(props.machine.load));
   const initials = createMemo(() => machineInitials(props.machine.name));
   const showGlyph = createMemo(() => size() >= 20);
-  const osIcon = createMemo(() => (props.osMark && showGlyph() ? osMarkIcon(props.machine.os) : ''));
-  const fallbackIcon = createMemo(() => (props.osMark && showGlyph() && !osIcon() ? (props.fallbackIcon ?? '') : ''));
+  const osIcon = createMemo(() =>
+    props.osMark && showGlyph() ? osMarkIcon(props.machine.os) || (props.fallbackIcon ?? '') : '',
+  );
   const osSize = createMemo(() => Math.round(size() * 0.45));
   const title = createMemo(() => props.label || describeMachine(props.machine));
 
@@ -260,9 +261,6 @@ export function LoadAvatar(props: LoadAvatarProps) {
     <span class="sy-ha-wrap">
       <Switch>
         <Match when={osIcon()}>
-          {(icon) => <Icon class="sy-ha-os" name={icon()} size={osSize()} />}
-        </Match>
-        <Match when={fallbackIcon()}>
           {(icon) => <Icon class="sy-ha-os" name={icon()} size={osSize()} />}
         </Match>
         <Match when={showGlyph()}>
