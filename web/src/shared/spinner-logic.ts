@@ -234,7 +234,8 @@ export function describeUsage(u: SpinnerUsage | null | undefined): string {
 
 /**
  * Focused activity tooltip for an agent-in-load-circle spinner:
- * "Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents · 24% CPU · 1.2 GB".
+ * "Antigravity · thinking · 3 shells (2 busy) · 2 sub-agents · on desk · 24% CPU · 1.2 GB"
+ * (the machine it runs on, when it has one, before its share of that machine).
  */
 export function describeActivity(
   state: SpinnerState,
@@ -243,6 +244,7 @@ export function describeActivity(
     tps?: number;
     agent?: string;
     detail?: SpinnerDetail | null;
+    machine?: string;
     usage?: SpinnerUsage | null;
   } = {},
 ): string {
@@ -250,7 +252,8 @@ export function describeActivity(
   if (state === 'speaking' && opts.tps) word += ` ${Math.round(opts.tps)} tok/s`;
   if (opts.coarse) word += ' (observed, coarse)';
   const who = agentDisplayName(opts.agent);
-  return [who, word, describeDetail(opts.detail), describeUsage(opts.usage)].filter(Boolean).join(' · ');
+  const where = opts.machine ? `on ${opts.machine}` : '';
+  return [who, word, describeDetail(opts.detail), where, describeUsage(opts.usage)].filter(Boolean).join(' · ');
 }
 
 /**

@@ -27,6 +27,7 @@ import {
   type StoryLine,
   buildStory,
   childSections,
+  fleetMachineRows,
   formatMachineSubtitle,
   formatMachineTooltip,
   storyTotals,
@@ -34,7 +35,9 @@ import {
   nextStoryTransitionAt,
   dormantLabel,
   queuedLabel,
+  rankFleetMachines,
   shownLineKeys,
+  taskCountLabel,
 } from './pipeline-logic';
 import {
   askAvailability,
@@ -85,7 +88,6 @@ function storyFor(tasks: Task[], acts: SessionActivity[], chats: ChatSession[] =
     items: Object.fromEntries(items.map((i) => [i.id, i])),
     allItems: items,
     workers: wById,
-    load: { w1: { score: 0.58, raw: 0.6, level: 'medium', cause: 'cpu', updated_at: iso(now) } },
     now,
     today: now - 10 * 3600_000,
     stallOf,
@@ -138,6 +140,11 @@ describe('spinner logic', () => {
     expect(describeActivity('working', { agent: 'claude', usage: { cpuPercent: 1280, cpuCores: 16, rssMb: 2048 } })).toBe(
       'Claude · working · 80% CPU · 2.0 GB',
     );
+    // A Work Pipeline row has no machine header over it: its tooltip names the machine it runs on.
+    expect(describeActivity('working', { agent: 'claude', machine: 'desk', detail: d, usage: { cpuPercent: 1280, cpuCores: 16, rssMb: 2048 } })).toBe(
+      'Claude · working · 2 agents · 3 shells (2 busy) · on desk · 80% CPU · 2.0 GB',
+    );
+    expect(describeActivity('queued', { agent: 'claude', machine: '' })).toBe('Claude · queued');
     // Done: shells left running and background sub-agents stay.
     expect(spinnerDetailOf({ state: 'done', nodes: [{ id: 'p', kind: 'shell', state: 'idle', dangling: true }, { id: 'a', kind: 'subagent', state: 'working' }] })).toEqual({ shells: 1, shellsBusy: 0, subs: ['working'] });
     // Four dots, then "+N".
@@ -180,7 +187,7 @@ describe('spinner logic', () => {
 
 
 
-  it('formats a machine header\'s tooltip with normalized free CPU and memory', () => {
+  it('formats a fleet machine row\'s tooltip with normalized free CPU and memory', () => {
     const w: Worker = {
       ...worker('w1', 'Daybreak'),
       metrics: { cpu_percent: 18, mem_used_mb: 20480, mem_total_mb: 32768, loadavg: 1.2 },
@@ -195,14 +202,10 @@ describe('spinner logic', () => {
     expect(maxedTip.title).toBe('Daybreak');
     expect(maxedTip.body).toBe('Load: heavy · Active: 4\nMem: 512 MiB free · CPU: 0% free');
 
-    // Offline and unplaced fallbacks.
+    // Offline: nothing of its last heartbeat.
     expect(formatMachineTooltip({ ...w, status: 'offline' }, undefined, 0)).toEqual({
       title: 'Daybreak',
       body: 'Offline',
-    });
-    expect(formatMachineTooltip(undefined, undefined, 0)).toEqual({
-      title: 'No machine yet',
-      body: 'Not placed on a machine yet',
     });
   });
 });
@@ -229,9 +232,8 @@ describe('queue story', () => {
     expect(new Set(p.inFlight.map((l) => l.state))).toEqual(new Set(['asking', 'working', 'speaking']));
     const a = p.inFlight.find((l) => l.id === 'a')!;
     expect(a.now).toBe('Run: go test ./...');
-    // Without per-session process attribution yet, rows do not borrow the host's load; the machine header carries it.
+    // Without per-session process attribution yet, rows do not borrow the host's load.
     expect(a.machines).toEqual([{ name: 'desk', load: null, cause: undefined, os: 'linux' }]);
-    expect(p.machines.find((m) => m.workerId === 'w1')!.machine).toEqual({ name: 'desk', load: 0.58, cause: 'cpu', os: 'linux' });
     expect(p.inFlight.find((l) => l.id === 'b')!.machines[0].load).toBeNull();
     expect(p.queued.map((l) => l.id)).toEqual(['q1', 'q2']);
     expect(p.queued[0].machines).toEqual([]);
@@ -242,7 +244,7 @@ describe('queue story', () => {
     expect(p.done[0].opacity).toBeGreaterThan(0.35);
   });
 
-  it('scopes each session row to its own process load while the machine header keeps host load', () => {
+  it('scopes each session row to its own process load, not the host\'s', () => {
     const hotWorker = worker('w1', 'desk', {
       facts: { cpu_cores: 16, ram_total_mb: 32768 } as Worker['facts'],
       metrics: {
@@ -297,9 +299,6 @@ describe('queue story', () => {
     );
     const jk = story.find((p) => p.name === 'JumpKick')!;
     const ext = story.find((p) => p.name === 'External Agents')!;
-
-    // Machine header reflects host load (0.58 from storyFor's load map).
-    expect(jk.machines[0].machine).toEqual({ name: 'desk', load: 0.58, cause: 'cpu', os: 'linux' });
 
     const hotRow = jk.inFlight.find((l) => l.id === 't-hot')!;
     expect(hotRow.machines).toEqual([{ name: 'desk', load: 0.82, cause: 'cpu', os: 'linux' }]);
@@ -384,7 +383,7 @@ describe('queue story', () => {
     expect([...other.inFlight, ...other.done].some((l) => l.id === 'gone')).toBe(false);
   });
 
-  it('folds a session idle over a day under its machine as dormant, out of the Idle count', () => {
+  it('folds a session idle over a day under its project as dormant, out of the Idle count', () => {
     const at = (ms: number) => ({ since: iso(NOW - ms), at: iso(NOW - ms) });
     const ext = { origin: 'external' as const, project_id: '', workdir: '/tmp/x' };
     const tasks = [
@@ -406,12 +405,22 @@ describe('queue story', () => {
     expect(other.dormant.map((l) => l.id)).toEqual(['old', 'older']);
     expect(other.dormant[1].now).toBe('idle · last turn 17d ago');
     expect(other.counts.idle).toBe(1);
-    const m = other.machines.find((x) => x.dormant.length)!;
-    expect(m.dormant.map((l) => l.id)).toEqual(['old', 'older']);
-    expect(dormantLabel(m)).toBe('2 dormant · idle over a day');
-    // Only dormant sessions: the project and the machine are still listed.
+    expect(dormantLabel(other)).toBe('2 dormant · idle over a day');
+    // Dormant sessions of two machines are one list, the project's, longest idle last.
+    const two = storyFor(
+      [task('old', 'idle', ext), task('older', 'idle', { ...ext, worker_id: 'w2' }), task('oldest', 'idle', ext)],
+      [
+        act('old', 'done', { coarse: true, ...at(25 * 3600_000) }),
+        act('older', 'done', { coarse: true, ...at(50 * 3600_000) }),
+        act('oldest', 'done', { coarse: true, ...at(90 * 3600_000) }),
+      ],
+    );
+    expect(two.find((p) => p.name === 'External Agents')!.dormant.map((l) => l.id)).toEqual(['old', 'older', 'oldest']);
+    // Only dormant sessions: the project is still listed.
     const only = storyFor([task('older', 'idle', ext)], [act('older', 'done', { coarse: true, ...at(48 * 3600_000) })]);
-    expect(only.find((p) => p.name === 'External Agents')!.machines[0].dormant.map((l) => l.id)).toEqual(['older']);
+    const onlyExt = only.find((p) => p.name === 'External Agents')!;
+    expect(onlyExt.inFlight).toEqual([]);
+    expect(onlyExt.dormant.map((l) => l.id)).toEqual(['older']);
   });
 
   it('says where an idle observed session went on, and links to it', () => {
@@ -647,59 +656,43 @@ describe('queue story', () => {
   });
 });
 
-describe('machines under their project (SYR-HQ2YG)', () => {
-  it('lists each project once, its rows under the machine each runs on', () => {
+describe('sessions under their project', () => {
+  it('lists each project once, its rows straight under it whatever machine each runs on', () => {
     const tasks = [
       task('a', 'running'),
       task('b', 'running', { worker_id: 'w2' }),
       task('c', 'waiting_input'),
+      task('u', 'running', { worker_id: '' }),
       task('q1', 'queued', { worker_id: '' }),
       task('d', 'completed', { completed_at: iso(NOW - 60_000) }),
       task('o', 'running', { origin: 'external', project_id: '', workdir: '/tmp/scratch', worker_id: 'w2' }),
       task('sh', 'running', { agent: 'shell', session_kind: 'terminal', project_id: '', prompt: '', worker_id: 'w2' }),
     ];
-    const projects = storyFor(tasks, [act('a', 'working'), act('b', 'speaking'), act('o', 'working', { coarse: true, source: 'hook' })]);
+    const acts = [act('a', 'working'), act('b', 'speaking'), act('u', 'working'), act('o', 'working', { coarse: true, source: 'hook' })];
+    const projects = storyFor(tasks, acts);
     expect(projects.map((p) => p.name)).toEqual(['JumpKick', 'External Agents']);
     const [jk, ext] = projects;
-    // Every running and just-finished row of the project is under exactly one machine; queued rows stay the project's.
-    expect(jk.machines.flatMap((m) => [...m.inFlight, ...m.done]).map((l) => l.id).sort()).toEqual(
-      [...jk.inFlight, ...jk.done].map((l) => l.id).sort(),
-    );
-    expect(jk.machines.map((m) => m.name)).toEqual(['desk', 'mini-pc']);
-    const desk = jk.machines[0];
-    expect(desk.status).toBe('online');
-    expect(desk.machine?.load).toBe(0.58);
-    expect(desk.inFlight.map((l) => l.id).sort()).toEqual(['a', 'c']);
-    expect(desk.done.map((l) => l.id)).toEqual(['d']);
+    // Rows of two machines and one no machine has yet are one list; a terminal is no row.
+    expect(jk.inFlight.map((l) => l.id).sort()).toEqual(['a', 'b', 'c', 'u']);
+    expect(jk.inFlight.map((l) => l.workerId).sort()).toEqual(['', 'w1', 'w1', 'w2']);
+    expect(jk.done.map((l) => l.id)).toEqual(['d']);
     expect(jk.queued.map((l) => l.id)).toEqual(['q1']);
-    // The same machine is listed again under another project it has work of; a terminal is no row.
-    expect(ext.machines.map((m) => m.name)).toEqual(['mini-pc']);
-    expect(ext.machines[0].inFlight.map((l) => l.id)).toEqual(['o']);
-    expect(ext.machines[0].key).not.toBe(jk.machines[1].key);
+    expect(ext.inFlight.map((l) => l.id)).toEqual(['o']);
+    expect(jk).not.toHaveProperty('machines');
+    // The same input gives the same order, and it does not follow the machines' names.
+    const order = jk.inFlight.map((l) => l.id);
+    expect(storyFor(tasks, acts)[0].inFlight.map((l) => l.id)).toEqual(order);
+    const renamed = storyFor(tasks, acts, [], [worker('w1', 'zeta'), worker('w2', 'alpha')]);
+    expect(renamed[0].inFlight.map((l) => l.id)).toEqual(order);
   });
 
-  it('puts rows no machine has yet in a last "No machine yet" group', () => {
-    const [p] = storyFor([task('a', 'running'), task('u', 'running', { worker_id: '' })], [act('a', 'working'), act('u', 'working')]);
-    expect(p.machines.map((m) => m.name)).toEqual(['desk', 'No machine yet']);
-    const last = p.machines[1];
-    expect(last.workerId).toBe('');
-    expect(last.status).toBe('none');
-    expect(last.machine).toBeNull();
-    expect(last.inFlight.map((l) => l.id)).toEqual(['u']);
-  });
-
-  it('shows an offline machine as offline with no load', () => {
-    const [p] = storyFor([task('b', 'running', { worker_id: 'w2' })], [], [], [worker('w1', 'desk'), worker('w2', 'mini-pc', { status: 'offline' })]);
-    expect(p.machines[0].status).toBe('offline');
-    expect(p.machines[0].machine?.load).toBeNull();
-  });
-
-  it('marks a machine the hub no longer reports', () => {
-    const [p] = storyFor([task('a', 'running')], [act('a', 'working')], [], []);
-    const [m] = p.machines;
-    expect(m.status).toBe('unreported');
-    expect(m.name).toBe('Unknown machine');
-    expect(m.inFlight.map((l) => l.id)).toEqual(['a']);
+  it('keeps a row whose machine is offline or no longer reported, saying so in its spinner', () => {
+    const [off] = storyFor([task('b', 'running', { worker_id: 'w2' })], [], [], [worker('w1', 'desk'), worker('w2', 'mini-pc', { status: 'offline' })]);
+    expect(off.inFlight.map((l) => l.id)).toEqual(['b']);
+    expect(off.inFlight[0].machines).toEqual([{ name: 'mini-pc', load: null, cause: undefined, os: 'linux' }]);
+    const [gone] = storyFor([task('a', 'running')], [act('a', 'working')], [], []);
+    expect(gone.inFlight.map((l) => l.id)).toEqual(['a']);
+    expect(gone.inFlight[0].machines).toEqual([]);
   });
 
   it('counts every project together for the one status strip', () => {
@@ -977,7 +970,7 @@ describe('machine roles (SYR-FSQP8)', () => {
 });
 
 describe('nested child sessions (SYR-J8JNK)', () => {
-  it('nests child tasks under their parent in Project and Machine views, and never shows one whose parent is unknown at the top', () => {
+  it('nests child tasks under their parent, and never shows one whose parent is unknown at the top', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const tasks = [
       task('parent', 'running', { origin: 'external', project_id: '', agent: 'claude', title: 'Maven Central 429 fallback', workdir: '/srv/app' }),
@@ -1011,14 +1004,9 @@ describe('nested child sessions (SYR-J8JNK)', () => {
     expect(parentLine.children?.map((c) => ({ id: c.id, agent: c.agent, state: c.state }))).toEqual([
       { id: 'child-grok', agent: 'grok', state: 'thinking' },
     ]);
-
-    const machines = projStory[0].machines;
-    expect(machines.length).toBe(1);
-    expect(new Set(machines[0].inFlight.map((l) => l.id))).toEqual(new Set(['parent']));
-    expect(machines[0].inFlight.find((l) => l.id === 'parent')!.children?.map((c) => c.id)).toEqual(['child-grok']);
   });
 
-  it('nests a cross-project child under its parent, in the parent\'s project and machine', () => {
+  it('nests a cross-project child under its parent, in the parent\'s project', () => {
     const tasks = [
       task('p-proj', 'running', { origin: 'external', project_id: 'p1', agent: 'claude', title: 'Main work' }),
       task('c-other', 'running', {
@@ -1031,7 +1019,7 @@ describe('nested child sessions (SYR-J8JNK)', () => {
       }),
     ];
     const projStory = storyFor(tasks, [act('p-proj', 'working'), act('c-other', 'working')]);
-    const rows = projStory.flatMap((p) => p.machines.flatMap((m) => m.inFlight));
+    const rows = projStory.flatMap((p) => p.inFlight);
     expect(rows.map((l) => l.id)).toEqual(['p-proj']);
     expect(rows[0].children?.map((c) => c.id)).toEqual(['c-other']);
   });
@@ -1092,7 +1080,6 @@ describe('queue scoreboard (24h sliding window)', () => {
       items: Object.fromEntries(items.map((i) => [i.id, i])),
       allItems: items,
       workers: wById,
-      load: {},
       now: NOW,
       today: NOW - 10 * 3600_000,
     });
@@ -1303,16 +1290,16 @@ describe('formatMachineSubtitle', () => {
     const w = worker('w1', 'daybreak', {
       metrics: { cpu_percent: 20, mem_used_mb: 4096, mem_total_mb: 16384, loadavg: 1.2 },
     });
-    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'daybreak', load: 0.18, os: 'darwin' } }, w)).toEqual({
+    expect(formatMachineSubtitle(w, { score: 0.18 })).toEqual({
       text: 'light 18% · 12 GiB free',
       color: 'var(--sy-load-light)',
     });
     expect(
       formatMachineSubtitle(
-        { status: 'online', machine: { name: 'daybreak', load: 0.58, os: 'darwin' } },
         worker('w1', 'daybreak', {
           metrics: { cpu_percent: 55, mem_used_mb: 12083, mem_total_mb: 16384, loadavg: 4.1 },
         }),
+        { score: 0.58 },
       ),
     ).toEqual({
       text: 'medium 58% · 4.2 GiB free',
@@ -1320,10 +1307,10 @@ describe('formatMachineSubtitle', () => {
     });
     expect(
       formatMachineSubtitle(
-        { status: 'online', machine: { name: 'daybreak', load: 0.88, os: 'darwin' } },
         worker('w1', 'daybreak', {
           metrics: { cpu_percent: 90, mem_used_mb: 15872, mem_total_mb: 16384, loadavg: 8.5 },
         }),
+        { score: 0.88 },
       ),
     ).toEqual({
       text: 'heavy 88% · 512 MiB free',
@@ -1335,20 +1322,20 @@ describe('formatMachineSubtitle', () => {
     const cpuOnly = worker('w1', 'box', {
       metrics: { cpu_percent: 24, mem_used_mb: 0, mem_total_mb: 0, loadavg: 0.5 },
     });
-    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: 0.25 } }, cpuOnly)).toEqual({
+    expect(formatMachineSubtitle(cpuOnly, { score: 0.25 })).toEqual({
       text: 'light 25% · 76% CPU free',
       color: 'var(--sy-load-light)',
     });
-    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: null } })).toEqual({
+    expect(formatMachineSubtitle(worker('w1', 'box'), undefined)).toEqual({
       text: 'online',
       color: 'var(--sy-text-muted)',
     });
     expect(
       formatMachineSubtitle(
-        { status: 'online', machine: { name: 'box', load: null } },
         worker('w1', 'box', {
           metrics: { cpu_percent: 10, mem_used_mb: 4096, mem_total_mb: 16384, loadavg: 0.2 },
         }),
+        undefined,
       ),
     ).toEqual({
       text: 'online · 12 GiB free',
@@ -1361,13 +1348,13 @@ describe('formatMachineSubtitle', () => {
       drained: true,
       metrics: { cpu_percent: 10, mem_used_mb: 4096, mem_total_mb: 16384, loadavg: 0.3 },
     });
-    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: 0.18 } }, drained)).toEqual({
+    expect(formatMachineSubtitle(drained, { score: 0.18 })).toEqual({
       text: 'drained · light 18% · 12 GiB free',
       color: 'var(--sy-load-light)',
     });
 
     const throttled = worker('w1', 'box', { admission: { state: 'full' } });
-    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: null } }, throttled)).toEqual({
+    expect(formatMachineSubtitle(throttled, undefined)).toEqual({
       text: 'throttled',
       color: 'var(--sy-amber)',
     });
@@ -1375,19 +1362,18 @@ describe('formatMachineSubtitle', () => {
     const quiet = worker('w1', 'box', {
       policy_refusing: { rule: 'quiet_hours', message: 'Quiet hours' },
     });
-    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: 0.12 } }, quiet)).toEqual({
+    expect(formatMachineSubtitle(quiet, { score: 0.12 })).toEqual({
       text: 'quiet hours · light 12%',
       color: 'var(--sy-load-light)',
     });
   });
 
   it('is amber without a load score only for a hold the hub or the policy set, and names a policy rule as Fleet does', () => {
-    const noLoad = { status: 'online', machine: { name: 'box', load: null } } as const;
-    expect(formatMachineSubtitle(noLoad, worker('w1', 'box', { drained: true }))).toEqual({
+    expect(formatMachineSubtitle(worker('w1', 'box', { drained: true }), undefined)).toEqual({
       text: 'drained',
       color: 'var(--sy-text-muted)',
     });
-    expect(formatMachineSubtitle(noLoad, worker('w1', 'box', { admission: { state: 'paused' } }))).toEqual({
+    expect(formatMachineSubtitle(worker('w1', 'box', { admission: { state: 'paused' } }), undefined)).toEqual({
       text: 'paused',
       color: 'var(--sy-text-muted)',
     });
@@ -1399,44 +1385,95 @@ describe('formatMachineSubtitle', () => {
       ['user_active', 'policy'],
     ]) {
       const w = worker('w1', 'box', { policy_refusing: { rule, message: 'held' } });
-      expect(formatMachineSubtitle(noLoad, w)).toEqual({ text: word, color: 'var(--sy-amber)' });
+      expect(formatMachineSubtitle(w, undefined)).toEqual({ text: word, color: 'var(--sy-amber)' });
       expect(policyBadge(rule)).toBe(word.toUpperCase());
     }
     // A drained machine's admission state and policy refusal are not named as well.
     const both = worker('w1', 'box', { drained: true, admission: { state: 'full' }, policy_refusing: { rule: 'role', message: 'held' } });
-    expect(formatMachineSubtitle(noLoad, both).text).toBe('drained');
+    expect(formatMachineSubtitle(both, undefined).text).toBe('drained');
   });
 
-  it('formats offline, starting, reconnecting, unreported, and unassigned states', () => {
-    expect(formatMachineSubtitle({ status: 'offline', machine: { name: 'box', load: null } })).toEqual({
+  it('formats offline, starting and reconnecting machines without the load of their last heartbeat', () => {
+    const heavy = { score: 0.9 };
+    expect(formatMachineSubtitle(worker('w1', 'box', { status: 'offline' }), heavy)).toEqual({
       text: 'offline',
       color: 'var(--sy-text-muted)',
     });
-    expect(
-      formatMachineSubtitle(
-        { status: 'offline', machine: { name: 'box', load: null } },
-        worker('w1', 'box', { status: 'offline', launch_state: 'starting' }),
-      ),
-    ).toEqual({
+    expect(formatMachineSubtitle(worker('w1', 'box', { status: 'offline', launch_state: 'starting' }), heavy)).toEqual({
       text: 'starting',
       color: 'var(--sy-text-muted)',
     });
-    expect(
-      formatMachineSubtitle(
-        { status: 'offline', machine: { name: 'box', load: null } },
-        worker('w1', 'box', { status: 'offline', reconnecting_after_sleep: true }),
-      ),
-    ).toEqual({
+    expect(formatMachineSubtitle(worker('w1', 'box', { status: 'offline', reconnecting_after_sleep: true }), heavy)).toEqual({
       text: 'reconnecting',
       color: 'var(--sy-text-muted)',
     });
-    expect(formatMachineSubtitle({ status: 'unreported', machine: null })).toEqual({
-      text: 'not reporting',
-      color: 'var(--sy-text-muted)',
-    });
-    expect(formatMachineSubtitle({ status: 'none', machine: null })).toEqual({
-      text: 'not placed yet',
-      color: 'var(--sy-text-muted)',
-    });
+  });
+});
+
+describe('the Fleet section of the Work Pipeline', () => {
+  const names = (ws: Worker[]) => ws.map((w) => w.name);
+
+  it('ranks online machines first, then the most loaded, then by name and id', () => {
+    const workers = [
+      worker('w1', 'alpha'),
+      worker('w2', 'bravo'),
+      worker('w3', 'charlie', { status: 'offline' }),
+      worker('w4', 'delta'),
+      worker('w5', 'echo'),
+      worker('w6', 'echo'),
+      worker('w0', 'aardvark', { status: 'offline' }),
+    ];
+    const load = {
+      w1: { score: 0.2 },
+      w2: { score: 0.8 },
+      // Offline: the score of its last heartbeat does not rank it.
+      w3: { score: 0.99 },
+      w5: { score: 0.5 },
+      w6: { score: 0.5 },
+    };
+    // delta is online with no score: after every online machine with one, before the offline ones.
+    expect(rankFleetMachines(workers, load).map((w) => w.id)).toEqual(['w2', 'w5', 'w6', 'w1', 'w4', 'w0', 'w3']);
+    // The order it is given the machines in changes nothing.
+    expect(rankFleetMachines([...workers].reverse(), load).map((w) => w.id)).toEqual(['w2', 'w5', 'w6', 'w1', 'w4', 'w0', 'w3']);
+    // A score of 0 is a score.
+    expect(names(rankFleetMachines([worker('w1', 'alpha'), worker('w2', 'bravo')], { w2: { score: 0 } }))).toEqual(['bravo', 'alpha']);
+  });
+
+  it('compares load in whole percent, so jitter under a percent swaps no rows', () => {
+    const workers = [worker('w1', 'alpha'), worker('w2', 'bravo')];
+    expect(names(rankFleetMachines(workers, { w1: { score: 0.412 }, w2: { score: 0.414 } }))).toEqual(['alpha', 'bravo']);
+    expect(names(rankFleetMachines(workers, { w1: { score: 0.406 }, w2: { score: 0.414 } }))).toEqual(['alpha', 'bravo']);
+    // A whole percent more does.
+    expect(names(rankFleetMachines(workers, { w1: { score: 0.41 }, w2: { score: 0.42 } }))).toEqual(['bravo', 'alpha']);
+  });
+
+  it('shows the first four and counts the rest, and a machine that becomes the most loaded comes first', () => {
+    const workers = ['a', 'b', 'c', 'd', 'e', 'f'].map((n, i) => worker(`w${i}`, n));
+    const load: Record<string, { score: number }> = {
+      w0: { score: 0.6 },
+      w1: { score: 0.5 },
+      w2: { score: 0.4 },
+      w3: { score: 0.3 },
+      w4: { score: 0.2 },
+      w5: { score: 0.1 },
+    };
+    const before = fleetMachineRows(workers, load);
+    expect(names(before.shown)).toEqual(['a', 'b', 'c', 'd']);
+    expect(before.more).toBe(2);
+    // f was not among the four shown.
+    const after = fleetMachineRows(workers, { ...load, w5: { score: 0.95 } });
+    expect(names(after.shown)).toEqual(['f', 'a', 'b', 'c']);
+    expect(after.more).toBe(2);
+
+    const few = fleetMachineRows(workers.slice(0, 4), load);
+    expect(few.shown).toHaveLength(4);
+    expect(few.more).toBe(0);
+    expect(fleetMachineRows([], {})).toEqual({ shown: [], more: 0 });
+  });
+
+  it('words a task count in lower case, zero included', () => {
+    expect(taskCountLabel(0)).toBe('0 tasks');
+    expect(taskCountLabel(1)).toBe('1 task');
+    expect(taskCountLabel(12)).toBe('12 tasks');
   });
 });

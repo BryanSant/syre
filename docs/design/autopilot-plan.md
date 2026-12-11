@@ -85,7 +85,7 @@ Rename the Work view's two side panels and action history across the full stack 
 
 | Current | New (Locked) | Purpose |
 |---|---|---|
-| **Live work** (left rail) | **Queue** | Linear view of work in flight (**Running** at top) plus upcoming/queued/re-queued epics & issues (**Up next** below) that can be steered before scheduler pickup. |
+| **Live work** (left rail) | **Queue** | Linear view of work in flight (**Projects** at top) plus upcoming/queued/re-queued epics & issues (**Up next** below) that can be steered before scheduler pickup. |
 | **Needs you** (right rail) | **Decisions** | Unified queue of items needing judgment—whether waiting on the human, counting down under `Auto` or Track 2 Autopilot, or recently decided. |
 | **Your actions** (timeline) | **Actions** | Honest, attributable history of actions taken across the fleet—tagging the actor (`You`, `Auto`, `Autopilot`, `Orchestrator`) with one-click undo/override. |
 | `needs_you` (status enum) | **`awaiting_decision`** | Full-stack rename across Go `protocol`/`store`/SQLite schema, REST/WS/MCP contracts, Angular models/stores/components, CSS tokens, tests, and docs (pre-1.0.0 clean break, no compatibility aliases). |
@@ -166,7 +166,7 @@ Rather than building a heavy visual CI DAG graph editor, Track 1 combines **conv
 ### 4.1 Queue Rail: Conveyor-Belt View & Pre-Flight Steering
 
 Expand the left rail (**Queue**) from active-only rows into two clear bands:
-1. **Running** — live active sessions/issues (existing project/machine grouping, status, telemetry).
+1. **Projects** — live active sessions/issues (grouped by project, with status and telemetry).
 2. **Up next (Queued / Re-queued)** — linear ordered preview of ready epics/issues the scheduler will dispatch next, showing predicted placement (`machine · agent · model`).
 
 **Inline pre-flight actions on queued items (before scheduler pickup):**

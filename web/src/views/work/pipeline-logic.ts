@@ -27,7 +27,7 @@ export const SCOREBOARD_WINDOW_MS = 24 * 60 * 60_000;
 
 /**
  * A session idle this long is dormant: still open (its process runs), folded under its
- * machine's "N dormant" line and out of the Idle count. The same window as the strip's
+ * project's "N dormant" line and out of the Idle count. The same window as the strip's
  * counts, so Idle means idle within it.
  */
 export const DORMANT_AFTER_MS = SCOREBOARD_WINDOW_MS;
@@ -173,36 +173,9 @@ export interface StoryProject {
   inFlight: StoryLine[];
   queued: StoryLine[];
   done: StoryLine[];
-  /** Open sessions idle for DORMANT_AFTER_MS or longer, with nothing running under them. */
-  dormant: StoryLine[];
-  /**
-   * The project's running and just-finished rows under the machine each runs on: named
-   * machines by name, then the rows no machine has yet. A machine with work in several
-   * projects is listed under each.
-   */
-  machines: StoryMachine[];
-}
-
-/** A machine's state in its header in the pipeline. */
-export type MachineStatus = 'online' | 'offline' | 'unreported' | 'none';
-
-/** One machine under a project: the project's rows that run on it. */
-export interface StoryMachine {
-  /** Unique in the pipeline: the project's key and the machine's. */
-  key: string;
-  /** '' for the rows no machine has yet. */
-  workerId: string;
-  name: string;
-  status: MachineStatus;
-  /** The machine as the load avatar shows it; null for the unassigned group. */
-  machine: SpinnerMachine | null;
-  inFlight: StoryLine[];
-  done: StoryLine[];
-  /** The machine's dormant sessions of the project, longest idle last. */
+  /** Open sessions idle for DORMANT_AFTER_MS or longer, with nothing running under them, longest idle last. */
   dormant: StoryLine[];
 }
-
-export const UNASSIGNED_NAME = 'No machine yet';
 
 /** The pipeline's one status strip: every project's 24-hour counts and items together. */
 export interface StoryTotals {
@@ -218,7 +191,6 @@ export interface StoryInputs {
   /** Every mode-UI item (for live terminals, which aren't queue items). */
   allItems: readonly WorkItem[];
   workers: Record<string, Worker>;
-  load: Record<string, WorkerLoad>;
   now: number;
   /** Start of today: the bar's "done" counts what finished today. */
   today: number;
@@ -863,7 +835,6 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
       queued,
       done,
       dormant,
-      machines: [],
     };
     if (g.key === OTHER_WORK_KEY) other = p;
     else out.push(p);
@@ -907,7 +878,6 @@ export function buildStory(inp: StoryInputs): StoryProject[] {
     if (b.needsYou) parts.push(`${b.needsYou} need${b.needsYou === 1 ? 's' : ''} you`);
     if (b.done) parts.push(`${b.done} done today`);
     p.summary = parts.join(' · ') || 'nothing running';
-    p.machines = machinesOf(p, inp);
   }
   return out;
 }
@@ -953,37 +923,6 @@ export function assignNewSessionLabels(projects: readonly StoryProject[]): void 
   }
 }
 
-/**
- * A project's running and just-finished rows grouped by the machine each runs on (a row
- * with everything under it: a child is never a row of its own). Named machines come by
- * name; rows no machine has yet (orchestrator-run work, a session not placed) come last.
- */
-function machinesOf(p: StoryProject, inp: Pick<StoryInputs, 'workers' | 'load'>): StoryMachine[] {
-  const by = new Map<string, StoryMachine>();
-  const group = (workerId: string): StoryMachine => {
-    let m = by.get(workerId);
-    if (m) return m;
-    const w = workerId ? inp.workers[workerId] : undefined;
-    const status: MachineStatus = !workerId ? 'none' : !w ? 'unreported' : w.status === 'online' ? 'online' : 'offline';
-    m = {
-      key: `${p.key}|machine:${workerId || 'none'}`,
-      workerId,
-      name: w?.name || (workerId ? 'Unknown machine' : UNASSIGNED_NAME),
-      status,
-      machine: w ? spinnerMachine(w.name, w.status === 'online' ? inp.load[w.id] : null, w.os) : null,
-      inFlight: [],
-      done: [],
-      dormant: [],
-    };
-    by.set(workerId, m);
-    return m;
-  };
-  for (const l of p.inFlight) group(l.workerId).inFlight.push(l);
-  for (const l of p.done) group(l.workerId).done.push(l);
-  for (const l of p.dormant) group(l.workerId).dormant.push(l);
-  return [...by.values()].sort((a, b) => (a.workerId ? 0 : 1) - (b.workerId ? 0 : 1) || a.name.localeCompare(b.name));
-}
-
 /** Every project's 24-hour counts and items together, newest first: the pipeline's one status strip. */
 export function storyTotals(projects: readonly StoryProject[]): StoryTotals {
   const scoreboard = emptyScoreboard();
@@ -1012,9 +951,14 @@ export function nextStoryTransitionAt(groups: readonly StoryProject[]): number |
   return next;
 }
 
-/** "2 dormant · idle over a day", after a machine's dormant toggle's chevron. */
-export function dormantLabel(m: Pick<StoryMachine, 'dormant'>): string {
-  return `${m.dormant.length} dormant · idle over a day`;
+/** "2 dormant · idle over a day", after a project's dormant toggle's chevron. */
+export function dormantLabel(p: Pick<StoryProject, 'dormant'>): string {
+  return `${p.dormant.length} dormant · idle over a day`;
+}
+
+/** "1 task", "3 tasks", "0 tasks": a project's count and the fleet's, at the right of their rows. */
+export function taskCountLabel(n: number): string {
+  return plural(n, 'task');
 }
 
 /** "7 queued · next: Eviction policy", after the queued toggle's chevron. */
@@ -1043,64 +987,52 @@ function machineHold(w: Worker): { word: string; tone: 'muted' | 'warn' } | null
 }
 
 /**
- * The second line of a machine's header in the Work Pipeline, and its colour:
+ * The second line of a machine's row in the Work Pipeline's Fleet section, and its colour
+ * (load is the machine's load score, read only while it is online):
  * - online: "light 18% · 12 GiB free" in the load's colour ("online · 12 GiB free", muted,
  *   without a load score; "76% CPU free" when the machine reports no memory total)
  * - online and taking no new work: "drained · light 18% · 12 GiB free"; without a load
  *   score, amber for a hold the hub or the policy set, muted for one the user set
  * - not online: "offline", "starting", "reconnecting" (the hub just woke from sleep)
- * - "not reporting" for a machine the fleet does not list, "not placed yet" for the rows
- *   no machine has
  */
-export function formatMachineSubtitle(
-  m: Pick<StoryMachine, 'status' | 'machine'>,
-  worker?: Worker,
-): MachineSubtitle {
-  switch (m.status) {
-    case 'none':
-      return { text: 'not placed yet', color: 'var(--sy-text-muted)' };
-    case 'unreported':
-      return { text: 'not reporting', color: 'var(--sy-text-muted)' };
-    case 'offline': {
-      const text = worker?.reconnecting_after_sleep
-        ? 'reconnecting'
-        : worker?.launch_state === 'starting'
-          ? 'starting'
-          : 'offline';
-      return { text, color: 'var(--sy-text-muted)' };
-    }
-    case 'online': {
-      // A hold the user set (drained, paused) is not a warning; one the hub or the policy set is.
-      const hold = worker ? machineHold(worker) : null;
-      const parts: string[] = hold ? [hold.word] : [];
+export function formatMachineSubtitle(worker: Worker, load: Pick<WorkerLoad, 'score'> | undefined): MachineSubtitle {
+  if (worker.status !== 'online') {
+    const text = worker.reconnecting_after_sleep
+      ? 'reconnecting'
+      : worker.launch_state === 'starting'
+        ? 'starting'
+        : 'offline';
+    return { text, color: 'var(--sy-text-muted)' };
+  }
+  // A hold the user set (drained, paused) is not a warning; one the hub or the policy set is.
+  const hold = machineHold(worker);
+  const parts: string[] = hold ? [hold.word] : [];
 
-      const score = m.machine?.load ?? null;
-      if (score != null) {
-        parts.push(`${loadLevelOf(score)} ${Math.round(score * 100)}%`);
-      } else if (!hold) {
-        parts.push('online');
-      }
+  const score = load?.score ?? null;
+  if (score != null) {
+    parts.push(`${loadLevelOf(score)} ${Math.round(score * 100)}%`);
+  } else if (!hold) {
+    parts.push('online');
+  }
 
-      const metrics = worker?.metrics;
-      if (metrics) {
-        if (metrics.mem_total_mb > 0) {
-          parts.push(formatFreeMem(metrics.mem_total_mb, metrics.mem_used_mb));
-        } else {
-          const cpuFree = Math.round(Math.max(0, Math.min(100, 100 - metrics.cpu_percent)));
-          parts.push(`${cpuFree}% CPU free`);
-        }
-      }
-
-      const color =
-        score != null
-          ? loadTextColor(score)
-          : hold?.tone === 'warn'
-            ? 'var(--sy-amber)'
-            : 'var(--sy-text-muted)';
-
-      return { text: parts.join(' · '), color };
+  const metrics = worker.metrics;
+  if (metrics) {
+    if (metrics.mem_total_mb > 0) {
+      parts.push(formatFreeMem(metrics.mem_total_mb, metrics.mem_used_mb));
+    } else {
+      const cpuFree = Math.round(Math.max(0, Math.min(100, 100 - metrics.cpu_percent)));
+      parts.push(`${cpuFree}% CPU free`);
     }
   }
+
+  const color =
+    score != null
+      ? loadTextColor(score)
+      : hold?.tone === 'warn'
+        ? 'var(--sy-amber)'
+        : 'var(--sy-text-muted)';
+
+  return { text: parts.join(' · '), color };
 }
 
 /** Format free memory from MiB ("12 GiB free", "4.2 GiB free", "512 MiB free"). */
@@ -1113,7 +1045,7 @@ export function formatFreeMem(totalMB: number, usedMB: number): string {
 }
 
 /**
- * Multi-line tooltip of a machine's header in the Work Pipeline:
+ * Multi-line tooltip of a machine's row in the Work Pipeline's Fleet section:
  *   Daybreak · Antigravity
  *   Load: light · Active: 1
  *   Mem: 12 GiB free · CPU: 82% free
@@ -1122,13 +1054,10 @@ export function formatFreeMem(totalMB: number, usedMB: number): string {
  * 0% free means all cores are maxed out.
  */
 export function formatMachineTooltip(
-  worker: Worker | undefined,
+  worker: Worker,
   load: WorkerLoad | undefined,
   activeSlots: number,
 ): MachineTooltip {
-  if (!worker) {
-    return { title: UNASSIGNED_NAME, body: 'Not placed on a machine yet' };
-  }
   const title = worker.name;
   if (worker.status !== 'online') {
     return { title, body: 'Offline' };
@@ -1146,6 +1075,45 @@ export function formatMachineTooltip(
     if (parts.length) lines.push(parts.join(' · '));
   }
   return { title, body: lines.join('\n') };
+}
+
+/** The most machine rows the Work Pipeline's Fleet section shows; the rest are behind "N more". */
+export const FLEET_ROWS_MAX = 4;
+
+/** A machine's load in whole percent, as its row shows it; null when it is not online or has no score. */
+function loadPercentOf(w: Worker, load: Record<string, Pick<WorkerLoad, 'score'>>): number | null {
+  const score = w.status === 'online' ? load[w.id]?.score : undefined;
+  return score == null ? null : Math.round(score * 100);
+}
+
+/**
+ * Every machine of the fleet, the one to look at first: online before not online, then the
+ * most loaded first, then by name and id. Load compares in whole percent (what the row
+ * shows), so a score that jitters under a percent swaps no rows; a machine without a score
+ * comes after the ones with one.
+ */
+export function rankFleetMachines(
+  workers: readonly Worker[],
+  load: Record<string, Pick<WorkerLoad, 'score'>>,
+): Worker[] {
+  const ranked = workers.map((w) => ({ w, online: w.status === 'online', pct: loadPercentOf(w, load) }));
+  ranked.sort(
+    (a, b) =>
+      Number(b.online) - Number(a.online) ||
+      (b.pct ?? -1) - (a.pct ?? -1) ||
+      a.w.name.localeCompare(b.w.name) ||
+      a.w.id.localeCompare(b.w.id),
+  );
+  return ranked.map((r) => r.w);
+}
+
+/** The Fleet section's machine rows: the first FLEET_ROWS_MAX by rank, and how many more there are. */
+export function fleetMachineRows(
+  workers: readonly Worker[],
+  load: Record<string, Pick<WorkerLoad, 'score'>>,
+): { shown: Worker[]; more: number } {
+  const ranked = rankFleetMachines(workers, load);
+  return { shown: ranked.slice(0, FLEET_ROWS_MAX), more: Math.max(0, ranked.length - FLEET_ROWS_MAX) };
 }
 
 export interface UpNextWaitBadge {

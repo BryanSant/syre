@@ -29,7 +29,7 @@ import { PaneSash } from '../PaneSash';
 import { MIN_MAIN_WIDTH, VIEW_PANELS, fitSidePanels } from '../view-ui.store';
 import { DecisionsRail } from './DecisionsRail';
 import { FirstRun } from './FirstRun';
-import { PipelineFleetMeters } from './PipelineFleetMeters';
+import { PipelineFleet } from './PipelineFleet';
 import { PipelineRail } from './PipelineRail';
 import { SessionTab, type SessionTabHandle } from './SessionTab';
 import { TerminalTab } from './TerminalTab';
@@ -690,8 +690,8 @@ export function WorkView() {
                 onOpen={(it) => select(it.id)}
               />
             </Contained>
-            <Contained name="The fleet meters" inline>
-              <PipelineFleetMeters />
+            <Contained name="The fleet section" inline>
+              <PipelineFleet />
             </Contained>
           </aside>
         </Show>

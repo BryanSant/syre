@@ -17,28 +17,6 @@
   gap: 4px;
   margin: 0 16px 10px;
 }
-/* A machine under its project: its 30px OS load orb, two-line name and status, then its rows. */
-.sy-pipeline-machine {
-  margin-top: 4px;
-}
-.sy-pipeline-machine-hdr {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 8px;
-}
-.sy-pipeline-machine-orb-empty {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--sy-raised);
-  box-shadow: inset 0 0 0 1px var(--sy-border);
-  color: var(--sy-text-muted);
-}
 .sy-pipeline-cat {
   position: relative;
   display: flex;
@@ -351,6 +329,30 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--sy-text-muted);
+}
+/* The Fleet section, pinned under the projects' scroll: it keeps the same gutter, so its
+   rows end where the projects' do. */
+.sy-pipeline-fleet {
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--sy-hairline);
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+/* A machine in the Fleet section: its 30px OS load avatar, name over status, running tasks. */
+.sy-pipeline-fleet-machine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--sy-radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+.sy-pipeline-fleet-machine:hover {
+  background: var(--sy-raised);
+}
+a.sy-pipeline-more {
+  text-decoration: none;
 }
 .sy-pipeline-upnext {
   margin-top: 8px;

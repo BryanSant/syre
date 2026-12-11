@@ -13,9 +13,9 @@ import {
 import { useApp } from '../../core/app-context';
 import type { SubagentState } from '../../core/models/activity.models';
 import type { LabeledIssue } from '../../core/models/issue-label';
-import type { QueueItem, Worker } from '../../core/models/syre.models';
-import { type WorkItem, canRenameSession, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
-import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
+import type { QueueItem } from '../../core/models/syre.models';
+import { type WorkItem, canRenameSession, startOfToday } from '../../core/state/work-logic';
+import { ActivitySpinner } from '../../shared/ActivitySpinner';
 import { AGENT_MARKS } from '../../shared/agent-marks';
 import type { ContextMenuEntry } from '../../shared/context-menu/context-menu.models';
 import { DisclosureButton } from '../../shared/disclosure/Disclosure';
@@ -35,13 +35,10 @@ import {
   type ScoreboardCategory,
   type ScoreboardItem,
   type StoryLine,
-  type StoryMachine,
   type StoryProject,
   buildStory,
   childSections,
   lineSubtitle,
-  formatMachineSubtitle,
-  formatMachineTooltip,
   formatPredictedPlacement,
   formatWaitBadge,
   nextStoryTransitionAt,
@@ -49,6 +46,7 @@ import {
   queuedLabel,
   shownLineKeys,
   storyTotals,
+  taskCountLabel,
 } from './pipeline-logic';
 import { Contained } from '../../shared/Contained';
 import { PauseEverything } from '../../features/control/PauseEverything';
@@ -500,12 +498,12 @@ export interface PipelineRailProps {
 
 /**
  * Work's left pane, the Work Pipeline: one strip of 24h status counts for all the work,
- * then one hierarchy, project > machine > agent row. Per project its name and the
- * orchestrator's headline (✦ marks orchestrator-written text); under it each machine
- * with work of the project (its load orb, name and state) and that machine's lines
- * (spinner, title, the 'now' line coloured by state, the agent), done lines fading
- * out; then the project's queue, collapsed. A machine with work in several projects is
- * under each; the Fleet view is the one arranged by machine.
+ * then the Projects section, one hierarchy, project > agent row. Per project its name and
+ * the orchestrator's headline (✦ marks orchestrator-written text); under it the project's
+ * lines (spinner, title, the 'now' line coloured by state, the agent), done lines fading
+ * out, its dormant sessions, collapsed, then its queue, collapsed. A line's spinner names
+ * the machine it runs on in its tooltip; the machines themselves are in the panel's Fleet
+ * section (PipelineFleet), which WorkView pins under this one.
  */
 export function PipelineRail(props: PipelineRailProps) {
   const app = useApp();
@@ -536,7 +534,6 @@ export function PipelineRail(props: PipelineRailProps) {
       items: app.work.byId(),
       allItems: app.work.items(),
       workers: app.fleet.workersById(),
-      load: app.fleet.loadByWorker(),
       now: t,
       today: startOfToday(t),
       terminalActivity: (id) => app.work.taskActivity(id),
@@ -546,10 +543,6 @@ export function PipelineRail(props: PipelineRailProps) {
 
   /** Every project's counts and items together: the one status strip at the top. */
   const totals = createMemo(() => storyTotals(story()));
-
-  const slotsByWorker = createMemo(() =>
-    countWorkerSlots(app.fleet.tasks(), app.work.items()),
-  );
 
   /** Bumped by every queue read or write, so only the newest response lands. */
   let upNextSeq = 0;
@@ -600,10 +593,10 @@ export function PipelineRail(props: PipelineRailProps) {
   const toggleExpanded = (key: string) =>
     setExpanded((m) => ({ ...m, [key]: !m[key] }));
 
-  /** A machine's dormant sessions show when opened, and while the open session is one of them. */
-  const dormantKey = (m: StoryMachine) => `dormant:${m.key}`;
-  const dormantOpen = (m: StoryMachine) =>
-    isExpanded(dormantKey(m)) || (!!props.activeId && m.dormant.some((l) => l.id === props.activeId));
+  /** A project's dormant sessions show when opened, and while the open session is one of them. */
+  const dormantKey = (p: StoryProject) => `dormant:${p.key}`;
+  const dormantOpen = (p: StoryProject) =>
+    isExpanded(dormantKey(p)) || (!!props.activeId && p.dormant.some((l) => l.id === props.activeId));
 
   /**
    * Every row with children starts collapsed by default; clicking its chevron toggles
@@ -630,11 +623,10 @@ export function PipelineRail(props: PipelineRailProps) {
     keys: () => [
       ...story().flatMap((g) => [
         `group:${g.key}`,
-        ...g.machines.map((m) => `machine:${m.key}`),
         ...shownLineKeys(g.inFlight, isChildrenCollapsed),
-        ...(isExpanded(g.key) ? shownLineKeys(g.queued, isChildrenCollapsed) : []),
         ...shownLineKeys(g.done, isChildrenCollapsed),
-        ...g.machines.flatMap((m) => (dormantOpen(m) ? shownLineKeys(m.dormant, isChildrenCollapsed) : [])),
+        ...(dormantOpen(g) ? shownLineKeys(g.dormant, isChildrenCollapsed) : []),
+        ...(isExpanded(g.key) ? shownLineKeys(g.queued, isChildrenCollapsed) : []),
       ]),
       ...(upNextOpen() ? upNext().map((it) => `upnext:${it.issue_id}`) : []),
     ],
@@ -764,13 +756,6 @@ export function PipelineRail(props: PipelineRailProps) {
     }
     ev.preventDefault();
     app.contextMenu.open(ev.clientX, ev.clientY, items, 'Session');
-  };
-
-  /** A machine header's hover: its load, what runs on it and what it has free. */
-  const machineTip = (w: Worker | undefined) => {
-    const h = w && w.status === 'online' ? app.fleet.loadByWorker()[w.id] : undefined;
-    const active = w ? (slotsByWorker().get(w.id) ?? w.active_tasks ?? 0) : 0;
-    return formatMachineTooltip(w, h, active);
   };
 
   const lineCtx: TopLineContext = {
@@ -938,7 +923,7 @@ export function PipelineRail(props: PipelineRailProps) {
         fallback={
           <p class="px-4 fs-13 leading-relaxed text-[var(--sy-text-secondary)]" data-testid="pipeline-empty">
             Every agent session on your machines shows up here, whether the orchestrator started it
-            or you did, by project and then by machine.
+            or you did, grouped by project.
           </p>
         }
       >
@@ -971,8 +956,8 @@ export function PipelineRail(props: PipelineRailProps) {
             data-testid="pipeline"
           >
             <Show when={story().length > 0}>
-              <div class="sy-pipeline-band-hdr" data-testid="pipeline-running-section">
-                <span class="sy-pipeline-band-title">Running</span>
+              <div class="sy-pipeline-band-hdr" data-testid="pipeline-projects-section">
+                <span class="sy-pipeline-band-title">Projects</span>
               </div>
             </Show>
 
@@ -995,7 +980,7 @@ export function PipelineRail(props: PipelineRailProps) {
                         </h3>
                         <Show when={p().total}>
                           <span class="ml-auto font-mono-ide fs-11 text-[var(--sy-text-muted)] shrink-0">
-                            {p().total} {p().total === 1 ? 'task' : 'tasks'}
+                            {taskCountLabel(p().total)}
                           </span>
                         </Show>
                       </div>
@@ -1019,123 +1004,58 @@ export function PipelineRail(props: PipelineRailProps) {
                       </Show>
                     </div>
 
-                    <For each={p().machines} keyed={(m) => m.key}>
-                      {(m) => {
-                        const worker = createMemo(() =>
-                          m().workerId ? app.fleet.workersById()[m().workerId] : undefined,
-                        );
-                        // The machine's load ticks every few seconds; the tooltip and subtitle change only when their text/color does.
-                        const tip = createMemo(() => machineTip(worker()), {
-                          equals: (a, b) => a.title === b.title && a.body === b.body,
-                        });
-                        const sub = createMemo(() => formatMachineSubtitle(m(), worker()), {
-                          equals: (a, b) => a.text === b.text && a.color === b.color,
-                        });
-                        return (
-                          <div
-                            class="sy-pipeline-machine"
-                            data-flip-id={`machine:${m().key}`}
-                            data-machine={m().name}
-                            data-testid="pipeline-machine"
+                    <ul class="m-0 mt-1 p-0 list-none">
+                      <PresenceList
+                        each={p().inFlight}
+                        gap={0.25}
+                        keyOf={(l) => l.key}
+                        flipId={(l) => l.key}
+                      >
+                        {(l) => <PipelineLine line={l()} ctx={lineCtx} />}
+                      </PresenceList>
+                      <PresenceList
+                        each={p().done}
+                        gap={0.25}
+                        keyOf={(l) => l.key}
+                        flipId={(l) => l.key}
+                        itemTestId="done-line"
+                      >
+                        {(l) => (
+                          <div style={{ opacity: l().opacity }}>
+                            <PipelineLine line={l()} ctx={lineCtx} />
+                          </div>
+                        )}
+                      </PresenceList>
+                      <Show when={p().dormant.length > 0}>
+                        <li>
+                          <DisclosureButton
+                            class="sy-pipeline-more"
+                            expanded={dormantOpen(p())}
+                            aria-controls={`sy-pipeline-d-${p().key}`}
+                            data-testid="dormant-toggle"
+                            onClick={() => toggleExpanded(dormantKey(p()))}
                           >
-                            <Tooltip title={tip().title} text={tip().body} triggerClass="block min-w-0">
-                              <div class="sy-pipeline-machine-hdr">
-                                <Show
-                                  when={m().machine}
-                                  fallback={
-                                    <span
-                                      class="sy-pipeline-machine-orb-empty"
-                                      aria-hidden="true"
-                                      data-testid="machine-orb-empty"
-                                    >
-                                      <Icon name="monitor" size={14} />
-                                    </span>
-                                  }
-                                >
-                                  {(mach) => (
-                                    <LoadAvatar
-                                      machine={mach()}
-                                      size={30}
-                                      shape="round"
-                                      osMark={true}
-                                      fallbackIcon="monitor"
-                                      tooltip={false}
-                                    />
-                                  )}
-                                </Show>
-                                <span class="flex-1 min-w-0 flex flex-col">
-                                  <h4 class="m-0 block truncate fs-12.5 font-semibold text-[var(--sy-text)]">
-                                    {m().name}
-                                  </h4>
-                                  <span
-                                    class="block truncate fs-11.5"
-                                    style={{ color: sub().color }}
-                                    data-testid="machine-status"
-                                  >
-                                    {sub().text}
-                                  </span>
-                                </span>
-                              </div>
-                            </Tooltip>
+                            <span class="truncate">
+                              {dormantOpen(p()) ? 'hide dormant' : dormantLabel(p())}
+                            </span>
+                          </DisclosureButton>
+                        </li>
+                        <li id={`sy-pipeline-d-${p().key}`}>
+                          <Collapse when={dormantOpen(p())}>
                             <ul class="m-0 p-0 list-none">
                               <PresenceList
-                                each={m().inFlight}
+                                each={p().dormant}
                                 gap={0.25}
                                 keyOf={(l) => l.key}
                                 flipId={(l) => l.key}
+                                itemTestId="dormant-line"
                               >
                                 {(l) => <PipelineLine line={l()} ctx={lineCtx} />}
                               </PresenceList>
-                              <PresenceList
-                                each={m().done}
-                                gap={0.25}
-                                keyOf={(l) => l.key}
-                                flipId={(l) => l.key}
-                                itemTestId="done-line"
-                              >
-                                {(l) => (
-                                  <div style={{ opacity: l().opacity }}>
-                                    <PipelineLine line={l()} ctx={lineCtx} />
-                                  </div>
-                                )}
-                              </PresenceList>
-                              <Show when={m().dormant.length > 0}>
-                                <li>
-                                  <DisclosureButton
-                                    class="sy-pipeline-more"
-                                    expanded={dormantOpen(m())}
-                                    aria-controls={`sy-pipeline-d-${m().key}`}
-                                    data-testid="dormant-toggle"
-                                    onClick={() => toggleExpanded(dormantKey(m()))}
-                                  >
-                                    <span class="truncate">
-                                      {dormantOpen(m()) ? 'hide dormant' : dormantLabel(m())}
-                                    </span>
-                                  </DisclosureButton>
-                                </li>
-                                <li id={`sy-pipeline-d-${m().key}`}>
-                                  <Collapse when={dormantOpen(m())}>
-                                    <ul class="m-0 p-0 list-none">
-                                      <PresenceList
-                                        each={m().dormant}
-                                        gap={0.25}
-                                        keyOf={(l) => l.key}
-                                        flipId={(l) => l.key}
-                                        itemTestId="dormant-line"
-                                      >
-                                        {(l) => <PipelineLine line={l()} ctx={lineCtx} />}
-                                      </PresenceList>
-                                    </ul>
-                                  </Collapse>
-                                </li>
-                              </Show>
                             </ul>
-                          </div>
-                        );
-                      }}
-                    </For>
-
-                    <ul class="m-0 mt-1 p-0 list-none">
+                          </Collapse>
+                        </li>
+                      </Show>
                       <Show when={p().queued.length > 0}>
                         <li>
                           <DisclosureButton
@@ -1167,7 +1087,6 @@ export function PipelineRail(props: PipelineRailProps) {
                           </Collapse>
                         </li>
                       </Show>
-
                     </ul>
                   </section>
                 );

@@ -14,7 +14,7 @@ import {
   usedPercent,
 } from './machine-meters';
 import { Contained } from './Contained';
-import { type PopoverPlacement, SyPopover } from './Popover';
+import { SyPopover } from './Popover';
 import { Tooltip } from './Tooltip';
 import './MachineMeters.css';
 
@@ -29,8 +29,6 @@ interface MachineMetersProps {
   interactive?: boolean;
   /** The always-visible legend under the full meters (default true). */
   legend?: boolean;
-  /** Where the compact meters' tap card opens (default below; above at a panel's foot). */
-  cardPlacement?: PopoverPlacement;
   class?: string;
   testId?: string;
 }
@@ -200,7 +198,7 @@ function Meters(props: MachineMetersProps) {
             </span>
           }
         >
-          <SyPopover placement={props.cardPlacement ?? 'bottom-start'} gutter={6} onOpenChange={setCardOpen}>
+          <SyPopover placement="bottom-start" gutter={6} onOpenChange={setCardOpen}>
             <Tooltip text={cards().join('\n')} wrap disabled={cardOpen()} triggerClass="block w-full min-w-0">
               <SyPopover.Trigger
                 type="button"

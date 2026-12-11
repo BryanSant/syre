@@ -484,9 +484,10 @@ hub sets them on every live heartbeat before it publishes the metrics, so worker
   the last one (the clock was set back) starts the score over from that sample.
 - **State**: per machine and session, kept only for the sessions of the machine's latest sample and
   dropped when the machine disconnects, so a session that returns starts from its raw score.
-- **Work Pipeline**: machine headers show host `Worker.load`; each session row's fill is its own
-  `SessionLoad.score`, and its hover text ends with its CPU and memory ("… · 24% CPU · 1.5 GB",
-  CPU as a share of the machine, in cores when the core count is unknown). A session with no
+- **Work Pipeline**: the Fleet section's machine rows show host `Worker.load`; each session row's
+  fill is its own `SessionLoad.score`, and its hover text ends with the machine it runs on and its
+  CPU and memory ("… · on desk · 24% CPU · 1.5 GB", CPU as a share of the machine, in cores when
+  the core count is unknown). A session with no
   processes in the sample is light (0); a row on a machine that is offline or has sent no load
   sample has no load data. Its sub-agent and shell rows share the session's fill.
 
@@ -627,7 +628,8 @@ fill is load (a slowly drifting gradient, light blue/teal → amber → red, hea
 faster): the machine's, except on a Queue session row, where it is the session's own
 ("Session load" above). The ring around it is the activity. On a Work
 Pipeline session row the agent's mark sits inside the load circle (with a focused activity
-tooltip); the machine's OS mark is in its machine header's load avatar.
+tooltip that names the machine it runs on); a machine's OS mark is in the load avatar of its
+row in the pipeline's Fleet section.
 
 | Ring state | Comes from | Ring |
 |---|---|---|
@@ -679,29 +681,48 @@ agent's mark in the centre instead of initials, since the row is the machine.
 
 Used in Work's Work Pipeline (`views/work/pipeline-logic.ts`). The pane has Pause and Stop
 (icons, each asks first) beside its title, then one strip of 24-hour counts for all the work
-(Needs you, Active, Queued, Idle, Done), then one hierarchy: project > machine > agent row.
-A project is listed once, with its name and the orchestrator headline marked ✦; under it,
-each machine with work of the project and that machine's
-in-flight lines and done lines fading out over 5 minutes, then "N dormant", collapsed:
-its open sessions idle for 24 hours or longer with nothing running under them (out of the
-Idle count; one opens the line while it is the open session, and leaves it the moment it
-does anything; the rule reads only the time of its last activity, so a restart changes
-nothing); then the project's queue, collapsed. A machine with work in several projects is under each; External Agents holds
-observed sessions.
+(Needs you, Active, Queued, Idle, Done), then two sections under the same small-caps band
+header: **Projects**, which scrolls and takes all the spare height, and **Fleet**, pinned
+to the panel's foot.
 
-A machine's header (`formatMachineSubtitle`, not a control) is a 30 px load avatar with the
-machine's OS mark in it (a monitor for an OS without a mark), its name, and under the name
-one line in the load's colour: the load level and percent and the free memory ("light 18% ·
-12 GiB free"; "76% CPU free" when the machine reports no memory total; "online" in muted
-text without a load score). A machine taking no new work says why first ("drained · light
-18% · …"): drained, the admission state (`admissionWord`), or the kind of policy rule
-refusing (`policyRefusalWord`, the words of Fleet's badge); without a load score that line
-is amber for a hold the hub or the policy set and muted for one the user set (drained,
-paused). A machine that is not online shows no load or memory, whatever its last heartbeat
-said: "offline", "starting" or "reconnecting" (the hub just woke from sleep), with a flat
-grey avatar. Rows no machine has are under "No machine yet" ("not placed yet"), and rows
-of a machine the fleet does not list under "Unknown machine" ("not reporting"), both with
-an empty monitor circle. The header's tooltip has the machine's name, load level, active
-sessions, free memory and free CPU (normalized over all cores). The Fleet view is the one arranged by machine. Also used in
+Projects is one hierarchy: project > agent row. A project is listed once, with its name,
+its task count and the orchestrator headline marked ✦; under it, with no machine between,
+its in-flight lines (in the order `buildStory` gives them, whatever machine each runs on)
+and done lines fading out over 5 minutes, then "N dormant · idle over a day", collapsed:
+its open sessions idle for 24 hours or longer with nothing running under them, on any
+machine (out of the Idle count; one opens the line while it is the open session, and
+leaves it the moment it does anything; the rule reads only the time of its last activity,
+so a restart changes nothing); then the project's queue, collapsed. External Agents holds
+observed sessions. A row does not print its machine: its spinner's tooltip names it.
+
+Fleet (`PipelineFleet.tsx`; shown while the fleet has a machine) has no avatar of its own.
+Its first row, "Total Load", reads like a project's: the name in bold, the fleet's load
+percent right after it in the load's colour (left out when the fleet has no load), and at
+the right the tasks running across the fleet (`fleetCapacity().active_sessions`: "1 task",
+"3 tasks", "0 tasks"). Under it are at most four machines, then "N more", a link to the
+Fleet view, when the fleet has more. Which four (`rankFleetMachines`): online machines
+before the others, then the most loaded first, then by name and id. Load compares in whole
+percent, what the row shows, so a score that moves by less swaps no rows; a machine with
+no score comes after the ones with one. A machine that becomes the most loaded is the first
+row, whether or not it was one of the four. Rows that change rank glide to their place
+(`createFlip`), and a row that enters or leaves the four grows in or shrinks out
+(`PresenceList`): none jumps.
+
+A machine's row (`formatMachineSubtitle`) is a link to the Fleet view: a 30 px load avatar
+with the machine's OS mark in it (a monitor for an OS without a mark), its name, under the
+name one line in the load's colour, and at the right the number of tasks running on it
+(`countWorkerSlots`; nothing for none). The line is the load level and percent and the free
+memory ("light 18% · 12 GiB free"; "76% CPU free" when the machine reports no memory total;
+"online" in muted text without a load score). A machine taking no new work says why first
+("drained · light 18% · …"): drained, the admission state (`admissionWord`), or the kind of
+policy rule refusing (`policyRefusalWord`, the words of Fleet's badge); without a load score
+that line is amber for a hold the hub or the policy set and muted for one the user set
+(drained, paused). A machine that is not online shows no load or memory, whatever its last
+heartbeat said: "offline", "starting" or "reconnecting" (the hub just woke from sleep), with
+a flat grey avatar. The row's tooltip has the machine's name, load level, active sessions,
+free memory and free CPU (normalized over all cores). The Fleet view is the one arranged by
+machine, with every machine and its meters.
+
+The spinner and the load avatar are also used in
 Fleet's machine rows and session cards, Observe tile headers, Plan cards, the session strip,
-the Work Pipeline's machine headers (load avatar) and the phone inbox and fleet.
+the phone inbox and fleet.

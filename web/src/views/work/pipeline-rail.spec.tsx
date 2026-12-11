@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer, type AppContainer } from '../../core/app-context';
 import type { QueueItem, Worker } from '../../core/models/syre.models';
@@ -17,7 +18,7 @@ const item: QueueItem = {
   priority: 'P2',
 };
 
-describe('PipelineRail Up next', () => {
+describe('PipelineRail', () => {
   let app: AppContainer;
 
   beforeEach(() => {
@@ -79,28 +80,41 @@ describe('PipelineRail Up next', () => {
     unmount();
   });
 
-  it('renders machine rows with a 30px OS orb, two-line richer status, and non-interactive header', async () => {
-    const nowIso = new Date().toISOString();
-    app.fleet.upsertWorker({
-      id: 'w1',
-      sid: 'mw1',
-      name: 'daybreak',
-      host_group: '',
-      os: 'darwin',
-      arch: 'arm64',
-      isolation: 'host',
-      permission_mode: 'sandboxed',
-      tags: {},
-      status: 'online',
-      agents: ['claude'],
-      active_tasks: 1,
-      last_seen_at: nowIso,
-      transport: 'local',
-      drained: false,
-      agents_use_git_bash: false,
-      load: { score: 0.25, raw: 0.25, level: 'light', cause: 'cpu', updated_at: nowIso },
-      metrics: { cpu_percent: 18, mem_used_mb: 4096, mem_total_mb: 16384, loadavg: 1.4 },
-    });
+  const nowIso = new Date().toISOString();
+  const base: Omit<Worker, 'id' | 'sid' | 'name'> = {
+    host_group: '',
+    os: 'darwin',
+    arch: 'arm64',
+    isolation: 'host',
+    permission_mode: 'sandboxed',
+    tags: {},
+    status: 'online',
+    agents: ['claude'],
+    active_tasks: 1,
+    last_seen_at: nowIso,
+    transport: 'local',
+    drained: false,
+    agents_use_git_bash: false,
+  };
+  type TaskArg = Parameters<typeof app.fleet.upsertTask>[0];
+  const task = (id: string, over: Record<string, unknown>): TaskArg =>
+    ({
+      id,
+      sid: `t${id}`,
+      worker_id: 'w1',
+      agent: 'claude',
+      status: 'running',
+      prompt: `Do ${id}`,
+      title: `Task ${id}`,
+      workdir: '/src/syre',
+      effective_dir: '/src/syre',
+      origin: 'orchestrator',
+      project_id: 'p1',
+      created_at: nowIso,
+      started_at: nowIso,
+      ...over,
+    }) as TaskArg;
+  const seedProject = () =>
     app.fleet.upsertProject({
       id: 'p1',
       sid: 'pp1',
@@ -110,36 +124,21 @@ describe('PipelineRail Up next', () => {
       autopilot_paused: false,
       created_at: nowIso,
     });
-    app.fleet.upsertTask({
-      id: 't1',
-      sid: 'tt1',
-      worker_id: 'w1',
-      agent: 'claude',
-      status: 'running',
-      prompt: 'Build pipeline rows',
-      title: 'Machine orb layout',
-      workdir: '/src/syre',
-      effective_dir: '/src/syre',
-      origin: 'orchestrator',
-      project_id: 'p1',
-      created_at: nowIso,
-      started_at: nowIso,
-    } as Parameters<typeof app.fleet.upsertTask>[0]);
-    app.fleet.upsertTask({
-      id: 't2',
-      sid: 'tt2',
-      worker_id: '',
-      agent: 'claude',
-      status: 'running',
-      prompt: 'Unassigned run',
-      title: 'Waiting for placement',
-      workdir: '/src/syre',
-      effective_dir: '/src/syre',
-      origin: 'orchestrator',
-      project_id: 'p1',
-      created_at: nowIso,
-      started_at: nowIso,
-    } as Parameters<typeof app.fleet.upsertTask>[0]);
+
+  it('lists sessions of several machines straight under their project, under a "Projects" header, with no machine header', async () => {
+    app.fleet.upsertWorker({
+      ...base,
+      id: 'w1',
+      sid: 'mw1',
+      name: 'daybreak',
+      load: { score: 0.25, raw: 0.25, level: 'light', cause: 'cpu', updated_at: nowIso },
+      metrics: { cpu_percent: 18, mem_used_mb: 4096, mem_total_mb: 16384, loadavg: 1.4 },
+    });
+    app.fleet.upsertWorker({ ...base, id: 'w2', sid: 'mw2', name: 'nightfall', os: 'linux' });
+    seedProject();
+    app.fleet.upsertTask(task('t1', { title: 'First run' }));
+    app.fleet.upsertTask(task('t2', { title: 'Second run', worker_id: 'w2' }));
+    app.fleet.upsertTask(task('t3', { title: 'Waiting for placement', worker_id: '' }));
 
     const { container, unmount } = render(() => (
       <AppContext value={app}>
@@ -147,114 +146,77 @@ describe('PipelineRail Up next', () => {
       </AppContext>
     ));
 
-    const machineGroups = await screen.findAllByTestId('pipeline-machine');
-    expect(machineGroups).toHaveLength(2);
+    const header = await screen.findByTestId('pipeline-projects-section');
+    expect(header).toHaveClass('sy-pipeline-band-hdr');
+    expect(header.querySelector('.sy-pipeline-band-title')).toHaveTextContent(/^Projects$/);
 
-    const daybreak = machineGroups.find((el) => el.getAttribute('data-machine') === 'daybreak')!;
-    const daybreakHdr = daybreak.querySelector('.sy-pipeline-machine-hdr')!;
-    expect(daybreakHdr.querySelector('button, a')).toBeNull();
-
-    const orb = daybreakHdr.querySelector('.sy-load-avatar');
-    expect(orb).toBeInTheDocument();
-    expect(orb).toHaveStyle({ width: '30px', height: '30px', 'border-radius': '50%' });
-    expect(orb?.querySelector('.sy-ha-os svg')).toBeInTheDocument();
-
-    expect(daybreakHdr.querySelector('h4')).toHaveTextContent('daybreak');
-    const status = daybreakHdr.querySelector<HTMLElement>('[data-testid="machine-status"]')!;
-    expect(status).toHaveTextContent('light 25% · 12 GiB free');
-    expect(status.style.color).toBe('var(--sy-load-light)');
-
-    const unassigned = machineGroups.find((el) => el.getAttribute('data-machine') === 'No machine yet')!;
-    const unassignedHdr = unassigned.querySelector('.sy-pipeline-machine-hdr')!;
-    expect(unassignedHdr.querySelector('[data-testid="machine-orb-empty"]')).toBeInTheDocument();
-    expect(unassignedHdr.querySelector('[data-testid="machine-status"]')).toHaveTextContent('not placed yet');
-    expect(container.querySelector('.sy-pipeline-os')).toBeNull();
+    const project = container.querySelector<HTMLElement>('section[data-project="Syre"]')!;
+    expect(project.querySelector('h3')).toHaveTextContent('Syre');
+    expect(project).toHaveTextContent('3 tasks');
+    // The three sessions are rows of one list, the project's; nothing sits between it and them.
+    const lines = [...project.querySelectorAll<HTMLElement>('.sy-pipeline-line')];
+    expect(lines.map((l) => l.textContent)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('First run'),
+        expect.stringContaining('Second run'),
+        expect.stringContaining('Waiting for placement'),
+      ]),
+    );
+    expect(lines).toHaveLength(3);
+    expect(new Set(lines.map((l) => l.closest('ul')))).toHaveProperty('size', 1);
+    expect(lines[0].closest('ul')!.parentElement).toBe(project);
+    expect(container.querySelector('h4')).toBeNull();
+    expect(container.querySelector('.sy-load-avatar')).toBeNull();
+    expect(project).not.toHaveTextContent(/No machine yet|not placed yet|Unknown machine/);
+    // The row's own spinner says which machine it runs on (its tooltip and accessible name); an unplaced one names none.
+    const spinnerOf = (title: string) =>
+      lines.find((l) => l.textContent!.includes(title))!.querySelector('.sy-activity-spinner')!;
+    expect(spinnerOf('First run').getAttribute('aria-label')).toMatch(/ · on daybreak\b/);
+    expect(spinnerOf('Second run').getAttribute('aria-label')).toMatch(/ · on nightfall\b/);
+    expect(spinnerOf('Waiting for placement').getAttribute('aria-label')).not.toMatch(/ on /);
 
     unmount();
   });
 
-  it('shows an offline machine without load whatever it last reported, and an unknown OS as a monitor', async () => {
-    const nowIso = new Date().toISOString();
-    const base: Omit<Worker, 'id' | 'sid' | 'name' | 'os' | 'status'> = {
-      host_group: '',
-      arch: 'arm64',
-      isolation: 'host',
-      permission_mode: 'sandboxed',
-      tags: {},
-      agents: ['claude'],
-      active_tasks: 1,
-      last_seen_at: nowIso,
-      transport: 'local',
-      drained: false,
-      agents_use_git_bash: false,
-    };
-    type TaskArg = Parameters<typeof app.fleet.upsertTask>[0];
-    // Offline, with the load and metrics of its last heartbeat still on the record.
-    app.fleet.upsertWorker({
-      ...base,
-      id: 'w1',
-      sid: 'mw1',
-      name: 'asleep',
-      os: 'darwin',
-      status: 'offline',
-      load: { score: 0.9, raw: 0.9, level: 'heavy', cause: 'cpu', updated_at: nowIso },
-      metrics: { cpu_percent: 95, mem_used_mb: 16000, mem_total_mb: 16384, loadavg: 9 },
-    });
-    // Online, an OS without a mark, no load sample and no metrics yet.
-    app.fleet.upsertWorker({ ...base, id: 'w2', sid: 'mw2', name: 'bsd-box', os: 'freebsd', status: 'online' });
-    app.fleet.upsertProject({
-      id: 'p1',
-      sid: 'pp1',
-      name: 'Syre',
-      is_default: false,
-      autopilot: false,
-      autopilot_paused: false,
-      created_at: nowIso,
-    });
-    for (const [id, workerId] of [
-      ['t1', 'w1'],
-      ['t2', 'w2'],
-    ]) {
-      app.fleet.upsertTask({
-        id,
-        sid: `t${id}`,
-        worker_id: workerId,
-        agent: 'claude',
-        status: 'running',
-        prompt: 'Run',
-        title: `Run on ${workerId}`,
-        workdir: '/src/syre',
-        effective_dir: '/src/syre',
-        origin: 'orchestrator',
-        project_id: 'p1',
-        created_at: nowIso,
-        started_at: nowIso,
-      } as TaskArg);
+  it('folds dormant sessions under their project, one toggle for all its machines, open while one is the open session', async () => {
+    app.fleet.upsertWorker({ ...base, id: 'w1', sid: 'mw1', name: 'daybreak' });
+    app.fleet.upsertWorker({ ...base, id: 'w2', sid: 'mw2', name: 'nightfall', os: 'linux' });
+    seedProject();
+    const longAgo = new Date(Date.now() - 30 * 3600_000).toISOString();
+    const ext = { status: 'idle', origin: 'external', project_id: '', workdir: '/tmp/x' };
+    app.fleet.upsertTask(task('live', { title: 'Live work' }));
+    app.fleet.upsertTask(task('d1', { ...ext, title: 'Dormant on daybreak' }));
+    app.fleet.upsertTask(task('d2', { ...ext, title: 'Dormant on nightfall', worker_id: 'w2' }));
+    for (const id of ['d1', 'd2']) {
+      app.activity.apply({ task_id: id, state: 'done', coarse: true, since: longAgo, at: longAgo });
     }
 
-    const { unmount } = render(() => (
+    const [activeId, setActiveId] = createSignal('');
+    const { container, unmount } = render(() => (
       <AppContext value={app}>
-        <PipelineRail onOpen={() => {}} />
+        <PipelineRail activeId={activeId()} onOpen={() => {}} />
       </AppContext>
     ));
 
-    const groups = await screen.findAllByTestId('pipeline-machine');
-    expect(groups.map((el) => el.getAttribute('data-machine'))).toEqual(['asleep', 'bsd-box']);
+    const toggle = await screen.findByTestId('dormant-toggle');
+    expect(screen.getAllByTestId('dormant-toggle')).toHaveLength(1);
+    expect(toggle).toHaveTextContent('2 dormant · idle over a day');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle.closest('section')).toHaveAttribute('data-project', 'External Agents');
+    expect(screen.queryAllByTestId('dormant-line')).toHaveLength(0);
+    // The project with nothing dormant has no toggle.
+    expect(container.querySelector('section[data-project="Syre"] [data-testid="dormant-toggle"]')).toBeNull();
 
-    const asleep = groups[0].querySelector('.sy-pipeline-machine-hdr')!;
-    const asleepStatus = asleep.querySelector<HTMLElement>('[data-testid="machine-status"]')!;
-    expect(asleepStatus).toHaveTextContent(/^offline$/);
-    expect(asleepStatus.style.color).toBe('var(--sy-text-muted)');
-    const asleepOrb = asleep.querySelector('.sy-load-avatar')!;
-    expect(asleepOrb).toHaveAttribute('aria-label', 'asleep · no load data');
-    expect(asleepOrb).not.toHaveClass('sy-ha-drift');
-    expect(asleepOrb.querySelector('.sy-ha-os svg')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getAllByTestId('dormant-line')).toHaveLength(2));
+    expect(toggle).toHaveTextContent('hide dormant');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryAllByTestId('dormant-line')).toHaveLength(0));
 
-    const bsd = groups[1].querySelector('.sy-pipeline-machine-hdr')!;
-    expect(bsd.querySelector('[data-testid="machine-status"]')).toHaveTextContent(/^online$/);
-    const bsdOrb = bsd.querySelector('.sy-load-avatar')!;
-    expect(bsdOrb.querySelector('.sy-ha-os svg')).toBeInTheDocument();
-    expect(bsdOrb.textContent).toBe('');
+    // Opening one of the project's dormant sessions opens the list, whichever machine it is on.
+    setActiveId('d2');
+    await waitFor(() => expect(screen.getAllByTestId('dormant-line')).toHaveLength(2));
+    expect(screen.getByTestId('dormant-toggle')).toHaveAttribute('aria-expanded', 'true');
 
     unmount();
   });

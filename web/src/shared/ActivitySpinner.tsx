@@ -25,7 +25,7 @@ interface ActivitySpinnerProps {
   agent?: string;
   /** Show the agent's mark in the centre on a neutral grey fill (Fleet rows). */
   glyph?: boolean;
-  /** Show the agent's mark in the centre on the machine's load fill (Queue), with a focused activity tooltip. */
+  /** Show the agent's mark in the centre on the machine's load fill (Queue), with a focused activity tooltip that names the machine. */
   agentMark?: boolean;
   /** The centre shows the machine's OS mark (Apple, Windows, Linux) instead of its initials, on the same load fill. */
   osMark?: boolean;
@@ -96,6 +96,7 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
         tps: props.tps,
         agent: props.agent,
         detail: props.detail,
+        machine: machines()[0]?.name,
         usage: props.usage,
       });
     }
