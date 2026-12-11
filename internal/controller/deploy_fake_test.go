@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"io"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/oci"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 )
 
 // fakeDeployer is a deploy target's syred side as internal/worker/deploy implements it
@@ -205,12 +207,26 @@ func (d *fakeDeployer) fetch(scope, digest string) ([]byte, string) {
 			switch {
 			case done.Error != "":
 				return nil, done.Error
-			case done.Chunks != seq || done.Bytes != int64(buf.Len()) || int64(buf.Len()) != ready.Size:
+			case done.Chunks != seq || done.Bytes != int64(buf.Len()):
 				return nil, "the download is incomplete"
-			case string(blob.DigestOf(buf.Bytes())) != digest:
+			}
+			enc := ready.Encoding
+			if enc == "" {
+				enc = protocol.TransferEncodingNone
+			}
+			dec, derr := encoding.NewReader(bytes.NewReader(buf.Bytes()), enc, max(ready.Size, 1))
+			if derr != nil {
+				return nil, derr.Error()
+			}
+			decoded, rerr := io.ReadAll(dec)
+			_ = dec.Close()
+			if rerr != nil || int64(len(decoded)) != ready.Size {
+				return nil, "the download is incomplete"
+			}
+			if string(blob.DigestOf(decoded)) != digest {
 				return nil, "the bytes do not match the digest"
 			}
-			return buf.Bytes(), ""
+			return decoded, ""
 		case <-time.After(5 * time.Second):
 			return nil, "the hub stopped sending"
 		}

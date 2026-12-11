@@ -25,8 +25,9 @@ const DefaultMaxBytes int64 = 8 << 30
 type GrantRequest struct {
 	From, To string // worker ids (or sids)
 	Kind     protocol.TransferKind
-	Dest     string // staging name on the receiver ("" derives one from the transfer id)
-	MaxBytes int64  // 0: DefaultMaxBytes
+	Encoding protocol.TransferEncoding // empty: encoding.ForKind(Kind)
+	Dest     string                    // staging name on the receiver ("" derives one from the transfer id)
+	MaxBytes int64                     // 0: DefaultMaxBytes
 	TTL      time.Duration
 }
 
@@ -84,10 +85,14 @@ func newGrant(req GrantRequest, hubID, from, to, senderKey string) protocol.Tran
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytes
 	}
+	enc := req.Encoding
+	if !transferenc.Valid(enc) {
+		enc = transferenc.ForKind(req.Kind)
+	}
 	now := time.Now().UTC()
 	g := protocol.TransferGrant{
 		TransferID: ids.UUID(), HubID: hubID, From: from, To: to, SenderKey: senderKey,
-		Kind: req.Kind, Encoding: transferenc.ForKind(req.Kind), Dest: req.Dest, MaxBytes: maxBytes,
+		Kind: req.Kind, Encoding: enc, Dest: req.Dest, MaxBytes: maxBytes,
 		IssuedAt: now, NotAfter: now.Add(ttl),
 	}
 	if g.Dest == "" {

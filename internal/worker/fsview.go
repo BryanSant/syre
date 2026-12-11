@@ -210,24 +210,6 @@ func fsRead(req protocol.FSReadRequest, allowed []string) protocol.FSReadResult 
 	res.Size = st.Size()
 	res.Modified = st.ModTime().UTC().Format(time.RFC3339Nano)
 	res.Version = fmt.Sprintf("%d:%d", st.Size(), st.ModTime().UnixNano())
-	if req.Bytes != 0 {
-		if req.Bytes < 0 || req.Bytes > protocol.FileReadChunkMax || req.Offset < 0 || req.Offset > st.Size() ||
-			req.Version != res.Version {
-			return fail(protocol.FSReadInvalid, "invalid range or file changed")
-		}
-		b := make([]byte, min(req.Bytes, st.Size()-req.Offset))
-		if len(b) > 0 {
-			if _, err := fh.ReadAt(b, req.Offset); err != nil {
-				return fail(protocol.FSReadInvalid, "file changed during transfer")
-			}
-		}
-		after, err := fh.Stat()
-		if err != nil || after.Size() != st.Size() || !after.ModTime().Equal(st.ModTime()) {
-			return fail(protocol.FSReadInvalid, "file changed during transfer")
-		}
-		res.Data = b
-		return res
-	}
 	b, err := io.ReadAll(io.LimitReader(fh, protocol.ToolFileReadMax+1))
 	if err != nil {
 		return fail(protocol.FSReadInvalid, err.Error())

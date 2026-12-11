@@ -91,11 +91,16 @@ func (d *fleetDispatcher) Reply(ctx context.Context, to fleet.Link, msgType stri
 	return d.h.sendWorkerJSONCtx(ctx, wc, msgType, payload)
 }
 
-// ReplyFrame queues a binary frame on link, waiting for room until ctx ends.
+// ReplyFrame queues a binary frame on link, waiting for room until ctx ends. Bulk chunk
+// frames route over the link's uncompressed bulk WebSocket; other binary frames stay on
+// the control link.
 func (d *fleetDispatcher) ReplyFrame(ctx context.Context, to fleet.Link, frame []byte) error {
 	wc := d.h.workerConnFor(to.Machine)
 	if wc == nil || wc.linkSeq != to.Seq {
 		return fleet.ErrNoLink
+	}
+	if protocol.IsBulkFrame(frame) {
+		return d.h.sendWorkerBulkFrame(ctx, wc, frame)
 	}
 	select {
 	case wc.sendCh <- wsFrame{msgType: websocket.MessageBinary, data: frame}:
@@ -163,7 +168,9 @@ func (d *fleetDispatcher) Label(ctx context.Context, machine string) string {
 
 // --- the hub's side ---------------------------------------------------------------
 
-func linkOf(wc *workerConn) fleet.Link { return fleet.Link{Machine: wc.id, Seq: wc.linkSeq} }
+func linkOf(wc *workerConn) fleet.Link {
+	return fleet.Link{Machine: wc.id, Seq: wc.linkSeq, Compresses: protocol.LinkCompresses(wc.transport)}
+}
 
 // attach makes wc's link known to conn, from before its first message or hook until
 // detach.

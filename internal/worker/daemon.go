@@ -2,7 +2,6 @@ package worker
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/BryanSant/syre/internal/bulkstream"
 	"github.com/BryanSant/syre/internal/config"
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/gitutil"
@@ -60,8 +60,13 @@ type Daemon struct {
 	// It reports whether a service manager will stop the process. Tests replace it.
 	selfRemove func(ctx context.Context, hubID string) (stopPending bool, err error)
 
-	sendMu sync.RWMutex
-	queues *connQueues // nil while disconnected
+	sendMu  sync.RWMutex
+	queues  *connQueues  // nil while disconnected
+	session *connSession // nil while disconnected
+
+	// BulkIdleTimeout overrides how long an idle uncompressed bulk WebSocket stays open
+	// before closing cleanly (default 60 s). Tests shorten it.
+	BulkIdleTimeout time.Duration
 
 	// xfer holds this daemon's transfers in flight (SYR-M32P9): prepared outbox
 	// entries, expected transfers, relay sinks and sources.
@@ -98,16 +103,18 @@ type Daemon struct {
 	// stopRun ends Run so the update can restart the process.
 	upd            updater
 	agentUpd       agentUpdater
-	guestStreams   guestBinaryStreams
 	restartCtx     RestartContext
 	pendingRestart *selfupdate.Restarter
 	stopRun        context.CancelFunc
 
 	// handlers routes the hub's messages to the factory domains' syred sides, which
 	// register with it (daemon_modules.go): pipeline runs, artifact uploads, deploys.
-	handlers  hublink.Registry
-	pipelines *wpipeline.Module
-	blobs     *wblob.Uploader
+	handlers     hublink.Registry
+	streams      *bulkstream.Endpoint
+	streamLinkMu sync.Mutex
+	streamPeer   daemonStreamPeer
+	pipelines    *wpipeline.Module
+	blobs        *wblob.Uploader
 	// downloads fetches blobs from the hub's blob store (a deploy's artifacts).
 	downloads *wblob.Downloader
 	// snapshots sends chat turns' snapshots to the hub and serves its pulls and restores.
@@ -979,23 +986,6 @@ func (d *Daemon) handleControlMessage(daemonCtx context.Context, env protocol.En
 		return
 	}
 	d.handlers.Dispatch(daemonCtx, env)
-}
-
-func (d *Daemon) handleFileUpload(req protocol.FileUploadRequest) protocol.FileUploadResult {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(req.DataBase64))
-	if err != nil {
-		return protocol.FileUploadResult{OK: false, Error: "invalid base64 payload"}
-	}
-	savedPath, err := SaveScratchAttachment("", req.SessionID, req.Filename, raw)
-	if err != nil {
-		return protocol.FileUploadResult{OK: false, Error: err.Error()}
-	}
-	return protocol.FileUploadResult{
-		OK:         true,
-		RemotePath: savedPath,
-		Filename:   SanitizeAttachmentFilename(req.Filename),
-		Size:       int64(len(raw)),
-	}
 }
 
 func (d *Daemon) handleCheckoutScan(req protocol.CheckoutScanRequest) protocol.CheckoutScanResult {

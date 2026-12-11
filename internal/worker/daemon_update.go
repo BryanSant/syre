@@ -1,11 +1,9 @@
 package worker
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 
 	"path/filepath"
@@ -29,15 +27,12 @@ import (
 // carries it, and the machine never needs the internet), stops its sessions cleanly,
 // reports what it interrupted, swaps its binary and restarts on it.
 
-// updateChunkSize is how much one chunk request asks for.
-const updateChunkSize = 1 << 20
-
-// updateChunkTimeout bounds the wait for one chunk.
-const updateChunkTimeout = 60 * time.Second
-
 // defaultUpdateGrace is how long a cancelled turn may take to end before its agent is
 // killed.
 const defaultUpdateGrace = 10 * time.Second
+
+// updateDownloadTimeout bounds pulling the release archive from the hub.
+const updateDownloadTimeout = 10 * time.Minute
 
 // updateExe and checkUpdateBinary are replaced by tests (which must never replace the
 // test binary or run the fake one).
@@ -50,7 +45,6 @@ var (
 type updater struct {
 	mu          sync.Mutex
 	version     string // the update in progress ("" when none)
-	chunks      chan protocol.WorkerUpdateChunk
 	confirmOnce sync.Once
 }
 
@@ -100,28 +94,12 @@ func isDirWritable(dir string) bool {
 }
 
 func (d *Daemon) handleUpdateMessage(env protocol.Envelope) bool {
-	switch env.Type {
-	case protocol.MsgWorkerUpdate:
+	if env.Type == protocol.MsgWorkerUpdate {
 		req, err := protocol.DecodePayload[protocol.WorkerUpdate](env)
 		if err != nil {
 			return true
 		}
 		d.startUpdate(req)
-		return true
-	case protocol.MsgWorkerUpdateChunk:
-		c, err := protocol.DecodePayload[protocol.WorkerUpdateChunk](env)
-		if err != nil {
-			return true
-		}
-		d.upd.mu.Lock()
-		ch, ver := d.upd.chunks, d.upd.version
-		d.upd.mu.Unlock()
-		if ch != nil && c.Version == ver {
-			select {
-			case ch <- c:
-			default:
-			}
-		}
 		return true
 	}
 	return false
@@ -140,7 +118,6 @@ func (d *Daemon) startUpdate(req protocol.WorkerUpdate) {
 		return
 	}
 	d.upd.version = req.Version
-	d.upd.chunks = make(chan protocol.WorkerUpdateChunk, 1)
 	d.upd.mu.Unlock()
 	go func() {
 		err := d.runUpdate(req)
@@ -155,7 +132,7 @@ func (d *Daemon) startUpdate(req protocol.WorkerUpdate) {
 		d.logger.Warn("self-update failed", "version", req.Version, "err", err)
 		d.sendUpdateStatus(protocol.WorkerUpdateStatus{Version: req.Version, State: state, Error: err.Error()})
 		d.upd.mu.Lock()
-		d.upd.version, d.upd.chunks = "", nil
+		d.upd.version = ""
 		d.upd.mu.Unlock()
 	}()
 }
@@ -372,81 +349,34 @@ func checkNewBinary(bin, version string) error {
 	return nil
 }
 
-// downloadUpdate pulls the archive from the hub in chunks, hashing on the way.
+// downloadUpdate pulls the archive from the hub over the uncompressed bulk stream
+// channel, hashing on the way.
 func (d *Daemon) downloadUpdate(req protocol.WorkerUpdate, hash, dst string) error {
-	d.upd.mu.Lock()
-	ch := d.upd.chunks
-	d.upd.mu.Unlock()
-	pr, pw := io.Pipe()
-	errc := make(chan error, 1)
-	go func() {
-		err := release.WriteVerified(pr, req.Size, hash, dst, nil)
-		// A writer that stops early leaves the chunk loop blocked in a pipe write:
-		// closing the read side ends it.
-		pr.CloseWithError(cmp.Or(err, io.ErrClosedPipe))
-		errc <- err
-	}()
-	var off int64
-	lastReport := time.Time{}
-	fail := func(err error) error {
-		pw.CloseWithError(err)
-		// The writer fails on err itself; anything else it hit is reported too.
-		if werr := <-errc; werr != nil && !errors.Is(werr, err) {
-			return errors.Join(err, werr)
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), updateDownloadTimeout)
+	defer cancel()
+	ready, body, err := d.pullStream(ctx, protocol.StreamOpen{
+		Kind:    protocol.StreamKindWorkerUpdate,
+		Version: req.Version,
+		Archive: req.Archive,
+	}, req.Size)
+	if err != nil {
 		return err
 	}
-	for {
-		var c protocol.WorkerUpdateChunk
-		got := false
-		for attempt := 0; attempt < 3 && !got; attempt++ {
-			d.sendJSON(protocol.MsgWorkerUpdateChunkRequest, protocol.WorkerUpdateChunkRequest{
-				Version: req.Version, Archive: req.Archive, Offset: off, Length: updateChunkSize,
-			})
-			t := time.NewTimer(updateChunkTimeout)
-		wait:
-			for {
-				select {
-				case c = <-ch:
-					if c.Offset != off {
-						continue wait // a late answer to an earlier request
-					}
-					got = true
-					break wait
-				case <-t.C:
-					break wait
-				}
-			}
-			t.Stop()
-		}
-		if !got {
-			return fail(errors.New("the hub stopped sending the update"))
-		}
-		if c.Error != "" {
-			return fail(errors.New(c.Error))
-		}
-		if len(c.Data) > 0 {
-			if _, err := pw.Write(c.Data); err != nil {
-				return fail(err)
-			}
-			off += int64(len(c.Data))
-		}
-		if time.Since(lastReport) > 2*time.Second || c.EOF {
+	defer body.Close()
+	total := req.Size
+	if total <= 0 {
+		total = ready.Size
+	}
+	lastReport := time.Time{}
+	progress := func(done, tot int64) {
+		if time.Since(lastReport) > 2*time.Second || (tot > 0 && done >= tot) {
 			lastReport = time.Now()
-			d.sendUpdateStatus(protocol.WorkerUpdateStatus{Version: req.Version, State: protocol.UpdateStateDownloading, Done: off, Total: req.Size})
-		}
-		if c.EOF {
-			break
-		}
-		if len(c.Data) == 0 {
-			return fail(errors.New("the hub sent an empty update chunk"))
-		}
-		if req.Size > 0 && off > req.Size {
-			return fail(errors.New("the update is larger than announced"))
+			d.sendUpdateStatus(protocol.WorkerUpdateStatus{
+				Version: req.Version, State: protocol.UpdateStateDownloading, Done: done, Total: tot,
+			})
 		}
 	}
-	pw.Close()
-	return <-errc
+	return release.WriteVerified(body, total, hash, dst, progress)
 }
 
 // stopForUpdate cancels every running turn with the agent's own interrupt, waits up to

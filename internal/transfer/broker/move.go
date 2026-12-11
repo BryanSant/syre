@@ -243,7 +243,13 @@ func (m *move) peerLine(ctx context.Context) error {
 
 // grant authorizes the transfer and hands the grant to the receiver.
 func (m *move) grant(ctx context.Context) error {
-	sg, g, err := m.s.Authorize(ctx, GrantRequest{From: m.from, To: m.to, Kind: m.res.Kind, MaxBytes: max(m.prep.Bytes, 1)})
+	var enc protocol.TransferEncoding
+	if m.prep.Incompressible {
+		enc = protocol.TransferEncodingNone
+	}
+	sg, g, err := m.s.Authorize(ctx, GrantRequest{
+		From: m.from, To: m.to, Kind: m.res.Kind, Encoding: enc, MaxBytes: max(m.prep.Bytes, 1),
+	})
 	if err != nil {
 		return err
 	}

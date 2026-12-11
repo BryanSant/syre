@@ -10,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/gitutil"
 
+	"github.com/BryanSant/syre/internal/protocol"
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
 	wcheck "github.com/BryanSant/syre/internal/worker/check"
 	"github.com/BryanSant/syre/internal/worker/container"
@@ -89,20 +90,28 @@ func (h runbookHost) Refusal(work string) string { return h.d.admissionRefusal(w
 
 // hubLink is one hub connection as a domain streaming frames sees it.
 type hubLink struct {
-	q    *connQueues
-	done <-chan struct{}
+	d  *Daemon
+	hc *connSession
 }
 
 func (l hubLink) Push(msgType websocket.MessageType, data []byte) bool {
 	select {
-	case <-l.done:
+	case <-l.hc.connCtx.Done():
 		return false
 	default:
 	}
-	return l.q.push(outboundMsg{msgType: msgType, data: data})
+	return l.hc.queues.push(outboundMsg{msgType: msgType, data: data})
 }
 
-func (l hubLink) Done() <-chan struct{} { return l.done }
+func (l hubLink) PushBulk(ctx context.Context, frame []byte) error {
+	return l.d.sendBulkFrame(ctx, l.hc, frame)
+}
+
+func (l hubLink) Compresses() bool {
+	return protocol.LinkCompresses(l.hc.peer.transport)
+}
+
+func (l hubLink) Done() <-chan struct{} { return l.hc.connCtx.Done() }
 
 var _ hublink.Link = hubLink{}
 

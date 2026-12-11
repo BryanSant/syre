@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/BryanSant/syre/internal/fleetupdate"
+	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
 )
@@ -66,19 +67,36 @@ func TestUpdateMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Pull the archive the way syred does.
+	// Pull the archive the way syred does: stream.open over control, binary frames over bulk.
+	streamID := ids.UUID()
+	fw.send(protocol.MsgStreamOpen, protocol.StreamOpen{
+		ID: streamID, Kind: protocol.StreamKindWorkerUpdate, Version: req.Version, Archive: req.Archive,
+	})
+	ready, err := protocol.DecodePayload[protocol.StreamReady](fw.expect(protocol.MsgStreamReady, 5*time.Second))
+	if err != nil || !ready.OK {
+		t.Fatalf("stream.ready: %v %+v", err, ready)
+	}
+	if ready.Encoding != protocol.TransferEncodingNone {
+		t.Fatalf("compressed archive encoding = %q, want %q", ready.Encoding, protocol.TransferEncodingNone)
+	}
 	var got bytes.Buffer
 	for {
-		fw.send(protocol.MsgWorkerUpdateChunkRequest, protocol.WorkerUpdateChunkRequest{Version: req.Version, Archive: req.Archive, Offset: int64(got.Len()), Length: 1 << 20})
-		c, err := protocol.DecodePayload[protocol.WorkerUpdateChunk](fw.expect(protocol.MsgWorkerUpdateChunk, 5*time.Second))
-		if err != nil || c.Error != "" {
-			t.Fatalf("chunk: %v %s", err, c.Error)
-		}
-		got.Write(c.Data)
-		if c.EOF {
-			break
+		select {
+		case raw := <-fw.binary:
+			id, seq, flags, data, derr := protocol.DecodeStreamData(raw)
+			if derr != nil || id != streamID {
+				t.Fatalf("stream frame: %v id=%q", derr, id)
+			}
+			got.Write(data)
+			fw.send(protocol.MsgStreamAck, protocol.StreamAck{ID: streamID, Seq: seq})
+			if flags&protocol.StreamFlagEOF != 0 {
+				goto done
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for update stream frames")
 		}
 	}
+done:
 	sum := sha256.Sum256(got.Bytes())
 	if hex.EncodeToString(sum[:]) != sums[req.Archive] {
 		t.Fatal("the archive pulled over the link does not match SHA256SUMS")

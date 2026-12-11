@@ -511,6 +511,63 @@ func (a *attacher) attachOnce(ctx context.Context, w store.Worker) (up bool, err
 	return true, linkError(conn, errors.New("link closed"))
 }
 
+// dialBulk opens an on-demand uncompressed bulk WebSocket to an attached (ssh, local, or
+// guest) worker's local socket at protocol.BulkAttachPath, bound to token.
+func (a *attacher) dialBulk(ctx context.Context, workerID, token string) (*websocket.Conn, io.Closer, error) {
+	w, err := a.s.store.GetWorker(ctx, workerID)
+	if err != nil {
+		return nil, nil, err
+	}
+	t := transportForWorker(w)
+	var conn net.Conn
+	switch {
+	case t == TransportSSH:
+		key := a.s.hubKeyPath()
+		if key == "" {
+			return nil, nil, errors.New("the hub has no SSH key")
+		}
+		conn, err = a.dialSSH(ctx, w.SSHTarget, key, w.ID)
+	case w.Launch == store.LaunchGuest:
+		conn, err = a.dialGuest(ctx, w)
+	default:
+		conn, err = a.dialLocal(ctx, w.ID)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	hubID, err := a.s.hubID(ctx)
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, err
+	}
+	var once sync.Once
+	hc := &http.Client{Transport: &http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			var c net.Conn
+			once.Do(func() { c = conn })
+			if c == nil {
+				return nil, errors.New("the bulk link carries one connection")
+			}
+			return c, nil
+		},
+		DisableKeepAlives: true,
+	}}
+	ws, _, err := websocket.Dial(ctx, "ws://syred"+protocol.BulkAttachPath, &websocket.DialOptions{
+		HTTPClient: hc,
+		HTTPHeader: http.Header{
+			protocol.HubIDHeader:     []string{hubID},
+			protocol.TransportHeader: []string{t},
+			protocol.LinkTokenHeader: []string{token},
+		},
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, linkError(conn, err)
+	}
+	return ws, conn, nil
+}
+
 // linkError prefers the ssh process's own message (e.g. "Permission denied
 // (publickey)") over the generic stream error it caused.
 func linkError(conn net.Conn, err error) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -332,27 +333,28 @@ func (s *Server) copyRemoteFile(ctx context.Context, sc fileScope, wk store.Work
 		_ = tmp.Close()
 		_ = os.Remove(tmp.Name())
 	}()
-	for offset := int64(0); offset < meta.Size; {
-		want := min(protocol.FileReadChunkMax, meta.Size-offset)
-		rpcCtx, cancel := context.WithTimeout(ctx, fileViewerTimeout)
-		env, err := s.hub.RequestWorker(rpcCtx, sc.workerID, protocol.MsgFSRead, protocol.FSReadRequest{
-			Path: meta.Path, Bytes: want, Offset: offset, Version: meta.Version,
-		})
-		cancel()
-		if err != nil {
-			return "", err
-		}
-		res, err := protocol.DecodePayload[protocol.FSReadResult](env)
-		if err != nil {
-			return "", err
-		}
-		if res.Code != "" || res.Version != meta.Version || int64(len(res.Data)) != want {
+	ready, body, err := s.hub.PullStream(ctx, sc.workerID, protocol.StreamOpen{
+		Kind:    protocol.StreamKindFSRead,
+		Path:    meta.Path,
+		Version: meta.Version,
+		Length:  meta.Size,
+	}, meta.Size)
+	if err != nil {
+		if ready.Code == protocol.FSReadInvalid {
 			return "", httpError{http.StatusConflict, "the file changed while it was being copied; try again"}
 		}
-		if _, err := tmp.Write(res.Data); err != nil {
-			return "", err
-		}
-		offset += want
+		return "", err
+	}
+	defer body.Close()
+	if ready.Version != meta.Version || ready.Size != meta.Size {
+		return "", httpError{http.StatusConflict, "the file changed while it was being copied; try again"}
+	}
+	n, err := io.Copy(tmp, body)
+	if err != nil {
+		return "", err
+	}
+	if n != meta.Size {
+		return "", httpError{http.StatusConflict, "the file changed while it was being copied; try again"}
 	}
 	if err := tmp.Chmod(0o444); err != nil && runtime.GOOS != "windows" {
 		return "", err

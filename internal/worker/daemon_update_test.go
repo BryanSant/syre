@@ -44,8 +44,8 @@ func publishTestRelease(t *testing.T) (*release.TestSite, release.Signed, string
 	return site, signed, filepath.Join(site.Dir, "0.6.0", release.SyredArchiveName("0.6.0", updatePlatform()))
 }
 
-// serveChunks answers the daemon's chunk requests from archive until it reports a state
-// in stopAt, which it returns.
+// serveChunks answers the daemon's worker.update stream.open from archive over the
+// uncompressed bulk channel until the daemon reports a state in stopAt.
 func serveChunks(t *testing.T, hc *hubConn, archive string, stopAt ...protocol.UpdateState) protocol.WorkerUpdateStatus {
 	t.Helper()
 	raw, err := os.ReadFile(archive)
@@ -57,13 +57,32 @@ func serveChunks(t *testing.T, hc *hubConn, archive string, stopAt ...protocol.U
 		select {
 		case env := <-hc.msgs:
 			switch env.Type {
-			case protocol.MsgWorkerUpdateChunkRequest:
-				req, _ := protocol.DecodePayload[protocol.WorkerUpdateChunkRequest](env)
-				end := min(int(req.Offset)+req.Length, len(raw))
-				hc.send(t, protocol.MsgWorkerUpdateChunk, "", protocol.WorkerUpdateChunk{
-					Version: req.Version, Archive: req.Archive, Offset: req.Offset,
-					Data: raw[req.Offset:end], EOF: end == len(raw),
+			case protocol.MsgStreamOpen:
+				open, _ := protocol.DecodePayload[protocol.StreamOpen](env)
+				if open.Kind != protocol.StreamKindWorkerUpdate {
+					continue
+				}
+				hc.send(t, protocol.MsgStreamReady, "", protocol.StreamReady{
+					ID: open.ID, OK: true, Encoding: protocol.TransferEncodingNone, Size: int64(len(raw)),
 				})
+				var seq uint64
+				for off := 0; off < len(raw); off += protocol.MaxStreamChunk {
+					end := min(off+protocol.MaxStreamChunk, len(raw))
+					seq++
+					var flags byte
+					if end == len(raw) {
+						flags = protocol.StreamFlagEOF
+					}
+					frame, ferr := protocol.EncodeStreamData(open.ID, seq, flags, raw[off:end])
+					if ferr != nil {
+						t.Fatal(ferr)
+					}
+					hc.sendBulk(t, frame)
+				}
+				if len(raw) == 0 {
+					frame, _ := protocol.EncodeStreamData(open.ID, 1, protocol.StreamFlagEOF, nil)
+					hc.sendBulk(t, frame)
+				}
 			case protocol.MsgWorkerUpdateStatus:
 				st, _ := protocol.DecodePayload[protocol.WorkerUpdateStatus](env)
 				for _, s := range stopAt {

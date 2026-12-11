@@ -1,8 +1,11 @@
 package controller
 
 import (
+	"bytes"
 	"context"
+	"io"
 
+	"github.com/BryanSant/syre/internal/bulkstream"
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/fleetupdate"
 	"github.com/BryanSant/syre/internal/fleetupdate/fleetupdatehttp"
@@ -10,6 +13,7 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 )
 
 // updatePart is the Hub state of self-update (internal/fleetupdate).
@@ -26,7 +30,7 @@ type updatePart struct {
 func (p *updatePart) init(h *Hub) {
 	p.updates = fleetupdate.New(fleetupdate.Deps{
 		Store:      h.store,
-		Links:      updateLinks{hubLinks{h.dispatch}},
+		Links:      hubLinks{h.dispatch},
 		Chats:      updateChats{h},
 		Sessions:   updateSessions{h},
 		Browsers:   updateBrowsers{h},
@@ -38,28 +42,33 @@ func (p *updatePart) init(h *Hub) {
 	h.dispatch.Handle(protocol.MsgWorkerUpdateStatus, h.onConn(func(ctx context.Context, wc *workerConn, env protocol.Envelope) {
 		h.updates.OnStatus(ctx, linkOf(wc), env)
 	}))
-	h.dispatch.Handle(protocol.MsgWorkerUpdateChunkRequest, h.onConn(func(_ context.Context, wc *workerConn, env protocol.Envelope) {
-		h.updates.OnChunkRequest(linkOf(wc), env)
-	}))
+	h.HandleStream(protocol.StreamKindWorkerUpdate, func(ctx context.Context, peer bulkstream.Peer, open protocol.StreamOpen) {
+		f, size, err := h.updates.OpenArchive(open.Version, open.Archive)
+		if err != nil {
+			bulkstream.RefuseOpen(ctx, peer, open.ID, "", err.Error())
+			return
+		}
+		defer f.Close()
+		var head []byte
+		if size > 0 {
+			buf := make([]byte, min(int64(encoding.SampleSize), size))
+			n, _ := io.ReadFull(f, buf)
+			head = buf[:n]
+		}
+		enc := bulkstream.ChooseEncoding(peer, open.Archive, head, size)
+		var src io.Reader = bytes.NewReader(head)
+		if rem := size - int64(len(head)); rem > 0 {
+			src = io.MultiReader(bytes.NewReader(head), io.LimitReader(f, rem))
+		}
+		_ = h.streams.ServePull(ctx, peer, open.ID, protocol.StreamReady{
+			Encoding: enc,
+			Size:     size,
+		}, src)
+	})
 	h.dispatch.watchAs(partUpdate, "", fleet.Watcher{
 		Linked:  h.onLinked(func(_ context.Context, wc *workerConn) { h.updates.OnWorkerHello(wc.id, wc.version) }),
 		Current: h.onCurrent(func(_ context.Context, wc *workerConn) { h.updates.OnWorkerCurrent(wc.id) }),
 	})
-}
-
-// updateLinks is hubLinks with SendOn, a send on one link that does not wait.
-type updateLinks struct{ hubLinks }
-
-// SendOn queues a message on link without waiting for room.
-func (l updateLinks) SendOn(link fleet.Link, msgType string, payload any) error {
-	wc := l.conn(link)
-	if wc == nil {
-		return fleet.ErrNoLink
-	}
-	if !l.h.sendWorkerJSON(wc, msgType, payload) {
-		return fleet.ErrBusy
-	}
-	return nil
 }
 
 // updateChats is the chat runtime as the update uses it: a turn for a chat it has read.

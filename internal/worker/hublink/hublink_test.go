@@ -13,6 +13,8 @@ import (
 type link struct{ done chan struct{} }
 
 func (link) Push(websocket.MessageType, []byte) bool { return true }
+func (link) PushBulk(context.Context, []byte) error  { return nil }
+func (link) Compresses() bool                        { return false }
 func (l link) Done() <-chan struct{}                 { return l.done }
 
 // A domain registers its message types, spooled messages, active work and link

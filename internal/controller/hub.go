@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/BryanSant/syre/internal/bulkstream"
 	"github.com/BryanSant/syre/internal/clockskew"
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/forge"
@@ -27,10 +28,13 @@ type wsFrame struct {
 }
 
 type workerConn struct {
-	id     string
-	conn   *websocket.Conn
-	sendCh chan wsFrame
-	cancel context.CancelFunc
+	id        string
+	conn      *websocket.Conn
+	sendCh    chan wsFrame
+	cancel    context.CancelFunc
+	ctx       context.Context
+	transport string
+	bulk      *bulkChannel
 
 	// mcp serves the per-chat MCP requests syred relays over this link (SYR-DTN92).
 	mcp *mcprelay.Remote
@@ -160,6 +164,7 @@ type Hub struct {
 
 	mu            sync.RWMutex
 	workers       map[string]*workerConn
+	bulkTokens    map[string]*workerConn
 	workerMetrics map[string]*protocol.WorkerMetrics
 	clients       map[*browserClient]struct{}
 	// revokedDevices are the devices DisconnectDevice closed: a socket that passed its
@@ -206,8 +211,9 @@ type Hub struct {
 
 	// dispatch is the fleet.Dispatcher the factory domains run work on machines
 	// through (fleet_dispatch.go); mods are the domains (compose.go); linkSeqs numbers
-	// the links.
+	// the links; streams is the unified binary stream endpoint (hub_stream.go).
 	dispatch *fleetDispatcher
+	streams  *bulkstream.Endpoint
 	mods     modules
 	linkSeqs atomic.Uint64
 
@@ -222,6 +228,13 @@ type Hub struct {
 	// ping after 15 s quiet, dead after 45 s silent). Tests shorten them.
 	LinkQuiet time.Duration
 	LinkDead  time.Duration
+
+	// BulkIdleTimeout overrides how long an idle uncompressed bulk WebSocket stays open
+	// before closing cleanly (default 60 s). Tests shorten it.
+	BulkIdleTimeout time.Duration
+	// bulkDial opens an uncompressed bulk WebSocket for an attached (ssh/local/guest)
+	// worker on demand (wired to Server.attach.dialBulk).
+	bulkDial func(ctx context.Context, workerID, token string) (*websocket.Conn, io.Closer, error)
 
 	// WakeGrace is how long after a detected hub wake (sleep, SIGSTOP) stale-machine and
 	// lost-task actions wait for links to re-attach (2 min); WakeWatchEvery how often the
@@ -274,6 +287,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 		store:              st,
 		logger:             logger,
 		workers:            make(map[string]*workerConn),
+		bulkTokens:         make(map[string]*workerConn),
 		workerMetrics:      make(map[string]*protocol.WorkerMetrics),
 		clients:            make(map[*browserClient]struct{}),
 		sockets:            make(map[*websocket.Conn]io.Closer),
@@ -292,6 +306,7 @@ func NewHub(st store.Store, logger *slog.Logger) *Hub {
 	// The parts register their machine messages and link hooks with the dispatcher in
 	// init, so it exists first; their order is the order their hooks run in.
 	h.dispatch = newFleetDispatcher(h)
+	h.initStreams()
 	// A linked machine's version is recorded (update) before the subscriptions it keeps
 	// start over and the agents it lacks are installed; a disconnect ends its sign-ins,
 	// kept subscriptions, install attempts, then pending adoptions. dispatch_order_test.go

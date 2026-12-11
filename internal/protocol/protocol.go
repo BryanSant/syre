@@ -82,8 +82,6 @@ const (
 	MsgFSImage            = "fs.image"
 	MsgCheckoutScan       = "git.checkout.scan"
 	MsgCheckoutScanResult = "git.checkout.scan.result"
-	MsgFileUpload         = "file.upload"
-	MsgFileUploadResult   = "file.upload.result"
 
 	// WSCloseWorkerRemoved is sent by the controller when an operator removes a machine
 	// from the fleet so syred exits cleanly instead of auto-reconnecting.
@@ -1562,18 +1560,11 @@ type FSRootsResult struct {
 	Error string   `json:"error,omitempty"`
 }
 
-// FileReadChunkMax bounds the bytes returned by one worker RPC.
-const FileReadChunkMax = 1 << 20
-
-// FSReadRequest reads Path on the worker. The read is governed by OS permissions
-// and, when configured, confined to the daemon's allowed_roots; nothing else limits
-// it. A nonzero Bytes requests original bytes at Offset for a previously inspected
-// Version.
+// FSReadRequest reads Path on the worker for metadata and redacted text preview. The
+// read is governed by OS permissions and, when configured, confined to the daemon's
+// allowed_roots. Original file bytes travel over StreamKindFSRead on the bulk channel.
 type FSReadRequest struct {
-	Path    string `json:"path"`
-	Bytes   int64  `json:"bytes,omitempty"`
-	Offset  int64  `json:"offset,omitempty"`
-	Version string `json:"version,omitempty"`
+	Path string `json:"path"`
 }
 
 // FS read failures (FSReadResult.Code, FSImageResult.Code).
@@ -1585,15 +1576,14 @@ const (
 	FSReadTooLarge = "too_large"
 )
 
-// FSReadResult describes the current file. Content is a redacted text preview
-// with a ToolFileReadMax limit. Data is present on a byte request. Version ties
-// successive byte requests to the inspected size and modification time.
+// FSReadResult describes the current file. Content is a redacted text preview with a
+// ToolFileReadMax limit. Version ties a subsequent StreamKindFSRead pull to the
+// inspected size and modification time.
 type FSReadResult struct {
 	Path      string `json:"path"`
 	MediaType string `json:"media_type,omitempty"`
 	Modified  string `json:"modified,omitempty"`
 	Version   string `json:"version,omitempty"`
-	Data      []byte `json:"data,omitempty"`
 	Content   string `json:"content,omitempty"`
 	Size      int64  `json:"size"`
 	Truncated bool   `json:"truncated"`
@@ -1652,20 +1642,6 @@ type CheckoutScanResult struct {
 	RootPath string              `json:"root_path"`
 	Matches  []CheckoutScanMatch `json:"matches"`
 	Error    string              `json:"error,omitempty"`
-}
-
-type FileUploadRequest struct {
-	SessionID  string `json:"session_id,omitempty"`
-	Filename   string `json:"filename"`
-	DataBase64 string `json:"data_base64"`
-}
-
-type FileUploadResult struct {
-	OK         bool   `json:"ok"`
-	RemotePath string `json:"remote_path,omitempty"`
-	Filename   string `json:"filename,omitempty"`
-	Size       int64  `json:"size,omitzero"`
-	Error      string `json:"error,omitempty"`
 }
 
 // IsTerminalTaskStatus reports whether a task status is final.

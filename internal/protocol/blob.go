@@ -37,10 +37,11 @@ const (
 // running there, a turn snapshot the hub asked it for): the hub accepts uploads for such
 // work only.
 type BlobPut struct {
-	ID     string `json:"id"`
-	Scope  string `json:"scope"`
-	Digest string `json:"digest"`
-	Size   int64  `json:"size"`
+	ID       string           `json:"id"`
+	Scope    string           `json:"scope"`
+	Digest   string           `json:"digest"`
+	Size     int64            `json:"size"`
+	Encoding TransferEncoding `json:"encoding,omitempty"` // "" or "none" = raw, "zstd" = zstd-compressed chunks
 }
 
 // BlobPutReady answers blob.put.
@@ -144,11 +145,13 @@ type BlobGet struct {
 	Digest string `json:"digest"`
 }
 
-// BlobGetReady answers blob.get: the blob's size, or why the hub will not send it.
+// BlobGetReady answers blob.get: the blob's decoded size and wire encoding, or why the
+// hub will not send it.
 type BlobGetReady struct {
-	ID    string `json:"id"`
-	Size  int64  `json:"size"`
-	Error string `json:"error,omitempty"`
+	ID       string           `json:"id"`
+	Size     int64            `json:"size"`
+	Encoding TransferEncoding `json:"encoding,omitempty"` // "" or "none" = raw, "zstd" = zstd-compressed frames
+	Error    string           `json:"error,omitempty"`
 }
 
 // BlobGetAck acknowledges the data frames up to Seq.

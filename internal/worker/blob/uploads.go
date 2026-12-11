@@ -27,6 +27,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 	"github.com/BryanSant/syre/internal/worker/ackwindow"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 )
@@ -295,7 +296,11 @@ func (b *Uploader) attempt(ctx context.Context, link *blobLink, scope string, a 
 		link.sendJSON(protocol.MsgBlobPutAbort, protocol.BlobPutAbort{ID: id, Error: err.Error()})
 		return err
 	}
-	if !link.sendJSON(protocol.MsgBlobPut, protocol.BlobPut{ID: id, Scope: scope, Digest: a.Digest, Size: a.Size}) {
+	enc := protocol.TransferEncodingNone
+	if link.l.Compresses() {
+		enc = encoding.ChooseFile(a.File)
+	}
+	if !link.sendJSON(protocol.MsgBlobPut, protocol.BlobPut{ID: id, Scope: scope, Digest: a.Digest, Size: a.Size, Encoding: enc}) {
 		return errBlobLinkGone
 	}
 	stall := time.NewTimer(blobStall)
@@ -321,43 +326,69 @@ func (b *Uploader) attempt(ctx context.Context, link *blobLink, scope string, a 
 		return abort(err)
 	}
 	defer f.Close()
-	buf := make([]byte, protocol.MaxBlobChunk)
 	var seq uint64
 	var sent int64
-	for {
-		n, rerr := io.ReadFull(f, buf)
-		if n > 0 {
+	mapWaitErr := func(err error) error {
+		var refused *blobRefused
+		switch {
+		case errors.As(err, &refused):
+			return err
+		case errors.Is(err, ackwindow.ErrGone):
+			return errBlobLinkGone
+		case errors.Is(err, ackwindow.ErrStalled):
+			return abort(errors.New("the hub stopped acknowledging the upload"))
+		}
+		return abort(err)
+	}
+	cw := &uploadChunkWriter{
+		flush: func(chunk []byte) error {
 			if err := at.win.Wait(ctx, seq, blobWindow, blobStall, link.done); err != nil {
-				var refused *blobRefused
-				switch {
-				case errors.As(err, &refused):
-					return err
-				case errors.Is(err, ackwindow.ErrGone):
-					return errBlobLinkGone
-				case errors.Is(err, ackwindow.ErrStalled):
-					return abort(errors.New("the hub stopped acknowledging the upload"))
-				}
-				return abort(err)
+				return mapWaitErr(err)
 			}
 			seq++
-			frame, err := protocol.EncodeBlobChunk(id, seq, buf[:n])
+			frame, err := protocol.EncodeBlobChunk(id, seq, chunk)
 			if err != nil {
 				return abort(err)
 			}
-			if !link.push(websocket.MessageBinary, frame) {
-				return errBlobLinkGone
+			if err := link.l.PushBulk(ctx, frame); err != nil {
+				if link.gone() || ctx.Err() == nil {
+					return errBlobLinkGone
+				}
+				return abort(err)
 			}
-			sent += int64(n)
-		}
-		if errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
-			break
-		}
-		if rerr != nil {
-			return abort(rerr)
-		}
+			sent += int64(len(chunk))
+			return nil
+		},
 	}
-	if sent != a.Size {
-		return abort(fmt.Errorf("%s changed since it was hashed (%d bytes, not %d)", a.Path, sent, a.Size))
+	ew, err := encoding.NewWriter(cw, enc, 0)
+	if err != nil {
+		return abort(err)
+	}
+	decoded, err := io.Copy(ew, f)
+	if err != nil {
+		_ = ew.Close()
+		if errors.Is(err, errBlobLinkGone) {
+			return err
+		}
+		var refused *blobRefused
+		if errors.As(err, &refused) {
+			return err
+		}
+		return err
+	}
+	if err := ew.Close(); err != nil {
+		return err
+	}
+	if err := cw.Flush(); err != nil {
+		return err
+	}
+	if decoded != a.Size {
+		return abort(fmt.Errorf("%s changed since it was hashed (%d bytes, not %d)", a.Path, decoded, a.Size))
+	}
+	// Wait for the hub to acknowledge the last chunk before sending blob.put.close on
+	// the control link so close never overtakes the final chunk on the bulk socket.
+	if err := at.win.Wait(ctx, seq, 1, blobStall, link.done); err != nil {
+		return mapWaitErr(err)
 	}
 	if !link.sendJSON(protocol.MsgBlobPutClose, protocol.BlobPutClose{ID: id, Chunks: seq, Bytes: sent}) {
 		return errBlobLinkGone
@@ -377,4 +408,37 @@ func (b *Uploader) attempt(ctx context.Context, link *blobLink, scope string, a 
 	case <-ctx.Done():
 		return abort(ctx.Err())
 	}
+}
+
+type uploadChunkWriter struct {
+	buf   []byte
+	flush func([]byte) error
+}
+
+func (w *uploadChunkWriter) Write(p []byte) (int, error) {
+	if w.buf == nil {
+		w.buf = make([]byte, 0, protocol.MaxBlobChunk)
+	}
+	total := len(p)
+	for len(p) > 0 {
+		room := protocol.MaxBlobChunk - len(w.buf)
+		take := min(room, len(p))
+		w.buf = append(w.buf, p[:take]...)
+		p = p[take:]
+		if len(w.buf) == protocol.MaxBlobChunk {
+			if err := w.Flush(); err != nil {
+				return total - len(p), err
+			}
+		}
+	}
+	return total, nil
+}
+
+func (w *uploadChunkWriter) Flush() error {
+	if len(w.buf) == 0 {
+		return nil
+	}
+	err := w.flush(w.buf)
+	w.buf = w.buf[:0]
+	return err
 }

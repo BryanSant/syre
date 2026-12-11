@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -13,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BryanSant/syre/internal/fleetupdate"
+	"github.com/BryanSant/syre/internal/bulkstream"
 	"github.com/BryanSant/syre/internal/guest"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
@@ -22,6 +23,7 @@ import (
 	"github.com/BryanSant/syre/internal/sshutil"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/syrehome"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 )
 
 // guestPart is the Hub state of launching daemons: guest discovery and bootstrap, and
@@ -40,9 +42,9 @@ func (p *guestPart) init(h *Hub) {
 	h.dispatch.Handle(protocol.MsgGuestBootstrapStage, h.onConn(func(_ context.Context, _ *workerConn, env protocol.Envelope) {
 		h.guests.onBootstrapStage(env)
 	}))
-	h.dispatch.Handle(protocol.MsgGuestBinaryRequest, h.onConn(func(ctx context.Context, wc *workerConn, env protocol.Envelope) {
-		h.goBackground(func(context.Context) { h.guests.onBinaryRequest(ctx, wc, env) })
-	}))
+	h.HandleStream(protocol.StreamKindGuestBinary, func(ctx context.Context, peer bulkstream.Peer, open protocol.StreamOpen) {
+		h.guests.serveBinaryStream(ctx, peer, open)
+	})
 }
 
 const (
@@ -129,34 +131,21 @@ func (m *guestMgr) onBootstrapStage(env protocol.Envelope) {
 	}
 }
 
-func (m *guestMgr) onBinaryRequest(ctx context.Context, wc *workerConn, env protocol.Envelope) {
-	req, err := protocol.DecodePayload[protocol.GuestBinaryRequest](env)
-	if err != nil {
-		return
-	}
-	sendErr := func(msg string) {
-		m.h.sendWorkerJSON(wc, protocol.MsgGuestBinaryChunk, protocol.GuestBinaryChunk{
-			BootstrapID: req.BootstrapID,
-			OS:          req.OS,
-			Arch:        req.Arch,
-			Offset:      req.Offset,
-			Error:       msg,
-		})
-	}
+func (m *guestMgr) serveBinaryStream(ctx context.Context, peer bulkstream.Peer, open protocol.StreamOpen) {
 	m.mu.Lock()
-	b := m.bootstraps[req.BootstrapID]
+	b := m.bootstraps[open.BootstrapID]
 	m.mu.Unlock()
 	if b == nil {
-		sendErr("bootstrap session not found")
+		bulkstream.RefuseOpen(ctx, peer, open.ID, "", "bootstrap session not found")
 		return
 	}
 
 	b.mu.Lock()
 	if !b.acquired {
-		path, cleanup, aerr := b.acquireFn(ctx, req.OS, req.Arch)
+		path, cleanup, aerr := b.acquireFn(ctx, open.OS, open.Arch)
 		if aerr != nil {
 			b.mu.Unlock()
-			sendErr(aerr.Error())
+			bulkstream.RefuseOpen(ctx, peer, open.ID, "", aerr.Error())
 			return
 		}
 		sha, herr := release.FileSHA256(path)
@@ -167,7 +156,7 @@ func (m *guestMgr) onBinaryRequest(ctx context.Context, wc *workerConn, env prot
 		if herr != nil {
 			cleanup()
 			b.mu.Unlock()
-			sendErr(herr.Error())
+			bulkstream.RefuseOpen(ctx, peer, open.ID, "", herr.Error())
 			return
 		}
 		b.acquired, b.binPath, b.binSHA, b.binSize, b.cleanup = true, path, sha, st.Size(), cleanup
@@ -175,39 +164,28 @@ func (m *guestMgr) onBinaryRequest(ctx context.Context, wc *workerConn, env prot
 	binPath, binSHA, binSize := b.binPath, b.binSHA, b.binSize
 	b.mu.Unlock()
 
-	length := req.Length
-	if length <= 0 || length > fleetupdate.ChunkMax {
-		length = fleetupdate.ChunkMax
-	}
 	f, err := os.Open(binPath)
 	if err != nil {
-		sendErr(err.Error())
+		bulkstream.RefuseOpen(ctx, peer, open.ID, "", err.Error())
 		return
 	}
 	defer f.Close()
-	if req.Offset > 0 {
-		if _, err := f.Seek(req.Offset, io.SeekStart); err != nil {
-			sendErr(err.Error())
-			return
-		}
+	var head []byte
+	if binSize > 0 {
+		buf := make([]byte, min(int64(encoding.SampleSize), binSize))
+		n, _ := io.ReadFull(f, buf)
+		head = buf[:n]
 	}
-	buf := make([]byte, length)
-	n, rerr := io.ReadFull(f, buf)
-	if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
-		sendErr(rerr.Error())
-		return
+	enc := bulkstream.ChooseEncoding(peer, binPath, head, binSize)
+	var src io.Reader = bytes.NewReader(head)
+	if rem := binSize - int64(len(head)); rem > 0 {
+		src = io.MultiReader(bytes.NewReader(head), io.LimitReader(f, rem))
 	}
-	eof := errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) || req.Offset+int64(n) >= binSize
-	m.h.sendWorkerJSON(wc, protocol.MsgGuestBinaryChunk, protocol.GuestBinaryChunk{
-		BootstrapID: req.BootstrapID,
-		OS:          req.OS,
-		Arch:        req.Arch,
-		Offset:      req.Offset,
-		TotalSize:   binSize,
-		SHA256:      binSHA,
-		Data:        buf[:n],
-		EOF:         eof,
-	})
+	_ = m.h.streams.ServePull(ctx, peer, open.ID, protocol.StreamReady{
+		Encoding: enc,
+		Size:     binSize,
+		SHA256:   binSHA,
+	}, src)
 }
 
 // detectLocalWSL returns the local Windows user's default WSL distro (Tier 0, < 1 ms).

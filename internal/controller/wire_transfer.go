@@ -76,8 +76,15 @@ func (l transferLinks) Current() []fleet.Link {
 }
 
 // Forward queues a binary frame for machine's current link, waiting for room until ctx
-// ends.
+// ends. Relay chunk frames travel over the uncompressed bulk WebSocket.
 func (l transferLinks) Forward(ctx context.Context, machine string, frame []byte) error {
+	if protocol.IsBulkFrame(frame) {
+		wc := l.h.workerConnFor(machine)
+		if wc == nil {
+			return fleet.ErrNoLink
+		}
+		return l.h.sendWorkerBulkFrame(ctx, wc, frame)
+	}
 	return l.forward(ctx, machine, wsFrame{msgType: websocket.MessageBinary, data: frame})
 }
 

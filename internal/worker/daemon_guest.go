@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/BryanSant/syre/internal/guest"
@@ -18,45 +17,6 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/scratch"
 )
-
-const (
-	guestChunkSize    = 1 << 20
-	guestChunkTimeout = 60 * time.Second
-)
-
-type guestBinaryStreams struct {
-	mu      sync.Mutex
-	streams map[string]chan protocol.GuestBinaryChunk
-}
-
-func (g *guestBinaryStreams) open(bootstrapID string) chan protocol.GuestBinaryChunk {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.streams == nil {
-		g.streams = map[string]chan protocol.GuestBinaryChunk{}
-	}
-	ch := make(chan protocol.GuestBinaryChunk, 4)
-	g.streams[bootstrapID] = ch
-	return ch
-}
-
-func (g *guestBinaryStreams) close(bootstrapID string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	delete(g.streams, bootstrapID)
-}
-
-func (g *guestBinaryStreams) deliver(c protocol.GuestBinaryChunk) {
-	g.mu.Lock()
-	ch := g.streams[c.BootstrapID]
-	g.mu.Unlock()
-	if ch != nil {
-		select {
-		case ch <- c:
-		default:
-		}
-	}
-}
 
 func (d *Daemon) handleGuestMessage(daemonCtx context.Context, env protocol.Envelope) bool {
 	switch env.Type {
@@ -76,12 +36,6 @@ func (d *Daemon) handleGuestMessage(daemonCtx context.Context, env protocol.Enve
 			return true
 		}
 		go d.handleGuestBootstrap(daemonCtx, env.ID, req)
-		return true
-
-	case protocol.MsgGuestBinaryChunk:
-		if c, err := protocol.DecodePayload[protocol.GuestBinaryChunk](env); err == nil {
-			d.guestStreams.deliver(c)
-		}
 		return true
 
 	case protocol.MsgGuestStart:
@@ -270,57 +224,24 @@ func (d *Daemon) pullGuestBinaryFromHub(ctx context.Context, bootstrapID, goos, 
 		_ = os.Remove(tmpPath)
 	}
 
-	ch := d.guestStreams.open(bootstrapID)
-	defer d.guestStreams.close(bootstrapID)
+	ready, body, err := d.pullStream(ctx, protocol.StreamOpen{
+		Kind:        protocol.StreamKindGuestBinary,
+		BootstrapID: bootstrapID,
+		OS:          goos,
+		Arch:        goarch,
+	}, 0)
+	if err != nil {
+		cleanup()
+		return nil, fmt.Errorf("hub binary transfer failed: %w", err)
+	}
+	defer body.Close()
 
 	h := sha256.New()
-	var offset int64
-	var expectedSHA string
-	for {
-		d.sendJSON(protocol.MsgGuestBinaryRequest, protocol.GuestBinaryRequest{
-			BootstrapID: bootstrapID,
-			OS:          goos,
-			Arch:        goarch,
-			Offset:      offset,
-			Length:      guestChunkSize,
-		})
-		timer := time.NewTimer(guestChunkTimeout)
-		var chunk protocol.GuestBinaryChunk
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			cleanup()
-			return nil, ctx.Err()
-		case <-timer.C:
-			cleanup()
-			return nil, fmt.Errorf("timed out waiting for guest binary chunk at offset %d", offset)
-		case chunk = <-ch:
-			timer.Stop()
-		}
-		if chunk.Error != "" {
-			cleanup()
-			return nil, fmt.Errorf("hub binary transfer failed: %s", chunk.Error)
-		}
-		if chunk.Offset != offset {
-			cleanup()
-			return nil, fmt.Errorf("unexpected chunk offset %d (want %d)", chunk.Offset, offset)
-		}
-		if chunk.SHA256 != "" {
-			expectedSHA = strings.ToLower(strings.TrimSpace(chunk.SHA256))
-		}
-		if len(chunk.Data) > 0 {
-			if _, err := tmp.Write(chunk.Data); err != nil {
-				cleanup()
-				return nil, err
-			}
-			_, _ = h.Write(chunk.Data) // a hash.Hash's Write never returns an error
-			offset += int64(len(chunk.Data))
-		}
-		if chunk.EOF {
-			break
-		}
+	if _, err := io.Copy(io.MultiWriter(tmp, h), body); err != nil {
+		cleanup()
+		return nil, fmt.Errorf("hub binary transfer failed: %w", err)
 	}
-	if expectedSHA != "" {
+	if expectedSHA := strings.ToLower(strings.TrimSpace(ready.SHA256)); expectedSHA != "" {
 		got := hex.EncodeToString(h.Sum(nil))
 		if got != expectedSHA {
 			cleanup()

@@ -14,6 +14,7 @@ func (d *Daemon) attachControlHandlers() {
 	d.attachGitHandlers()
 	d.attachCheckpointHandlers()
 	d.attachFSHandlers()
+	d.attachStreamHandlers()
 	d.attachExecHandlers()
 	d.attachMiscHandlers()
 }

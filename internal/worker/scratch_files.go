@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -121,6 +122,64 @@ func SaveScratchAttachment(baseDir, sessionID, filename string, data []byte) (st
 		return absPath, nil
 	}
 	return destPath, nil
+}
+
+// SaveScratchAttachmentStream streams r into an OS-specific scratch directory (0700 dir /
+// 0600 file), enforcing MaxAttachmentBytes without buffering the whole file in memory.
+func SaveScratchAttachmentStream(baseDir, sessionID, filename string, r io.Reader) (savedPath, safeName string, size int64, err error) {
+	dir := strings.TrimSpace(baseDir)
+	if dir == "" {
+		dir = attachmentsDir()
+	}
+	if err := ensurePrivateDir(dir); err != nil {
+		fallback := filepath.Join(os.TempDir(), scratchDirName())
+		if fErr := ensurePrivateDir(fallback); fErr != nil {
+			return "", "", 0, fmt.Errorf("create scratch dir: %w", err)
+		}
+		dir = fallback
+	}
+	PruneScratchAttachments(dir, AttachmentTTL)
+
+	safeName = SanitizeAttachmentFilename(filename)
+	var rnd [4]byte
+	_, _ = rand.Read(rnd[:])
+	prefix := fmt.Sprintf("%d-%s", time.Now().UTC().Unix(), hex.EncodeToString(rnd[:]))
+	if sid := SanitizeAttachmentFilename(sessionID); sid != "" && sid != "attachment.bin" {
+		if len(sid) > 12 {
+			sid = sid[:12]
+		}
+		prefix = sid + "-" + prefix
+	}
+	destPath := filepath.Join(dir, prefix+"-"+safeName)
+	f, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", "", 0, fmt.Errorf("create scratch attachment: %w", err)
+	}
+	kept := false
+	defer func() {
+		if !kept {
+			_ = f.Close()
+			_ = os.Remove(destPath)
+		}
+	}()
+	n, err := io.Copy(f, io.LimitReader(r, MaxAttachmentBytes+1))
+	if err != nil {
+		return "", "", 0, fmt.Errorf("write scratch attachment: %w", err)
+	}
+	if n == 0 {
+		return "", "", 0, fmt.Errorf("attachment is empty")
+	}
+	if n > MaxAttachmentBytes {
+		return "", "", 0, fmt.Errorf("attachment exceeds maximum size of %d bytes", MaxAttachmentBytes)
+	}
+	if err := f.Close(); err != nil {
+		return "", "", 0, fmt.Errorf("close scratch attachment: %w", err)
+	}
+	kept = true
+	if absPath, aerr := filepath.Abs(destPath); aerr == nil {
+		return absPath, safeName, n, nil
+	}
+	return destPath, safeName, n, nil
 }
 
 // PruneScratchAttachments removes attachment files older than maxAge inside baseDir.

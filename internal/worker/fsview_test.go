@@ -260,15 +260,13 @@ func TestFSReadFileTypesAndOriginalBytes(t *testing.T) {
 				meta.Size != int64(len(tc.data)) || meta.Modified == "" || meta.Version == "" {
 				t.Fatalf("unexpected metadata: %+v", meta)
 			}
-			req.Bytes, req.Offset, req.Version = 2, 1, meta.Version
-			if chunk := fsRead(req, nil); chunk.Code != "" || string(chunk.Data) != tc.data[1:3] {
-				t.Fatalf("unexpected chunk: %+v", chunk)
-			}
+			// Modifying the file changes its version so a subsequent stream pull detects it.
 			if err := os.WriteFile(path, []byte(tc.data+"more"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if chunk := fsRead(req, nil); chunk.Code == "" || len(chunk.Data) != 0 {
-				t.Fatalf("served changed file: %+v", chunk)
+			after := fsRead(req, nil)
+			if after.Version == meta.Version || after.Size != int64(len(tc.data)+4) {
+				t.Fatalf("version did not advance after edit: before=%+v after=%+v", meta, after)
 			}
 		})
 	}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,13 +38,20 @@ type fakeHub struct {
 	// blobs, when set, answers blob uploads like the hub's blob store; their messages
 	// and chunk frames do not reach the connection's msgs.
 	blobs *fakeBlobSink
+
+	mu      sync.Mutex
+	curConn *hubConn
 }
 
-// hubConn is one accepted worker connection with its decoded text envelopes.
+// hubConn is one accepted worker connection with its decoded text envelopes and optional
+// on-demand bulk WebSocket.
 type hubConn struct {
-	conn *websocket.Conn
-	msgs chan protocol.Envelope
-	done chan struct{}
+	conn      *websocket.Conn
+	msgs      chan protocol.Envelope
+	done      chan struct{}
+	bulkMu    sync.Mutex
+	bulk      *websocket.Conn
+	bulkReady chan struct{}
 }
 
 func newFakeHub(t *testing.T) *fakeHub {
@@ -55,12 +63,46 @@ func newFakeHub(t *testing.T) *fakeHub {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		if r.URL.Path == protocol.BulkWorkerPath {
+			c, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+			if err != nil {
+				return
+			}
+			defer c.CloseNow()
+			c.SetReadLimit(64 << 20)
+			h.mu.Lock()
+			hc := h.curConn
+			h.mu.Unlock()
+			if hc == nil {
+				return
+			}
+			hc.bulkMu.Lock()
+			hc.bulk = c
+			select {
+			case <-hc.bulkReady:
+			default:
+				close(hc.bulkReady)
+			}
+			hc.bulkMu.Unlock()
+			for {
+				typ, data, err := c.Read(context.Background())
+				if err != nil {
+					return
+				}
+				if typ == websocket.MessageBinary && h.blobs != nil && protocol.IsBlobChunk(data) {
+					h.blobs.chunk(hc.conn, data)
+				}
+			}
+		}
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
 		}
 		c.SetReadLimit(64 << 20)
-		hc := &hubConn{conn: c, msgs: make(chan protocol.Envelope, 1024), done: make(chan struct{})}
+		hc := &hubConn{conn: c, msgs: make(chan protocol.Envelope, 1024), done: make(chan struct{}), bulkReady: make(chan struct{})}
+		h.mu.Lock()
+		h.curConn = hc
+		h.mu.Unlock()
 		h.conns <- hc
 		defer close(hc.done)
 		if h.silent.Load() {
@@ -105,8 +147,13 @@ func newFakeHub(t *testing.T) *fakeHub {
 				if h.blobs != nil && h.blobs.handle(c, env) {
 					continue
 				}
-				if env.Type == protocol.MsgWorkerHello && !h.noResume.Load() {
-					h.resume(c, env)
+				if env.Type == protocol.MsgWorkerHello {
+					if !h.noResume.Load() {
+						h.resume(c, env)
+					}
+					if raw, err := protocol.NewEnvelope(protocol.MsgBulkReady, "", protocol.BulkReadyPayload{Token: "fake-bulk-token"}); err == nil {
+						_ = c.Write(context.Background(), websocket.MessageText, raw)
+					}
 				}
 				if env.Seq != 0 {
 					for {
@@ -171,6 +218,28 @@ func (c *hubConn) send(t *testing.T, msgType, id string, payload any) {
 	}
 	if err := c.conn.Write(context.Background(), websocket.MessageText, raw); err != nil {
 		t.Fatalf("hub write %s: %v", msgType, err)
+	}
+}
+
+func (c *hubConn) sendBulk(t *testing.T, frame []byte) {
+	t.Helper()
+	c.bulkMu.Lock()
+	bc := c.bulk
+	ready := c.bulkReady
+	c.bulkMu.Unlock()
+	if bc == nil {
+		c.send(t, protocol.MsgBulkDial, "", struct{}{})
+		select {
+		case <-ready:
+			c.bulkMu.Lock()
+			bc = c.bulk
+			c.bulkMu.Unlock()
+		case <-time.After(10 * time.Second):
+			t.Fatal("worker never connected bulk channel to fake hub")
+		}
+	}
+	if err := bc.Write(context.Background(), websocket.MessageBinary, frame); err != nil {
+		t.Fatalf("hub bulk write: %v", err)
 	}
 }
 

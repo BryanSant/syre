@@ -16,6 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/githost"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/secrets"
@@ -95,6 +96,9 @@ func newTestHubAt(t *testing.T, dbPath string) *testHub {
 		}
 		h.ServeWorkerConn(withWorkerLoopback(r.Context(), auth.IsLoopbackRemote(r)), conn, raw)
 	})
+	mux.HandleFunc(protocol.BulkWorkerPath, func(w http.ResponseWriter, r *http.Request) {
+		h.HandleWorkerBulkUpgrade(w, r, machineauth.Bound{}, false)
+	})
 	mux.HandleFunc("/ws/client", func(w http.ResponseWriter, r *http.Request) {
 		conn, raw, err := acceptWebSocket(w, r, nil)
 		if err != nil {
@@ -150,6 +154,15 @@ type fakeWorker struct {
 	// the hub's mcp.* frames.
 	relayMu sync.Mutex
 	relay   *mcprelay.Local
+
+	// bulk holds the fakeWorker's optional uncompressed bulk WebSocket (opened on demand
+	// on MsgBulkDial or sendBulk).
+	wsPath    string
+	bulkURL   string
+	bulkMu    sync.Mutex
+	bulkToken string
+	bulkReady chan struct{}
+	bulkConn  *websocket.Conn
 }
 
 func testWorkerInfo(id, name string) protocol.WorkerInfo {
@@ -245,7 +258,18 @@ func (th *testHub) dialPeer(t *testing.T, path string, paused bool) *fakeWorker 
 		t.Fatal(err)
 	}
 	conn.SetReadLimit(20 * 1024 * 1024)
-	fw := &fakeWorker{t: t, conn: conn, ctx: ctx, cancel: cancel, frames: make(chan protocol.Envelope, 1024), binary: make(chan []byte, 256), done: make(chan struct{})}
+	fw := &fakeWorker{
+		t:         t,
+		conn:      conn,
+		ctx:       ctx,
+		cancel:    cancel,
+		frames:    make(chan protocol.Envelope, 1024),
+		binary:    make(chan []byte, 256),
+		done:      make(chan struct{}),
+		wsPath:    path,
+		bulkURL:   protocol.BulkURL(th.wsURL(path)),
+		bulkReady: make(chan struct{}),
+	}
 	if paused {
 		fw.startRead = make(chan struct{})
 	}
@@ -275,6 +299,22 @@ func (th *testHub) dialPeer(t *testing.T, path string, paused bool) *fakeWorker 
 			}
 			env, err := protocol.DecodeEnvelope(data)
 			if err != nil {
+				continue
+			}
+			if env.Type == protocol.MsgBulkReady {
+				if p, perr := protocol.DecodePayload[protocol.BulkReadyPayload](env); perr == nil && p.Token != "" {
+					fw.bulkMu.Lock()
+					first := fw.bulkToken == ""
+					fw.bulkToken = p.Token
+					fw.bulkMu.Unlock()
+					if first {
+						close(fw.bulkReady)
+					}
+				}
+				continue
+			}
+			if env.Type == protocol.MsgBulkDial {
+				go func() { _, _ = fw.ensureBulk() }()
 				continue
 			}
 			fw.relayMu.Lock()
@@ -464,4 +504,82 @@ func (fw *fakeWorker) mcpURL(srv protocol.AgentMCPServer) string {
 		fw.t.Fatal(err)
 	}
 	return base + srv.URL
+}
+
+// ensureBulk opens fw's uncompressed bulk WebSocket on demand (and reads its binary
+// frames into fw.binary).
+func (fw *fakeWorker) ensureBulk() (*websocket.Conn, error) {
+	fw.bulkMu.Lock()
+	if fw.bulkConn != nil {
+		bc := fw.bulkConn
+		fw.bulkMu.Unlock()
+		return bc, nil
+	}
+	fw.bulkMu.Unlock()
+	select {
+	case <-fw.bulkReady:
+	case <-fw.ctx.Done():
+		return nil, fw.ctx.Err()
+	case <-time.After(5 * time.Second):
+		return nil, context.DeadlineExceeded
+	}
+	fw.bulkMu.Lock()
+	if fw.bulkConn != nil {
+		bc := fw.bulkConn
+		fw.bulkMu.Unlock()
+		return bc, nil
+	}
+	tok := fw.bulkToken
+	fw.bulkMu.Unlock()
+	bc, _, err := websocket.Dial(fw.ctx, fw.bulkURL, &websocket.DialOptions{
+		HTTPHeader:      http.Header{protocol.LinkTokenHeader: []string{tok}},
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		return nil, err
+	}
+	bc.SetReadLimit(2 << 20)
+	fw.bulkMu.Lock()
+	if fw.bulkConn != nil {
+		existing := fw.bulkConn
+		fw.bulkMu.Unlock()
+		_ = bc.CloseNow()
+		return existing, nil
+	}
+	fw.bulkConn = bc
+	fw.bulkMu.Unlock()
+	go func() {
+		defer func() {
+			fw.bulkMu.Lock()
+			if fw.bulkConn == bc {
+				fw.bulkConn = nil
+			}
+			fw.bulkMu.Unlock()
+			_ = bc.CloseNow()
+		}()
+		for {
+			mt, data, err := bc.Read(fw.ctx)
+			if err != nil {
+				return
+			}
+			if mt == websocket.MessageBinary {
+				select {
+				case fw.binary <- data:
+				default:
+				}
+			}
+		}
+	}()
+	return bc, nil
+}
+
+func (fw *fakeWorker) sendBulk(frame []byte) {
+	fw.t.Helper()
+	bc, err := fw.ensureBulk()
+	if err != nil {
+		fw.t.Fatalf("fakeWorker dial bulk: %v", err)
+	}
+	if err := bc.Write(fw.ctx, websocket.MessageBinary, frame); err != nil {
+		fw.t.Fatalf("fakeWorker bulk write: %v", err)
+	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -341,54 +340,34 @@ func (u *Service) UpdateNow(ctx context.Context) {
 	u.advanceMachines(ctx)
 }
 
-// OnChunkRequest serves archive bytes to a syred pulling its update, replying on the
-// link the request came on.
-func (u *Service) OnChunkRequest(from fleet.Link, env protocol.Envelope) {
-	req, err := protocol.DecodePayload[protocol.WorkerUpdateChunkRequest](env)
-	if err != nil {
-		return
-	}
-	reply := protocol.WorkerUpdateChunk{Version: req.Version, Archive: req.Archive, Offset: req.Offset}
+// OpenArchive opens a staged release archive for streaming over the bulk channel. The
+// caller closes the returned file.
+func (u *Service) OpenArchive(version, archive string) (*os.File, int64, error) {
 	u.mu.Lock()
 	s := u.staged
 	u.mu.Unlock()
 	path := ""
-	if s != nil && s.version == req.Version {
+	if s != nil && s.version == version {
 		for _, p := range s.archives {
-			if filepath.Base(p) == req.Archive {
+			if filepath.Base(p) == archive {
 				path = p
 				break
 			}
 		}
 	}
 	if path == "" {
-		reply.Error = "the hub has no staged " + req.Archive
-		_ = u.links.SendOn(from, protocol.MsgWorkerUpdateChunk, reply)
-		return
-	}
-	n := req.Length
-	if n <= 0 || n > ChunkMax {
-		n = ChunkMax
+		return nil, 0, fmt.Errorf("the hub has no staged %s", archive)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		reply.Error = err.Error()
-		_ = u.links.SendOn(from, protocol.MsgWorkerUpdateChunk, reply)
-		return
+		return nil, 0, err
 	}
-	defer f.Close()
-	buf := make([]byte, n)
-	got, rerr := f.ReadAt(buf, req.Offset)
-	reply.Data = buf[:got]
-	if errors.Is(rerr, io.EOF) {
-		reply.EOF = true
-	} else if rerr != nil {
-		reply.Error = rerr.Error()
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, 0, err
 	}
-	if fi, err := f.Stat(); err == nil && req.Offset+int64(got) >= fi.Size() {
-		reply.EOF = true
-	}
-	_ = u.links.SendOn(from, protocol.MsgWorkerUpdateChunk, reply)
+	return f, fi.Size(), nil
 }
 
 // OnStatus applies the update report of the syred on link from.

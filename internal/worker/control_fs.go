@@ -7,14 +7,13 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-// attachFSHandlers registers the filesystem messages: list, roots, read, image, upload
-// and artifact fetch. Each answers from its own goroutine.
+// attachFSHandlers registers the filesystem messages: list, roots, read, image and
+// artifact fetch. Each answers from its own goroutine.
 func (d *Daemon) attachFSHandlers() {
 	d.handlers.Handle(protocol.MsgFSList, d.recvFSList)
 	d.handlers.Handle(protocol.MsgFSRoots, d.recvFSRoots)
 	d.handlers.Handle(protocol.MsgFSRead, d.recvFSRead)
 	d.handlers.Handle(protocol.MsgFSImage, d.recvFSImage)
-	d.handlers.Handle(protocol.MsgFileUpload, d.recvFileUpload)
 	d.handlers.Handle(protocol.MsgArtifactFetch, d.recvArtifactFetch)
 }
 
@@ -59,17 +58,6 @@ func (d *Daemon) recvFSImage(_ context.Context, env protocol.Envelope) {
 	}
 	go func(reqID string, req protocol.FSImageRequest) {
 		d.sendJSONWithID(protocol.MsgFSImage, reqID, fsImage(req, d.cfg.AllowedRoots))
-	}(env.ID, p)
-}
-
-// recvFileUpload saves an uploaded attachment to the session's scratch folder.
-func (d *Daemon) recvFileUpload(_ context.Context, env protocol.Envelope) {
-	p, err := protocol.DecodePayload[protocol.FileUploadRequest](env)
-	if err != nil {
-		return
-	}
-	go func(reqID string, req protocol.FileUploadRequest) {
-		d.sendJSONWithID(protocol.MsgFileUploadResult, reqID, d.handleFileUpload(req))
 	}(env.ID, p)
 }
 

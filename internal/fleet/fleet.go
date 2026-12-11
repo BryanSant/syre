@@ -40,8 +40,9 @@ type Machine struct {
 // Link is one connection of a machine to the hub. A machine that reconnects gets a new
 // Link (Seq differs), so state kept per link (an upload in progress) ends with it.
 type Link struct {
-	Machine string
-	Seq     uint64
+	Machine    string
+	Seq        uint64
+	Compresses bool // true on WAN/SSH links where selective zstd on bulk payloads helps
 }
 
 // Handler handles one message a machine sent on link. Spooled messages (step reports,

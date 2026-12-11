@@ -14,11 +14,6 @@ const (
 	// MsgGuestBootstrapResult (host syred → hub): final outcome of guest bootstrap.
 	MsgGuestBootstrapResult = "guest.bootstrap.result"
 
-	// MsgGuestBinaryRequest (host syred → hub): pull a chunk of the guest syred binary.
-	MsgGuestBinaryRequest = "guest.binary.req"
-	// MsgGuestBinaryChunk (hub → host syred): chunk of the guest syred binary.
-	MsgGuestBinaryChunk = "guest.binary.chunk"
-
 	// MsgGuestStart / MsgGuestStop / MsgGuestRemove (hub → host syred): guest lifecycle.
 	MsgGuestStart        = "guest.start"
 	MsgGuestStartResult  = "guest.start.result"
@@ -116,28 +111,6 @@ type GuestBootstrapResult struct {
 	ServiceMode    string `json:"service_mode,omitempty"`
 	HooksInstalled bool   `json:"hooks_installed,omitzero"`
 	Error          string `json:"error,omitempty"`
-}
-
-// GuestBinaryRequest is the payload of MsgGuestBinaryRequest.
-type GuestBinaryRequest struct {
-	BootstrapID string `json:"bootstrap_id"`
-	OS          string `json:"os"`
-	Arch        string `json:"arch"`
-	Offset      int64  `json:"offset"`
-	Length      int    `json:"length"`
-}
-
-// GuestBinaryChunk is the payload of MsgGuestBinaryChunk.
-type GuestBinaryChunk struct {
-	BootstrapID string `json:"bootstrap_id"`
-	OS          string `json:"os"`
-	Arch        string `json:"arch"`
-	Offset      int64  `json:"offset"`
-	TotalSize   int64  `json:"total_size,omitzero"`
-	SHA256      string `json:"sha256,omitempty"`
-	Data        []byte `json:"data,omitempty"`
-	EOF         bool   `json:"eof,omitzero"`
-	Error       string `json:"error,omitempty"`
 }
 
 // GuestActionRequest is the payload of MsgGuestStart, MsgGuestStop, MsgGuestRemove and

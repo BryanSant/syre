@@ -34,9 +34,15 @@ type Sender interface {
 
 // Link is one hub link as a domain streaming frames sees it.
 type Link interface {
-	// Push queues a message (a JSON envelope or a binary frame) on the link; false when
-	// the link is gone.
+	// Push queues a control message (JSON envelope or non-bulk frame) on the link; false
+	// when the link is gone.
 	Push(msgType websocket.MessageType, data []byte) bool
+	// PushBulk sends a binary bulk frame over the link's uncompressed bulk channel,
+	// opening it on demand if idle.
+	PushBulk(ctx context.Context, frame []byte) error
+	// Compresses reports whether this link crosses a WAN/SSH transport where app-level
+	// compression on compressible bulk payloads is worthwhile (false on local sockets).
+	Compresses() bool
 	// Done is closed when the link ends.
 	Done() <-chan struct{}
 }

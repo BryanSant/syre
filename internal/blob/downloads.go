@@ -1,6 +1,7 @@
 package blob
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 )
 
 // Downloads machines make from the store over their links (protocol/blob.go).
@@ -100,7 +102,23 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 		}
 		return
 	}
-	if err := s.fleet.Reply(ctx, from, protocol.MsgBlobGetReady, protocol.BlobGetReady{ID: p.ID, Size: info.Size}); err != nil {
+	var head []byte
+	if info.Size > 0 && from.Compresses {
+		buf := make([]byte, min(int64(encoding.SampleSize), info.Size))
+		n, rerr := io.ReadFull(rc, buf)
+		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+			s.endGet(dl)
+			_ = rc.Close()
+			refuse("reading the blob failed: %v", rerr)
+			return
+		}
+		head = buf[:n]
+	}
+	enc := protocol.TransferEncodingNone
+	if from.Compresses {
+		enc = encoding.Choose("", head, info.Size)
+	}
+	if err := s.fleet.Reply(ctx, from, protocol.MsgBlobGetReady, protocol.BlobGetReady{ID: p.ID, Size: info.Size, Encoding: enc}); err != nil {
 		s.endGet(dl)
 		_ = rc.Close() // opened for reading only: closing it cannot lose data
 		return
@@ -108,7 +126,7 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 	started := s.bg.Go(func(hub context.Context) {
 		stop := context.AfterFunc(hub, cancel)
 		defer stop()
-		s.stream(hub, dctx, dl, rc)
+		s.stream(hub, dctx, dl, head, rc, enc)
 	})
 	if !started {
 		s.endGet(dl)
@@ -116,10 +134,10 @@ func (s *Service) onGet(ctx context.Context, from fleet.Link, env protocol.Envel
 	}
 }
 
-// stream sends a blob's bytes in data frames, keeping at most downloadWindow unacked,
-// then blob.get.done. ctx ends the download; hub is the hub's lifetime, which bounds
-// telling the machine how it ended.
-func (s *Service) stream(hub, ctx context.Context, dl *download, rc io.ReadCloser) {
+// stream sends a blob's bytes (encoded with enc) in data frames, keeping at most
+// downloadWindow unacked, then waits for the final ack before sending blob.get.done so
+// cross-socket ordering with the bulk WebSocket is preserved.
+func (s *Service) stream(hub, ctx context.Context, dl *download, head []byte, rc io.ReadCloser, enc protocol.TransferEncoding) {
 	defer func() { _ = rc.Close() }() // opened for reading only: closing it cannot lose data
 	defer s.endGet(dl)
 	done := protocol.BlobGetDone{ID: dl.id}
@@ -130,49 +148,120 @@ func (s *Service) stream(hub, ctx context.Context, dl *download, rc io.ReadClose
 		// A lost answer only makes the machine wait out its stall timer and ask again.
 		_ = s.fleet.Reply(rctx, dl.link, protocol.MsgBlobGetDone, done)
 	}
-	buf := make([]byte, protocol.MaxBlobChunk)
 	var acked uint64
 	stall := time.NewTimer(downloadStall)
 	defer stall.Stop()
-	for {
-		n, rerr := io.ReadFull(rc, buf)
-		if n > 0 {
-			for done.Chunks-acked >= downloadWindow {
-				stall.Reset(downloadStall)
-				select {
-				case a := <-dl.acked:
-					acked = max(acked, a)
-				case <-stall.C:
-					finish("the machine stopped acknowledging the download")
-					return
-				case <-ctx.Done():
-					return
-				}
+	waitWindow := func(window uint64) error {
+		for done.Chunks-acked >= window {
+			stall.Reset(downloadStall)
+			select {
+			case a := <-dl.acked:
+				acked = max(acked, a)
+			case <-stall.C:
+				return errors.New("the machine stopped acknowledging the download")
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-			frame, err := protocol.EncodeBlobData(dl.id, done.Chunks+1, buf[:n])
+		}
+		return nil
+	}
+	var linkErr error
+	cw := &blobChunkWriter{
+		flush: func(chunk []byte) error {
+			if err := waitWindow(downloadWindow); err != nil {
+				return err
+			}
+			frame, err := protocol.EncodeBlobData(dl.id, done.Chunks+1, chunk)
 			if err != nil {
-				finish(err.Error())
-				return
+				return err
 			}
 			sctx, cancel := context.WithTimeout(ctx, downloadStall)
 			err = s.fleet.ReplyFrame(sctx, dl.link, frame)
 			cancel()
 			if err != nil {
-				return // the link is gone or stuck: the machine asks again
+				linkErr = err
+				return err
 			}
 			done.Chunks++
-			done.Bytes += int64(n)
+			done.Bytes += int64(len(chunk))
+			return nil
+		},
+	}
+	ew, err := encoding.NewWriter(cw, enc, 0)
+	if err != nil {
+		finish(err.Error())
+		return
+	}
+	var src io.Reader = rc
+	if len(head) > 0 {
+		src = io.MultiReader(bytes.NewReader(head), rc)
+	}
+	if _, err := io.Copy(ew, src); err != nil {
+		_ = ew.Close()
+		if linkErr != nil || ctx.Err() != nil {
+			return // the link is gone or stuck: the machine asks again
 		}
-		if errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
-			break
-		}
-		if rerr != nil {
-			finish("reading the blob failed: " + rerr.Error())
+		finish("reading the blob failed: " + err.Error())
+		return
+	}
+	if err := ew.Close(); err != nil {
+		if linkErr != nil || ctx.Err() != nil {
 			return
 		}
+		finish(err.Error())
+		return
+	}
+	if err := cw.Flush(); err != nil {
+		if linkErr != nil || ctx.Err() != nil {
+			return
+		}
+		finish(err.Error())
+		return
+	}
+	// Wait until the machine acknowledged the last data frame before sending blob.get.done
+	// on the control link so done never overtakes the final chunk on the bulk socket.
+	if err := waitWindow(1); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		finish(err.Error())
+		return
 	}
 	s.Keep(dl.digest)
 	finish("")
+}
+
+type blobChunkWriter struct {
+	buf   []byte
+	flush func([]byte) error
+}
+
+func (w *blobChunkWriter) Write(p []byte) (int, error) {
+	if w.buf == nil {
+		w.buf = make([]byte, 0, protocol.MaxBlobChunk)
+	}
+	total := len(p)
+	for len(p) > 0 {
+		room := protocol.MaxBlobChunk - len(w.buf)
+		take := min(room, len(p))
+		w.buf = append(w.buf, p[:take]...)
+		p = p[take:]
+		if len(w.buf) == protocol.MaxBlobChunk {
+			if err := w.Flush(); err != nil {
+				return total - len(p), err
+			}
+		}
+	}
+	return total, nil
+}
+
+func (w *blobChunkWriter) Flush() error {
+	if len(w.buf) == 0 {
+		return nil
+	}
+	err := w.flush(w.buf)
+	w.buf = w.buf[:0]
+	return err
 }
 
 // onGetAck records how far a machine got.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 )
 
 // Uploads machines make into the store over their links (protocol/blob.go).
@@ -82,12 +83,27 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 		refuse("the blob is %d bytes; this hub accepts at most %d", p.Size, s.max)
 		return
 	}
+	enc := p.Encoding
+	if enc == "" {
+		enc = protocol.TransferEncodingNone
+	}
+	if !encoding.Valid(enc) {
+		refuse("unknown blob encoding %q", enc)
+		return
+	}
 	if _, err := s.store.Stat(ctx, dg); err == nil {
 		s.Keep(dg)
 		answer(protocol.BlobPutReady{Have: true})
 		return
 	}
 	pr, pw := io.Pipe()
+	dec, err := encoding.NewReader(pr, enc, max(p.Size, 1))
+	if err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		refuse("%v", err)
+		return
+	}
 	u := &upload{id: p.ID, link: from, digest: dg, size: p.Size, pw: pw, result: make(chan error, 1)}
 	s.mu.Lock()
 	open := 0
@@ -120,7 +136,8 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 		// of the pipe, closing it does.
 		stop := context.AfterFunc(ctx, func() { pr.CloseWithError(errShuttingDown) })
 		defer stop()
-		_, err := s.store.Put(ctx, dg, p.Size, pr)
+		defer dec.Close()
+		_, err := s.store.Put(ctx, dg, p.Size, dec)
 		if err == nil {
 			err = errPutEnded
 		}
@@ -131,6 +148,7 @@ func (s *Service) onPut(ctx context.Context, from fleet.Link, env protocol.Envel
 		u.result <- err
 	})
 	if !started {
+		_ = dec.Close()
 		s.drop(u, errShuttingDown)
 		refuse("%v", errShuttingDown)
 		return

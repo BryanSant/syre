@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -176,6 +177,7 @@ func NewServer(cfg config.ControllerConfig, st store.Store, logger *slog.Logger,
 	s.machineAuthPart.init(s)
 	s.forgePart.init(cfg, st, box)
 	s.launchPart.init(s, cfg)
+	hub.bulkDial = s.attach.dialBulk
 	hub.listenAddr = s.listenAddr
 	// The transfer channel's grant key (SYR-DRQAZ) lives next to the database, loaded on
 	// first use; without one the hub signs with a key that lasts as long as the process.
@@ -1085,13 +1087,12 @@ func (s *Server) handleListChatMessages(w http.ResponseWriter, r *http.Request) 
 }
 
 // attachmentUpload is one uploaded attachment: the machine and session it is for, its
-// name, and its bytes raw and base64-encoded.
+// name, and its raw bytes.
 type attachmentUpload struct {
-	workerID   string
-	sessionID  string
-	filename   string
-	dataBase64 string
-	rawBytes   []byte
+	workerID  string
+	sessionID string
+	filename  string
+	rawBytes  []byte
 }
 
 func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
@@ -1148,7 +1149,6 @@ func readMultipartAttachment(w http.ResponseWriter, r *http.Request) (attachment
 		return up, false
 	}
 	up.filename = hdr.Filename
-	up.dataBase64 = base64.StdEncoding.EncodeToString(up.rawBytes)
 	return up, true
 }
 
@@ -1165,13 +1165,12 @@ func readJSONAttachment(w http.ResponseWriter, r *http.Request) (attachmentUploa
 		return attachmentUpload{}, false
 	}
 	up := attachmentUpload{
-		workerID:   strings.TrimSpace(body.WorkerID),
-		sessionID:  strings.TrimSpace(body.SessionID),
-		filename:   strings.TrimSpace(body.Filename),
-		dataBase64: strings.TrimSpace(body.DataBase64),
+		workerID:  strings.TrimSpace(body.WorkerID),
+		sessionID: strings.TrimSpace(body.SessionID),
+		filename:  strings.TrimSpace(body.Filename),
 	}
 	var err error
-	up.rawBytes, err = base64.StdEncoding.DecodeString(up.dataBase64)
+	up.rawBytes, err = base64.StdEncoding.DecodeString(strings.TrimSpace(body.DataBase64))
 	if err != nil || len(up.rawBytes) == 0 {
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid or empty base64 file data"})
 		return up, false
@@ -1201,37 +1200,33 @@ func (s *Server) defaultAttachmentWorker(ctx context.Context) string {
 	return ""
 }
 
-// uploadAttachmentToWorker sends the upload to its machine and answers where it was
-// saved, staging it when it is an image.
+// uploadAttachmentToWorker streams the upload to its machine over the uncompressed bulk
+// channel and answers where it was saved, staging it when it is an image.
 func (s *Server) uploadAttachmentToWorker(w http.ResponseWriter, r *http.Request, up attachmentUpload) {
-	rpcCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	streamCtx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	env, err := s.hub.RequestWorker(rpcCtx, up.workerID, protocol.MsgFileUpload, protocol.FileUploadRequest{
-		SessionID:  up.sessionID,
-		Filename:   up.filename,
-		DataBase64: up.dataBase64,
-	})
+	done, err := s.hub.PushStream(streamCtx, up.workerID, protocol.StreamOpen{
+		Kind:      protocol.StreamKindFileUpload,
+		SessionID: up.sessionID,
+		Filename:  up.filename,
+		Size:      int64(len(up.rawBytes)),
+	}, up.rawBytes, bytes.NewReader(up.rawBytes))
 	if err != nil {
+		if done.Error != "" {
+			hubapi.WriteJSON(w, http.StatusBadRequest, done)
+			return
+		}
 		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
-	}
-	res, err := protocol.DecodePayload[protocol.FileUploadResult](env)
-	if err != nil {
-		hubapi.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	if !res.OK {
-		hubapi.WriteJSON(w, http.StatusBadRequest, res)
 		return
 	}
 	out := map[string]any{
 		"ok":          true,
 		"worker_id":   up.workerID,
-		"remote_path": res.RemotePath,
-		"filename":    res.Filename,
-		"size":        res.Size,
+		"remote_path": done.RemotePath,
+		"filename":    done.Filename,
+		"size":        done.Size,
 	}
-	if mt, ok := s.hub.stagedImages.Stage(res.RemotePath, res.Filename, up.rawBytes); ok {
+	if mt, ok := s.hub.stagedImages.Stage(done.RemotePath, done.Filename, up.rawBytes); ok {
 		out["is_image"] = true
 		out["media_type"] = mt
 	}
@@ -1295,6 +1290,24 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		ctx = machineauth.WithBound(ctx, bound)
 	}
 	s.hub.ServeWorkerConn(ctx, conn, raw)
+}
+
+func (s *Server) handleWorkerBulkWS(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Origin") != "" {
+		s.logger.Warn("rejected browser /ws/worker/bulk upgrade", "origin", r.Header.Get("Origin"), "host", r.Host)
+		hubapi.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "machines connect without an Origin"})
+		return
+	}
+	bound, ok := s.machineAuth.Authenticate(r)
+	if !ok {
+		hubapi.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid machine credential"})
+		return
+	}
+	if bound.Removed != nil {
+		hubapi.WriteJSON(w, http.StatusGone, map[string]string{"error": "worker removed from fleet"})
+		return
+	}
+	s.hub.HandleWorkerBulkUpgrade(w, r, bound, true)
 }
 
 func (s *Server) handleClientWS(w http.ResponseWriter, r *http.Request) {
@@ -1370,6 +1383,7 @@ func (s *Server) registerTaskRoutes() {
 func (s *Server) registerSocketRoutes() {
 	// WebSocket endpoints
 	s.mux.HandleFunc("GET /ws/worker", s.handleWorkerWS)
+	s.mux.HandleFunc("GET "+protocol.BulkWorkerPath, s.handleWorkerBulkWS)
 	s.mux.HandleFunc("GET /ws/client", s.handleClientWS)
 }
 

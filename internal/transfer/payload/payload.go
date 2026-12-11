@@ -18,14 +18,18 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 )
 
 // Prepared describes a payload file.
 type Prepared struct {
-	File   string
-	Bytes  int64
-	SHA256 string
-	Files  int // tarball entries that are files
+	File           string
+	Bytes          int64
+	SHA256         string
+	Files          int  // tarball entries that are files
+	Incompressible bool // almost all file payload bytes are already compressed
 }
 
 // Files writes a tar of explicit relative paths (files or directories) under baseDir to out.
@@ -107,6 +111,8 @@ func writeTarEntries(dir string, names []string, out string) (Prepared, error) {
 	bw := bufio.NewWriterSize(f, 1<<20)
 	tw := tar.NewWriter(bw)
 	files := 0
+	var totalFileBytes, incompressibleBytes int64
+	sampleBuf := make([]byte, encoding.SampleSize)
 	for _, name := range names {
 		full := filepath.Join(dir, filepath.FromSlash(name))
 		fi, err := os.Lstat(full)
@@ -147,12 +153,34 @@ func writeTarEntries(dir string, names []string, out string) (Prepared, error) {
 				f.Close()
 				return Prepared{}, err
 			}
-			_, err = io.CopyN(tw, src, h.Size)
-			src.Close()
-			if err != nil {
-				f.Close()
-				return Prepared{}, fmt.Errorf("%s changed while it was read: %w", name, err)
+			var head []byte
+			if h.Size > 0 {
+				wantHead := min(int64(len(sampleBuf)), h.Size)
+				n, rerr := io.ReadFull(src, sampleBuf[:wantHead])
+				if rerr != nil {
+					src.Close()
+					f.Close()
+					return Prepared{}, fmt.Errorf("%s changed while it was read: %w", name, rerr)
+				}
+				head = sampleBuf[:n]
+				if _, err := tw.Write(head); err != nil {
+					src.Close()
+					f.Close()
+					return Prepared{}, err
+				}
+				if rem := h.Size - int64(n); rem > 0 {
+					if _, err := io.CopyN(tw, src, rem); err != nil {
+						src.Close()
+						f.Close()
+						return Prepared{}, fmt.Errorf("%s changed while it was read: %w", name, err)
+					}
+				}
+				totalFileBytes += h.Size
+				if encoding.Choose(name, head, h.Size) == protocol.TransferEncodingNone {
+					incompressibleBytes += h.Size
+				}
 			}
+			src.Close()
 			files++
 		}
 	}
@@ -165,6 +193,7 @@ func writeTarEntries(dir string, names []string, out string) (Prepared, error) {
 		return Prepared{}, err
 	}
 	p.Files = files
+	p.Incompressible = totalFileBytes > 0 && incompressibleBytes*10 >= totalFileBytes*9
 	return p, nil
 }
 

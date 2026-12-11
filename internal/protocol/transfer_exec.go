@@ -70,6 +70,9 @@ type TransferPrepareResult struct {
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256,omitempty"`
 	Files  int    `json:"files,omitzero"`
+	// Incompressible reports that almost all payload bytes are already compressed,
+	// so the hub can issue a grant with TransferEncodingNone.
+	Incompressible bool `json:"incompressible,omitzero"`
 }
 
 // TransferDirect is how A reaches B over ssh: B's SSH target and the host key lines the

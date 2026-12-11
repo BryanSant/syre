@@ -110,6 +110,8 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 	h.observeSkew(ls.wc, ls.helloEnv, ls.helloAt)
 
 	h.registerWorkerRow(ctx, ls)
+	h.registerBulkToken(ls.wc)
+	defer h.unregisterBulkToken(ls.wc)
 	prevConn := h.installConn(ls)
 	identityMu.Unlock()
 	h.closeSupersededConn(prevConn, ls.wc)
@@ -125,6 +127,7 @@ func (h *Hub) ServeWorkerConn(ctx context.Context, conn *websocket.Conn, netConn
 
 	h.startLinkWatch(ls)
 	h.startWriter(ls)
+	h.sendWorkerJSON(ls.wc, protocol.MsgBulkReady, protocol.BulkReadyPayload{Token: ls.wc.bulk.token})
 	h.readLoop(ctx, ls)
 	h.onLinkClosed(ctx, ls)
 }
@@ -180,6 +183,9 @@ func (h *Hub) newWorkerConn(ctx context.Context, ls *linkSession) *workerConn {
 		conn:        ls.conn,
 		sendCh:      make(chan wsFrame, 512),
 		cancel:      ls.cancel,
+		ctx:         ls.ctx,
+		transport:   workerTransportFrom(ctx),
+		bulk:        newBulkChannel(),
 		activeTasks: make(map[string]bool),
 		loopback:    workerTransportFrom(ctx) == TransportLocal || (workerLoopbackFrom(ctx) && sameHost(hw.Hostname, h.hostname())),
 		hubBase:     workerHubBaseFrom(ctx),
@@ -491,6 +497,7 @@ func (h *Hub) readLoop(ctx context.Context, ls *linkSession) {
 // link died, which marks it offline at once (the restart re-adoption window is kept).
 func (h *Hub) onLinkClosed(ctx context.Context, ls *linkSession) {
 	wc, wModel := ls.wc, ls.worker
+	h.streams.PeerClosed(hubPeerKey(linkOf(wc)))
 	h.dispatch.unlinked(context.WithoutCancel(ctx), wc)
 	h.checkWake(time.Now())
 	h.mu.Lock()
@@ -602,6 +609,8 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		return
 	}
 	switch env.Type {
+	case protocol.MsgBulkDial:
+		wc.wg.Go(func() { _, _ = h.ensureBulk(wc.ctx, wc) })
 	case protocol.MsgWorkerHeartbeat:
 		h.onWorkerHeartbeat(ctx, wc, env)
 	case protocol.MsgWorkerFacts:

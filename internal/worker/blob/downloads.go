@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 	"github.com/BryanSant/syre/internal/worker/hublink"
 )
 
@@ -129,9 +131,12 @@ func (d *Downloader) get(ctx context.Context, link *blobLink, scope string, dg b
 	}
 	g.stall = time.NewTimer(blobStall)
 	defer g.stall.Stop()
-	size, err := g.awaitReady(ctx)
+	size, enc, err := g.awaitReady(ctx)
 	if err != nil {
 		return 0, err
+	}
+	if !encoding.Valid(enc) {
+		return 0, g.abort(fmt.Errorf("unknown blob encoding %q", enc))
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
@@ -151,7 +156,38 @@ func (d *Downloader) get(ctx context.Context, link *blobLink, scope string, dg b
 			_ = os.Remove(tmp)
 		}
 	}()
-	g.f, g.h = f, blob.NewHasher()
+	pr, pw := io.Pipe()
+	dec, err := encoding.NewReader(pr, enc, max(size, 1))
+	if err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		return 0, g.abort(err)
+	}
+	h := blob.NewHasher()
+	type copyRes struct {
+		n   int64
+		err error
+	}
+	copied := make(chan copyRes, 1)
+	go func() {
+		defer dec.Close()
+		n, cerr := io.Copy(io.MultiWriter(f, h), dec)
+		_ = pr.CloseWithError(errors.New("decoder stopped"))
+		copied <- copyRes{n: n, err: cerr}
+	}()
+	var copyOnce sync.Once
+	var copyResult copyRes
+	waitCopy := func() (int64, error) {
+		copyOnce.Do(func() { copyResult = <-copied })
+		return copyResult.n, copyResult.err
+	}
+	defer func() {
+		if !kept {
+			_ = pw.CloseWithError(errors.New("download aborted"))
+			_, _ = waitCopy()
+		}
+	}()
+	g.f, g.h, g.pw, g.copied = f, h, pw, waitCopy
 	for {
 		g.stall.Reset(blobStall)
 		select {
@@ -168,7 +204,7 @@ func (d *Downloader) get(ctx context.Context, link *blobLink, scope string, dg b
 				return 0, err
 			}
 			kept = true
-			return g.got, nil
+			return g.decoded, nil
 		case <-link.done:
 			return 0, errBlobLinkGone
 		case <-g.stall.C:
@@ -182,14 +218,17 @@ func (d *Downloader) get(ctx context.Context, link *blobLink, scope string, dg b
 // getRun is one download attempt's state: the link and the attempt's channels, the
 // stall timer, and the partial file with the bytes written and hashed so far.
 type getRun struct {
-	link  *blobLink
-	id    string
-	at    *getAttempt
-	stall *time.Timer
-	f     *os.File
-	h     *blob.Hasher
-	seq   uint64
-	got   int64
+	link    *blobLink
+	id      string
+	at      *getAttempt
+	stall   *time.Timer
+	f       *os.File
+	h       *blob.Hasher
+	pw      *io.PipeWriter
+	copied  func() (int64, error)
+	seq     uint64
+	got     int64 // encoded wire bytes received
+	decoded int64 // decoded bytes written to f
 }
 
 // abort tells the hub the attempt is given up and returns err.
@@ -198,32 +237,36 @@ func (g *getRun) abort(err error) error {
 	return err
 }
 
-// awaitReady waits for the hub's answer to the download and returns the blob's size.
-func (g *getRun) awaitReady(ctx context.Context) (int64, error) {
+// awaitReady waits for the hub's answer to the download and returns the blob's size and
+// wire encoding.
+func (g *getRun) awaitReady(ctx context.Context) (int64, protocol.TransferEncoding, error) {
 	select {
 	case r := <-g.at.ready:
 		if r.Error != "" {
-			return 0, &blobRefused{msg: r.Error}
+			return 0, "", &blobRefused{msg: r.Error}
 		}
-		return r.Size, nil
+		enc := r.Encoding
+		if enc == "" {
+			enc = protocol.TransferEncodingNone
+		}
+		return r.Size, enc, nil
 	case <-g.link.done:
-		return 0, errBlobLinkGone
+		return 0, "", errBlobLinkGone
 	case <-g.stall.C:
-		return 0, g.abort(errors.New("the hub did not answer the download"))
+		return 0, "", g.abort(errors.New("the hub did not answer the download"))
 	case <-ctx.Done():
-		return 0, g.abort(ctx.Err())
+		return 0, "", g.abort(ctx.Err())
 	}
 }
 
-// write writes and hashes the next data frame and acks it.
+// write writes the next data frame into the decoder pipe and acks it.
 func (g *getRun) write(fr dataFrame) error {
 	if fr.seq != g.seq+1 {
 		return fmt.Errorf("data frame %d arrived after frame %d", fr.seq, g.seq)
 	}
-	if _, err := g.f.Write(fr.data); err != nil {
+	if _, err := g.pw.Write(fr.data); err != nil {
 		return err
 	}
-	_, _ = g.h.Write(fr.data) // a hash never fails to take bytes
 	g.seq, g.got = fr.seq, g.got+int64(len(fr.data))
 	if !g.link.sendJSON(protocol.MsgBlobGetAck, protocol.BlobGetAck{ID: g.id, Seq: g.seq}) {
 		return errBlobLinkGone
@@ -231,8 +274,9 @@ func (g *getRun) write(fr dataFrame) error {
 	return nil
 }
 
-// finish takes the frames queued before the hub's done, checks the bytes received
-// against done, size and dg, and makes the partial file private, synced and closed.
+// finish takes the frames queued before the hub's done, closes the decoder pipe, checks
+// the decoded bytes against size and dg, and makes the partial file private, synced and
+// closed.
 func (g *getRun) finish(dn protocol.BlobGetDone, size int64, dg blob.Digest) error {
 	// Frames sent before done were queued before it: take them first.
 	for drained := false; !drained; {
@@ -248,8 +292,17 @@ func (g *getRun) finish(dn protocol.BlobGetDone, size int64, dg blob.Digest) err
 	if dn.Error != "" {
 		return &blobRefused{msg: dn.Error}
 	}
-	if dn.Chunks != g.seq || dn.Bytes != g.got || g.got != size {
-		return fmt.Errorf("received %d frames of %d bytes; the hub sent %d of %d (the blob is %d)", g.seq, g.got, dn.Chunks, dn.Bytes, size)
+	if dn.Chunks != g.seq || dn.Bytes != g.got {
+		return fmt.Errorf("received %d frames of %d bytes; the hub sent %d of %d", g.seq, g.got, dn.Chunks, dn.Bytes)
+	}
+	_ = g.pw.Close()
+	decoded, cerr := g.copied()
+	if cerr != nil {
+		return cerr
+	}
+	g.decoded = decoded
+	if decoded != size {
+		return fmt.Errorf("decoded %d bytes; the blob is %d", decoded, size)
 	}
 	if g.h.Digest() != dg {
 		return fmt.Errorf("the bytes received do not match %s", dg)

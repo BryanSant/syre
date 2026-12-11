@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/blob"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/transfer/encoding"
 	"github.com/BryanSant/syre/internal/worker/pipeline"
 	"github.com/coder/websocket"
 )
@@ -39,9 +41,10 @@ type fakeBlobSink struct {
 }
 
 type fakeUpload struct {
-	digest string
-	size   int64
-	data   []byte
+	digest   string
+	size     int64
+	encoding protocol.TransferEncoding
+	data     []byte
 }
 
 func newFakeBlobSink() *fakeBlobSink {
@@ -69,7 +72,11 @@ func (s *fakeBlobSink) handle(c *websocket.Conn, env protocol.Envelope) bool {
 		case s.blobs[p.Digest] != nil:
 			s.reply(c, protocol.MsgBlobPutReady, protocol.BlobPutReady{ID: p.ID, Have: true})
 		default:
-			s.uploads[p.ID] = &fakeUpload{digest: p.Digest, size: p.Size}
+			enc := p.Encoding
+			if enc == "" {
+				enc = protocol.TransferEncodingNone
+			}
+			s.uploads[p.ID] = &fakeUpload{digest: p.Digest, size: p.Size, encoding: enc}
 			s.reply(c, protocol.MsgBlobPutReady, protocol.BlobPutReady{ID: p.ID})
 		}
 	case protocol.MsgBlobPutClose:
@@ -79,11 +86,18 @@ func (s *fakeBlobSink) handle(c *websocket.Conn, env protocol.Envelope) bool {
 		if u == nil {
 			return true
 		}
-		if string(blob.DigestOf(u.data)) != u.digest || int64(len(u.data)) != u.size {
+		dec, derr := encoding.NewReader(bytes.NewReader(u.data), u.encoding, max(u.size, 1))
+		if derr != nil {
+			s.reply(c, protocol.MsgBlobPutDone, protocol.BlobPutDone{ID: p.ID, Error: derr.Error()})
+			return true
+		}
+		decoded, rerr := io.ReadAll(dec)
+		_ = dec.Close()
+		if rerr != nil || string(blob.DigestOf(decoded)) != u.digest || int64(len(decoded)) != u.size {
 			s.reply(c, protocol.MsgBlobPutDone, protocol.BlobPutDone{ID: p.ID, Error: "the bytes do not match the digest"})
 			return true
 		}
-		s.blobs[u.digest] = u.data
+		s.blobs[u.digest] = decoded
 		s.reply(c, protocol.MsgBlobPutDone, protocol.BlobPutDone{ID: p.ID, OK: true})
 	case protocol.MsgBlobPutAbort:
 		p, _ := protocol.DecodePayload[protocol.BlobPutAbort](env)

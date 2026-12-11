@@ -24,6 +24,7 @@ type connSession struct {
 	connCtx    context.Context
 	connCancel context.CancelFunc
 	queues     *connQueues
+	bulk       *daemonBulk
 	// sc is the connection's position in the spool, set by the hub's worker.spool.resume.
 	sc *spoolConn
 	// dead is set when the liveness monitor gave up on the link.
@@ -43,14 +44,19 @@ func (d *Daemon) serveConn(daemonCtx, connParent context.Context, conn *websocke
 	defer connCancel()
 
 	hc := &connSession{conn: conn, peer: peer, lv: lv, daemonCtx: daemonCtx, connCtx: connCtx, connCancel: connCancel,
-		queues: newConnQueues(), sc: newSpoolConn()}
+		queues: newConnQueues(), bulk: newDaemonBulk(), sc: newSpoolConn()}
 	d.sendMu.Lock()
 	d.queues = hc.queues
+	d.session = hc
 	d.sendMu.Unlock()
 	defer func() {
+		hc.bulk.closeAll()
 		d.sendMu.Lock()
 		if d.queues == hc.queues {
 			d.queues = nil
+		}
+		if d.session == hc {
+			d.session = nil
 		}
 		d.sendMu.Unlock()
 	}()
@@ -145,7 +151,7 @@ func (d *Daemon) onHelloSent(hc *connSession, hello protocol.WorkerHelloPayload)
 		d.sendJSON(protocol.MsgSessionActivity, a)
 	}
 	d.linkMCPRelay(hc.connCtx, hc.queues)
-	d.handlers.Linked(hubLink{q: hc.queues, done: hc.connCtx.Done()})
+	d.handlers.Linked(hubLink{d: d, hc: hc})
 	d.link.upHub(hc.peer.transport, hc.peer.addr, hc.peer.hubID)
 	// Up and linked to the hub: the binary works, confirm an update at once.
 	d.confirmUpdate()
@@ -273,6 +279,16 @@ func (d *Daemon) readLoop(hc *connSession) error {
 				continue
 			}
 			d.observeHub(env.TS, time.Now())
+			if env.Type == protocol.MsgBulkReady {
+				if p, perr := protocol.DecodePayload[protocol.BulkReadyPayload](env); perr == nil {
+					hc.bulk.setToken(p.Token)
+				}
+				continue
+			}
+			if env.Type == protocol.MsgBulkDial {
+				go func() { _, _ = d.ensureBulk(hc.connCtx, hc) }()
+				continue
+			}
 			if d.handleSpoolMessage(hc.sc, env) {
 				continue
 			}

@@ -63,6 +63,26 @@ func (d *Daemon) runLocal(ctx context.Context) error {
 			removedOnce.Do(func() { removed <- hubID })
 		}
 	})
+	mux.HandleFunc("GET "+protocol.BulkAttachPath, func(w http.ResponseWriter, r *http.Request) {
+		hubID := strings.TrimSpace(r.Header.Get(protocol.HubIDHeader))
+		if activeHub := d.attachedOtherHub(hubID); activeHub != "" {
+			http.Error(w, formatAttachInUseError(activeHub), http.StatusConflict)
+			return
+		}
+		hc := d.sessionForBulkToken(strings.TrimSpace(r.Header.Get(protocol.LinkTokenHeader)))
+		if hc == nil {
+			http.Error(w, "unknown or expired bulk link token", http.StatusUnauthorized)
+			return
+		}
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+			CompressionMode: websocket.CompressionDisabled,
+		})
+		if err != nil {
+			d.logger.Warn("bulk attach: websocket upgrade failed", "err", err)
+			return
+		}
+		d.serveBulkConn(hc, conn)
+	})
 	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,

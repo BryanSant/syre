@@ -17,8 +17,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/coder/websocket"
-
 	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubkey"
@@ -246,7 +244,9 @@ func (d *Daemon) transferPrepare(ctx context.Context, p protocol.TransferPrepare
 	d.xfer.init()
 	d.xfer.outbox[p.TransferID] = prep
 	d.xfer.mu.Unlock()
-	return protocol.TransferPrepareResult{OK: true, Bytes: prep.Bytes, SHA256: prep.SHA256, Files: prep.Files}
+	return protocol.TransferPrepareResult{
+		OK: true, Bytes: prep.Bytes, SHA256: prep.SHA256, Files: prep.Files, Incompressible: prep.Incompressible,
+	}
 }
 
 func (d *Daemon) outboxEntry(id string) (payload.Prepared, bool) {
@@ -644,7 +644,13 @@ func (w *relayWriter) flush() error {
 	if err != nil {
 		return err
 	}
-	w.d.enqueue(outboundMsg{msgType: websocket.MessageBinary, data: frame})
+	hc := w.d.currentSession()
+	if hc == nil {
+		return errors.New("hub link closed")
+	}
+	if err := w.d.sendBulkFrame(w.ctx, hc, frame); err != nil {
+		return err
+	}
 	w.n += int64(len(w.buf))
 	w.buf = w.buf[:0]
 	return nil
@@ -858,6 +864,22 @@ func (d *Daemon) runRelaySink(ctx context.Context, s *relaySink, g protocol.Tran
 	}
 	var next uint64 = 1
 	var wire int64
+	var pendingClose *protocol.TransferRelayClose
+	tryClose := func() bool {
+		if pendingClose == nil {
+			return false
+		}
+		if next-1 < pendingClose.Chunks {
+			return false
+		}
+		if pendingClose.Chunks != next-1 || pendingClose.EncodedBytes != wire {
+			fail(fmt.Errorf("%w: the relay lost chunks", encoding.ErrCorrupt))
+			return true
+		}
+		_ = pw.Close()
+		finish(<-got)
+		return true
+	}
 	idle := time.NewTimer(relayStall)
 	defer idle.Stop()
 	for {
@@ -869,13 +891,11 @@ func (d *Daemon) runRelaySink(ctx context.Context, s *relaySink, g protocol.Tran
 				fail(fmt.Errorf("the sender aborted: %w", it.abort))
 				return
 			case it.close != nil:
-				if it.close.Chunks != next-1 || it.close.EncodedBytes != wire {
-					fail(fmt.Errorf("%w: the relay lost chunks", encoding.ErrCorrupt))
+				pendingClose = it.close
+				if tryClose() {
 					return
 				}
-				_ = pw.Close()
-				finish(<-got)
-				return
+				continue
 			case it.seq != next:
 				fail(fmt.Errorf("%w: chunk %d arrived, expected %d", encoding.ErrCorrupt, it.seq, next))
 				return
@@ -889,6 +909,9 @@ func (d *Daemon) runRelaySink(ctx context.Context, s *relaySink, g protocol.Tran
 				d.sendJSON(protocol.MsgTransferRelayAck, protocol.TransferRelayAck{TransferID: s.id, Seq: next})
 			}
 			next++
+			if tryClose() {
+				return
+			}
 		case <-s.dead:
 			fail(errors.New("the sender overran the relay window"))
 			return

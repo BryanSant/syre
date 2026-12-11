@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"path"
@@ -250,74 +252,122 @@ func (s *Server) handleSessionFile(w http.ResponseWriter, r *http.Request, sc fi
 	}
 }
 
-// serveFileBytes uses bounded worker RPCs so the HTTP response can stream without
-// buffering the whole file on either machine.
+// serveFileBytes streams original file bytes over the worker's uncompressed bulk channel
+// without base64 encoding or buffering the whole file on either machine. Supports single
+// byte-range requests (HTTP 206) for media seeking.
 func (s *Server) serveFileBytes(w http.ResponseWriter, r *http.Request, sc fileScope, filename string, meta protocol.FSReadResult, attachment bool) {
 	if meta.Version == "" {
 		hubapi.WriteJSON(w, http.StatusNotImplemented, map[string]string{"error": "this worker does not support original file bytes"})
 		return
 	}
-	for offset := int64(0); ; {
-		want := min(protocol.FileReadChunkMax, meta.Size-offset)
-		var data []byte
-		if want > 0 {
-			// After headers are sent, leave the response short on failure so the client treats
-			// it as an incomplete transfer. Use the normal RPC error handler up front.
-			var sink http.ResponseWriter = w
-			if offset > 0 {
-				sink = &discardFileErrors{header: make(http.Header)}
-			}
-			env, ok := s.workerRPC(sink, r, sc, protocol.MsgFSRead, protocol.FSReadRequest{
-				Path: filename, Bytes: want, Offset: offset, Version: meta.Version,
-			})
-			if !ok {
-				return
-			}
-			res, err := protocol.DecodePayload[protocol.FSReadResult](env)
-			if err != nil || res.Code != "" || res.Version != meta.Version || int64(len(res.Data)) != want {
-				if offset == 0 {
-					hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "file changed or became unavailable"})
-				}
-				return
-			}
-			data = res.Data
+	offset, length, partial, ok := parseSingleByteRange(r.Header.Get("Range"), meta.Size)
+	if !ok {
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", meta.Size))
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return
+	}
+	ready, body, err := s.hub.PullStream(r.Context(), sc.workerID, protocol.StreamOpen{
+		Kind:    protocol.StreamKindFSRead,
+		Path:    filename,
+		Version: meta.Version,
+		Offset:  offset,
+		Length:  length,
+	}, length)
+	if err != nil {
+		if errors.Is(err, errWorkerNotConnected) {
+			hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": "worker disconnected"})
+			return
 		}
+		if ready.Code != "" {
+			if ready.Code == protocol.FSReadInvalid {
+				hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "file changed or became unavailable"})
+				return
+			}
+			writeFSError(w, ready.Code, ready.Error, "file")
+			return
+		}
+		hubapi.WriteJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	defer body.Close()
+	if ready.Version != meta.Version || ready.Size != length {
+		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": "file changed or became unavailable"})
+		return
+	}
 
-		if offset == 0 {
-			mediaType := meta.MediaType
-			if attachment {
-				mediaType = "application/octet-stream"
-				name := path.Base(strings.ReplaceAll(meta.Path, "\\", "/"))
-				w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-			}
-			w.Header().Set("Content-Type", mediaType)
-			w.Header().Set("Content-Length", strconv.FormatInt(meta.Size, 10))
-			w.Header().Set("Cache-Control", "private, no-store")
-			w.Header().Set("X-Content-Type-Options", "nosniff")
-			policy := "default-src 'none'; sandbox"
-			if !attachment && mediaType == "image/svg+xml" {
-				policy += "; style-src 'unsafe-inline'"
-			}
-			w.Header().Set("Content-Security-Policy", policy)
-			w.WriteHeader(http.StatusOK)
+	mediaType := meta.MediaType
+	if attachment {
+		mediaType = "application/octet-stream"
+		name := path.Base(strings.ReplaceAll(meta.Path, "\\", "/"))
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	}
+	w.Header().Set("Content-Type", mediaType)
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	policy := "default-src 'none'; sandbox"
+	if !attachment && mediaType == "image/svg+xml" {
+		policy += "; style-src 'unsafe-inline'"
+	}
+	w.Header().Set("Content-Security-Policy", policy)
+	if partial {
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", offset, offset+length-1, meta.Size))
+		w.WriteHeader(http.StatusPartialContent)
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
+	_, _ = io.Copy(w, body)
+}
+
+// parseSingleByteRange parses a single RFC 9110 "bytes=start-end" Range header. Absent
+// or multi-range headers return the full [0, size) range (partial=false, ok=true); an
+// unsatisfiable single range returns ok=false.
+func parseSingleByteRange(hdr string, size int64) (offset, length int64, partial, ok bool) {
+	hdr = strings.TrimSpace(hdr)
+	if hdr == "" || !strings.HasPrefix(hdr, "bytes=") {
+		return 0, size, false, true
+	}
+	spec := strings.TrimSpace(strings.TrimPrefix(hdr, "bytes="))
+	if strings.Contains(spec, ",") {
+		return 0, size, false, true
+	}
+	startStr, endStr, found := strings.Cut(spec, "-")
+	if !found || size <= 0 {
+		return 0, 0, false, false
+	}
+	startStr, endStr = strings.TrimSpace(startStr), strings.TrimSpace(endStr)
+	var start, end int64
+	if startStr == "" {
+		// Suffix range: bytes=-N
+		n, err := strconv.ParseInt(endStr, 10, 64)
+		if err != nil || n <= 0 {
+			return 0, 0, false, false
 		}
-		if _, err := w.Write(data); err != nil {
-			return
+		if n > size {
+			n = size
 		}
-		offset += want
-		if offset == meta.Size {
-			return
+		start, end = size-n, size-1
+	} else {
+		var err error
+		start, err = strconv.ParseInt(startStr, 10, 64)
+		if err != nil || start < 0 || start >= size {
+			return 0, 0, false, false
+		}
+		if endStr == "" {
+			end = size - 1
+		} else {
+			end, err = strconv.ParseInt(endStr, 10, 64)
+			if err != nil || end < start {
+				return 0, 0, false, false
+			}
+			if end >= size {
+				end = size - 1
+			}
 		}
 	}
+	return start, end - start + 1, true, true
 }
-
-type discardFileErrors struct {
-	header http.Header
-}
-
-func (d *discardFileErrors) Header() http.Header       { return d.header }
-func (*discardFileErrors) WriteHeader(int)             {}
-func (*discardFileErrors) Write(p []byte) (int, error) { return len(p), nil }
 
 // handleSessionImage serves GET /api/{chats,tasks}/{id}/image?id=|path=: either an
 // inline image stored by the hub for this chat (?id=) or a bounded image file on the

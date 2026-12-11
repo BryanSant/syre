@@ -206,8 +206,9 @@ func TestOpenInEditorSavedSession(t *testing.T) {
 	}
 }
 
-// serveFSReads answers every fs.read with reply until the test ends.
-func serveFSReads(t *testing.T, fw *fakeWorker, reply func(protocol.FSReadRequest) protocol.FSReadResult) {
+// serveRemoteFile answers fs.read metadata requests and fs.read stream.open pulls over
+// the uncompressed bulk channel until the test ends.
+func serveRemoteFile(t *testing.T, fw *fakeWorker, path string, data []byte) {
 	t.Helper()
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
@@ -216,35 +217,51 @@ func serveFSReads(t *testing.T, fw *fakeWorker, reply func(protocol.FSReadReques
 			select {
 			case <-done:
 				return
-			default:
+			case env := <-fw.frames:
+				switch env.Type {
+				case protocol.MsgFSRead:
+					fw.sendWithID(protocol.MsgFSRead, env.ID, protocol.FSReadResult{
+						Path: path, Size: int64(len(data)), Version: "v1", Content: "redacted",
+					})
+				case protocol.MsgStreamOpen:
+					open, _ := protocol.DecodePayload[protocol.StreamOpen](env)
+					if open.Kind != protocol.StreamKindFSRead {
+						continue
+					}
+					if open.Version != "" && open.Version != "v1" {
+						fw.send(protocol.MsgStreamReady, protocol.StreamReady{ID: open.ID, Code: protocol.FSReadInvalid, Error: "changed"})
+						continue
+					}
+					start := open.Offset
+					want := int64(len(data)) - start
+					if open.Length > 0 && open.Length < want {
+						want = open.Length
+					}
+					slice := data[start : start+want]
+					fw.send(protocol.MsgStreamReady, protocol.StreamReady{
+						ID: open.ID, OK: true, Encoding: protocol.TransferEncodingNone, Size: int64(len(slice)), Version: "v1",
+					})
+					go func(id string, payload []byte) {
+						var seq uint64
+						for off := 0; off < len(payload); off += protocol.MaxStreamChunk {
+							end := min(off+protocol.MaxStreamChunk, len(payload))
+							seq++
+							var flags byte
+							if end == len(payload) {
+								flags = protocol.StreamFlagEOF
+							}
+							frame, _ := protocol.EncodeStreamData(id, seq, flags, payload[off:end])
+							fw.sendBulk(frame)
+						}
+						if len(payload) == 0 {
+							frame, _ := protocol.EncodeStreamData(id, 1, protocol.StreamFlagEOF, nil)
+							fw.sendBulk(frame)
+						}
+					}(open.ID, slice)
+				}
 			}
-			var env protocol.Envelope
-			select {
-			case env = <-fw.frames:
-			case <-done:
-				return
-			}
-			if env.Type != protocol.MsgFSRead {
-				continue
-			}
-			req, _ := protocol.DecodePayload[protocol.FSReadRequest](env)
-			fw.sendWithID(protocol.MsgFSRead, env.ID, reply(req))
 		}
 	}()
-}
-
-// remoteFile is a file on a remote machine as the worker serves it, in chunks.
-func remoteFile(path string, data []byte) func(protocol.FSReadRequest) protocol.FSReadResult {
-	return func(req protocol.FSReadRequest) protocol.FSReadResult {
-		if req.Bytes == 0 {
-			return protocol.FSReadResult{Path: path, Size: int64(len(data)), Version: "v1", Content: "redacted"}
-		}
-		if req.Version != "v1" {
-			return protocol.FSReadResult{Code: protocol.FSReadInvalid, Error: "changed"}
-		}
-		end := min(int64(len(data)), req.Offset+req.Bytes)
-		return protocol.FSReadResult{Path: path, Size: int64(len(data)), Version: "v1", Data: data[req.Offset:end]}
-	}
 }
 
 func TestOpenInEditorRemoteMachine(t *testing.T) {
@@ -262,8 +279,8 @@ func TestOpenInEditorRemoteMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := "/api/chats/" + chat.ID + "/open-in-editor"
-	data := bytes.Repeat([]byte("secret=abc\n"), protocol.FileReadChunkMax/8) // more than one chunk, unredacted
-	serveFSReads(t, fw, remoteFile("/work/repo/a b.go", data))
+	data := bytes.Repeat([]byte("secret=abc\n"), (protocol.MaxStreamChunk*5)/11) // multi-chunk, unredacted
+	serveRemoteFile(t, fw, "/work/repo/a b.go", data)
 
 	// The button shows for a browser on the hub's machine, with the file's machine.
 	if code, raw := cs.editorCall(t, http.MethodGet, base, nil, false); code != 200 || !strings.Contains(raw, `"available":true`) || !strings.Contains(raw, `"ssh_host":"box.lan"`) || !strings.Contains(raw, `"hub_local":false`) {

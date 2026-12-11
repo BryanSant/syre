@@ -27,7 +27,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BryanSant/syre/internal/fleet"
 	"github.com/BryanSant/syre/internal/hubchat"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/release"
@@ -92,9 +91,6 @@ const (
 	updateRestartWait = 4 * time.Minute
 	maxQueuedPerChat  = 20
 )
-
-// ChunkMax is the most archive bytes one chunk of a pull over a machine's link carries.
-const ChunkMax = 1 << 20
 
 // UpdateHost is what the hub needs to know about its own process to update it.
 type UpdateHost struct {
@@ -176,8 +172,6 @@ type Links interface {
 	// Send queues a message for machine's current link without waiting (fleet.ErrNoLink,
 	// fleet.ErrBusy).
 	Send(machine, msgType string, payload any) error
-	// SendOn queues a message on link without waiting (fleet.ErrNoLink, fleet.ErrBusy).
-	SendOn(link fleet.Link, msgType string, payload any) error
 	// Label names machine for people: its name, else its id.
 	Label(ctx context.Context, machine string) string
 }

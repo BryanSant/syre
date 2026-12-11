@@ -3,15 +3,12 @@ package protocol
 // Self-update (SYR-6CE34, SYR-8S8HF). The hub updates itself first, then tells every
 // syred whose version differs to update to the hub's version.
 const (
-	// MsgWorkerUpdate (hub → syred): update to Version now. syred downloads the archive
-	// from the hub in chunks, verifies it against the signed SHA256SUMS with the release
-	// key built into syred (the hub is not trusted to vouch for the archive), stops its
-	// sessions cleanly, swaps its binary and restarts.
+	// MsgWorkerUpdate (hub → syred): update to Version now. syred pulls the archive from
+	// the hub over the uncompressed bulk stream channel (StreamKindWorkerUpdate),
+	// verifies it against the signed SHA256SUMS with the release key built into syred
+	// (the hub is not trusted to vouch for the archive), stops its sessions cleanly,
+	// swaps its binary and restarts.
 	MsgWorkerUpdate = "worker.update"
-	// MsgWorkerUpdateChunkRequest (syred → hub): send the archive bytes at Offset.
-	MsgWorkerUpdateChunkRequest = "worker.update.chunk.request"
-	// MsgWorkerUpdateChunk (hub → syred): archive bytes, the answer to a chunk request.
-	MsgWorkerUpdateChunk = "worker.update.chunk"
 	// MsgWorkerUpdateStatus (syred → hub): progress, failure, or the report sent just
 	// before syred restarts (spooled, so it reaches the hub after the restart too).
 	MsgWorkerUpdateStatus = "worker.update.status"
@@ -31,27 +28,6 @@ type WorkerUpdate struct {
 	// GraceSeconds bounds how long syred waits for a running turn to end after asking the
 	// agent to stop, before it kills the agent (0: the default, 10 s).
 	GraceSeconds int `json:"grace_seconds,omitzero"`
-}
-
-// WorkerUpdateChunkRequest is the payload of MsgWorkerUpdateChunkRequest.
-type WorkerUpdateChunkRequest struct {
-	Version string `json:"version"`
-	Archive string `json:"archive"`
-	Offset  int64  `json:"offset"`
-	// Length is the most bytes wanted (the hub may send fewer).
-	Length int `json:"length"`
-}
-
-// WorkerUpdateChunk is the payload of MsgWorkerUpdateChunk.
-type WorkerUpdateChunk struct {
-	Version string `json:"version"`
-	Archive string `json:"archive"`
-	Offset  int64  `json:"offset"`
-	Data    []byte `json:"data,omitempty"`
-	// EOF: no bytes follow Offset+len(Data).
-	EOF bool `json:"eof,omitzero"`
-	// Error: the hub cannot serve the archive (no longer staged, ...).
-	Error string `json:"error,omitempty"`
 }
 
 // UpdateState is where syred is in an update (WorkerUpdateStatus.State).
