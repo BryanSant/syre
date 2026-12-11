@@ -129,6 +129,11 @@ describe('spinner logic', () => {
     expect(describeActivity('thinking', { agent: 'agy', detail: d })).toBe('Antigravity · thinking · 2 agents · 3 shells (2 busy)');
     expect(describeUsage({ cpuPercent: 384, cpuCores: 16, rssMb: 1536 })).toBe('24% CPU · 1.5 GB');
     expect(describeUsage({ cpuPercent: 240, rssMb: 256 })).toBe('2.4 cores · 256 MB');
+    // No memory read: CPU alone; more than the machine has (a sampling burst) reads 100%; nothing without usage.
+    expect(describeUsage({ cpuPercent: 0, cpuCores: 16, rssMb: 0 })).toBe('0% CPU');
+    expect(describeUsage({ cpuPercent: 2000, cpuCores: 16, rssMb: 20480 })).toBe('100% CPU · 20 GB');
+    expect(describeUsage(null)).toBe('');
+    expect(describeActivity('thinking', { agent: 'claude', usage: null })).toBe('Claude · thinking');
     expect(describeActivity('working', { agent: 'claude', usage: { cpuPercent: 1280, cpuCores: 16, rssMb: 2048 } })).toBe(
       'Claude · working · 80% CPU · 2.0 GB',
     );
@@ -312,6 +317,25 @@ describe('queue story', () => {
     const obsRow = ext.inFlight.find((l) => l.id === 't-obs')!;
     expect(obsRow.machines).toEqual([{ name: 'desk', load: 0.55, cause: 'mem', os: 'linux' }]);
     expect(obsRow.usage).toEqual({ cpuPercent: 10, cpuCores: 16, rssMb: 18022 });
+  });
+
+  it('shows no session load for a row on an offline machine, whatever its last metrics said', () => {
+    const sessions = [{ task_id: 't-hot', cpu_percent: 1312, rss_mb: 1536, peak_rss_mb: 2048, procs: 8, score: 0.82, cause: 'cpu' as const }];
+    const load = { at: iso(NOW), agent_cpu_percent: 1320, other_cpu_percent: 0, agent_rss_mb: 1536, other_rss_mb: 0, sessions };
+    const metrics = { cpu_percent: 92, mem_used_mb: 2048, mem_total_mb: 32768, loadavg: 14, load };
+    const rowOf = (w: Worker) =>
+      storyFor([task('t-hot', 'running')], [act('t-hot', 'working')], [], [w])
+        .find((p) => p.name === 'JumpKick')!
+        .inFlight.find((l) => l.id === 't-hot')!;
+
+    const gone = rowOf(worker('w1', 'desk', { status: 'offline', metrics }));
+    expect(gone.machines).toEqual([{ name: 'desk', load: null, cause: undefined, os: 'linux' }]);
+    expect(gone.usage).toBeUndefined();
+
+    // A score of 0 is left off the wire: the row is light, and still says what the session uses.
+    const cool = rowOf(worker('w1', 'desk', { metrics: { ...metrics, load: { ...load, sessions: [{ ...sessions[0], score: undefined, cause: undefined }] } } }));
+    expect(cool.machines).toEqual([{ name: 'desk', load: 0, cause: undefined, os: 'linux' }]);
+    expect(cool.usage).toEqual({ cpuPercent: 1312, cpuCores: undefined, rssMb: 1536 });
   });
 
   it('drops a project whose work finished more than the fade window ago', () => {
