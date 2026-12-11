@@ -366,21 +366,15 @@ func (b *Uploader) attempt(ctx context.Context, link *blobLink, scope string, a 
 	}
 	decoded, err := io.Copy(ew, f)
 	if err != nil {
-		_ = ew.Close()
-		if errors.Is(err, errBlobLinkGone) {
-			return err
-		}
-		var refused *blobRefused
-		if errors.As(err, &refused) {
-			return err
-		}
-		return err
+		_ = ew.Close() // the copy's error is the one reported
+	} else if err = ew.Close(); err == nil {
+		err = cw.Flush()
 	}
-	if err := ew.Close(); err != nil {
-		return err
-	}
-	if err := cw.Flush(); err != nil {
-		return err
+	if err != nil {
+		if cw.err != nil {
+			return cw.err // a chunk could not go: flush said why, and told the hub if it must
+		}
+		return abort(err) // reading or encoding the file failed
 	}
 	if decoded != a.Size {
 		return abort(fmt.Errorf("%s changed since it was hashed (%d bytes, not %d)", a.Path, decoded, a.Size))
@@ -410,9 +404,12 @@ func (b *Uploader) attempt(ctx context.Context, link *blobLink, scope string, a 
 	}
 }
 
+// uploadChunkWriter cuts what is written to it into chunks of protocol.MaxBlobChunk and
+// hands each to flush. Once flush fails nothing more is sent: err is that failure.
 type uploadChunkWriter struct {
 	buf   []byte
 	flush func([]byte) error
+	err   error
 }
 
 func (w *uploadChunkWriter) Write(p []byte) (int, error) {
@@ -435,10 +432,13 @@ func (w *uploadChunkWriter) Write(p []byte) (int, error) {
 }
 
 func (w *uploadChunkWriter) Flush() error {
+	if w.err != nil {
+		return w.err
+	}
 	if len(w.buf) == 0 {
 		return nil
 	}
-	err := w.flush(w.buf)
+	w.err = w.flush(w.buf)
 	w.buf = w.buf[:0]
-	return err
+	return w.err
 }

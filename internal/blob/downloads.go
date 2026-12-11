@@ -196,26 +196,29 @@ func (s *Service) stream(hub, ctx context.Context, dl *download, head []byte, rc
 	if len(head) > 0 {
 		src = io.MultiReader(bytes.NewReader(head), rc)
 	}
-	if _, err := io.Copy(ew, src); err != nil {
-		_ = ew.Close()
-		if linkErr != nil || ctx.Err() != nil {
-			return // the link is gone or stuck: the machine asks again
+	// failed ends a download that stopped early: silently when the link is gone or
+	// stuck (the machine asks again), with the sender's own reason when a frame could
+	// not go, else with what went wrong reading or encoding the blob.
+	failed := func(what string, err error) {
+		switch {
+		case linkErr != nil || ctx.Err() != nil:
+		case cw.err != nil:
+			finish(cw.err.Error())
+		default:
+			finish(what + err.Error())
 		}
-		finish("reading the blob failed: " + err.Error())
+	}
+	if _, err := io.Copy(ew, src); err != nil {
+		_ = ew.Close() // the copy's error is the one reported
+		failed("reading the blob failed: ", err)
 		return
 	}
 	if err := ew.Close(); err != nil {
-		if linkErr != nil || ctx.Err() != nil {
-			return
-		}
-		finish(err.Error())
+		failed("", err)
 		return
 	}
 	if err := cw.Flush(); err != nil {
-		if linkErr != nil || ctx.Err() != nil {
-			return
-		}
-		finish(err.Error())
+		failed("", err)
 		return
 	}
 	// Wait until the machine acknowledged the last data frame before sending blob.get.done
@@ -231,9 +234,12 @@ func (s *Service) stream(hub, ctx context.Context, dl *download, head []byte, rc
 	finish("")
 }
 
+// blobChunkWriter cuts what is written to it into chunks of protocol.MaxBlobChunk and
+// hands each to flush. Once flush fails nothing more is sent: err is that failure.
 type blobChunkWriter struct {
 	buf   []byte
 	flush func([]byte) error
+	err   error
 }
 
 func (w *blobChunkWriter) Write(p []byte) (int, error) {
@@ -256,12 +262,15 @@ func (w *blobChunkWriter) Write(p []byte) (int, error) {
 }
 
 func (w *blobChunkWriter) Flush() error {
+	if w.err != nil {
+		return w.err
+	}
 	if len(w.buf) == 0 {
 		return nil
 	}
-	err := w.flush(w.buf)
+	w.err = w.flush(w.buf)
 	w.buf = w.buf[:0]
-	return err
+	return w.err
 }
 
 // onGetAck records how far a machine got.
