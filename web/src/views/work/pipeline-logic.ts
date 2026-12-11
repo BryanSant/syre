@@ -3,8 +3,8 @@ import { childrenByParent } from '../../shared/node-tree';
 import { QueueItem, SessionLoad, Worker } from '../../core/models/syre.models';
 import { ACTIVITY_READY_LABEL, ShownActivity, SessionStall } from '../../core/models/activity.models';
 import { loadLevelOf, newSessionLabel } from '../../core/state/activity-logic';
-import { WorkItem, sessionStallLine } from '../../core/state/work-logic';
-import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, SpinnerUsage, activityPhrase, agentDisplayName, epochMs, formatElapsed, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
+import { WorkItem, admissionWord, sessionStallLine } from '../../core/state/work-logic';
+import { SPINNER_WORDS, SpinnerDetail, SpinnerMachine, SpinnerState, SpinnerUsage, activityPhrase, agentDisplayName, epochMs, formatElapsed, loadTextColor, spinnerDetailOf, spinnerMachine, spinnerStateOf, withDetail } from '../../shared/spinner-logic';
 
 /**
  * Work's "Queue" story (signed-off design): per project its name, the orchestrator's
@@ -1026,6 +1026,101 @@ export function queuedLabel(p: Pick<StoryProject, 'queued'>): string {
 export interface MachineTooltip {
   title: string;
   body: string;
+}
+
+export interface MachineSubtitle {
+  text: string;
+  color: string;
+}
+
+function policyRefusingWord(rule: string): string {
+  switch (rule) {
+    case 'role':
+      return 'control only';
+    case 'quiet_hours':
+      return 'quiet hours';
+    case 'min_free_ram':
+      return 'low RAM';
+    case 'max_sessions':
+      return 'at max';
+    case 'max_loadavg':
+    case 'reserve_cpu':
+      return 'busy';
+    default:
+      return 'policy hold';
+  }
+}
+
+/**
+ * Second line for a machine header row in the Work Pipeline:
+ * - online with load & metrics: "light 18% · 12 GiB free"
+ * - constrained online machine: "drained · light 18% · 12 GiB free"
+ * - offline / starting / reconnecting / unreported / unassigned
+ */
+export function formatMachineSubtitle(
+  m: Pick<StoryMachine, 'status' | 'machine'>,
+  worker?: Worker,
+): MachineSubtitle {
+  switch (m.status) {
+    case 'none':
+      return { text: 'not placed yet', color: 'var(--sy-text-muted)' };
+    case 'unreported':
+      return { text: 'not reporting', color: 'var(--sy-text-muted)' };
+    case 'offline': {
+      const text = worker?.reconnecting_after_sleep
+        ? 'reconnecting'
+        : worker?.launch_state === 'starting'
+          ? 'starting'
+          : 'offline';
+      return { text, color: 'var(--sy-text-muted)' };
+    }
+    case 'online': {
+      const parts: string[] = [];
+      let constrained = false;
+      if (worker?.reconnecting_after_sleep) {
+        parts.push('reconnecting');
+        constrained = true;
+      } else if (worker?.drained) {
+        parts.push('drained');
+        constrained = true;
+      } else {
+        const adm = worker ? admissionWord(worker) : '';
+        if (adm) {
+          parts.push(adm);
+          constrained = true;
+        } else if (worker?.policy_refusing) {
+          parts.push(policyRefusingWord(worker.policy_refusing.rule));
+          constrained = true;
+        }
+      }
+
+      const score = m.machine?.load ?? null;
+      if (score != null) {
+        parts.push(`${loadLevelOf(score)} ${Math.round(score * 100)}%`);
+      } else if (!constrained) {
+        parts.push('online');
+      }
+
+      const metrics = worker?.metrics;
+      if (metrics) {
+        if (metrics.mem_total_mb > 0) {
+          parts.push(formatFreeMem(metrics.mem_total_mb, metrics.mem_used_mb));
+        } else {
+          const cpuFree = Math.round(Math.max(0, Math.min(100, 100 - metrics.cpu_percent)));
+          parts.push(`${cpuFree}% CPU free`);
+        }
+      }
+
+      const color =
+        score != null
+          ? loadTextColor(score)
+          : constrained
+            ? 'var(--sy-amber)'
+            : 'var(--sy-text-muted)';
+
+      return { text: parts.join(' · '), color };
+    }
+  }
 }
 
 /** Format free memory from MiB ("12 GiB free", "4.2 GiB free", "512 MiB free"). */

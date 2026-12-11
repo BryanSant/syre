@@ -231,14 +231,18 @@ interface LoadAvatarProps {
   size?: number;
   shape?: 'square' | 'round';
   label?: string;
-  /** Show the machine's OS mark instead of its initials; falls back to initials when OS is unknown. */
+  /** Show the machine's OS mark instead of its initials; falls back to fallbackIcon or initials when OS is unknown. */
   osMark?: boolean;
+  /** Icon name shown inside the orb when `osMark` is true and the OS is unknown (e.g. 'monitor'). */
+  fallbackIcon?: string;
+  /** Show the avatar's own hover tooltip (default true; pass false when a parent element owns the tooltip). */
+  tooltip?: boolean;
   class?: string;
 }
 
 /**
- * The machine's load avatar on its own (Fleet rows, footer machine list): the same
- * drifting fill without an activity ring.
+ * The machine's load avatar on its own (Fleet rows, footer machine list, Work Pipeline):
+ * the same drifting fill without an activity ring.
  */
 export function LoadAvatar(props: LoadAvatarProps) {
   const size = () => props.size ?? 44;
@@ -246,10 +250,27 @@ export function LoadAvatar(props: LoadAvatarProps) {
   const load = createMemo(() => props.machine.load);
   const fill = createMemo(() => loadFill(props.machine.load));
   const initials = createMemo(() => machineInitials(props.machine.name));
-  const showInitials = createMemo(() => size() >= 20);
-  const osIcon = createMemo(() => (props.osMark && size() >= 20 ? osMarkIcon(props.machine.os) : ''));
+  const showGlyph = createMemo(() => size() >= 20);
+  const osIcon = createMemo(() => (props.osMark && showGlyph() ? osMarkIcon(props.machine.os) : ''));
+  const fallbackIcon = createMemo(() => (props.osMark && showGlyph() && !osIcon() ? (props.fallbackIcon ?? '') : ''));
   const osSize = createMemo(() => Math.round(size() * 0.45));
   const title = createMemo(() => props.label || describeMachine(props.machine));
+
+  const inner = () => (
+    <span class="sy-ha-wrap">
+      <Switch>
+        <Match when={osIcon()}>
+          {(icon) => <Icon class="sy-ha-os" name={icon()} size={osSize()} />}
+        </Match>
+        <Match when={fallbackIcon()}>
+          {(icon) => <Icon class="sy-ha-os" name={icon()} size={osSize()} />}
+        </Match>
+        <Match when={showGlyph()}>
+          <span aria-hidden="true">{initials()}</span>
+        </Match>
+      </Switch>
+    </span>
+  );
 
   return (
     <span
@@ -266,18 +287,11 @@ export function LoadAvatar(props: LoadAvatarProps) {
         'font-size': `${size() * 0.3}px`,
       }}
     >
-      <Tooltip text={title()} triggerClass="sy-ha-wrap">
-        <span class="sy-ha-wrap">
-          <Switch>
-            <Match when={osIcon()}>
-              {(icon) => <Icon class="sy-ha-os" name={icon()} size={osSize()} />}
-            </Match>
-            <Match when={showInitials()}>
-              <span aria-hidden="true">{initials()}</span>
-            </Match>
-          </Switch>
-        </span>
-      </Tooltip>
+      <Show when={props.tooltip !== false} fallback={inner()}>
+        <Tooltip text={title()} triggerClass="sy-ha-wrap">
+          {inner()}
+        </Tooltip>
+      </Show>
     </span>
   );
 }

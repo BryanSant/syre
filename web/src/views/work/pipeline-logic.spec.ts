@@ -27,6 +27,7 @@ import {
   type StoryLine,
   buildStory,
   childSections,
+  formatMachineSubtitle,
   formatMachineTooltip,
   storyTotals,
   lineSubtitle,
@@ -1294,5 +1295,122 @@ describe('sub-agent child rows in the Work Pipeline', () => {
       elapsed: '17m',
     });
     expect(parent.children![0].now).toBe('Formatting checker.go');
+  });
+});
+
+describe('formatMachineSubtitle', () => {
+  it('formats online machines with load level, percentage, and free memory', () => {
+    const w = worker('w1', 'daybreak', {
+      metrics: { cpu_percent: 20, mem_used_mb: 4096, mem_total_mb: 16384, loadavg: 1.2 },
+    });
+    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'daybreak', load: 0.18, os: 'darwin' } }, w)).toEqual({
+      text: 'light 18% · 12 GiB free',
+      color: 'var(--sy-load-light)',
+    });
+    expect(
+      formatMachineSubtitle(
+        { status: 'online', machine: { name: 'daybreak', load: 0.58, os: 'darwin' } },
+        worker('w1', 'daybreak', {
+          metrics: { cpu_percent: 55, mem_used_mb: 12083, mem_total_mb: 16384, loadavg: 4.1 },
+        }),
+      ),
+    ).toEqual({
+      text: 'medium 58% · 4.2 GiB free',
+      color: 'var(--sy-load-medium)',
+    });
+    expect(
+      formatMachineSubtitle(
+        { status: 'online', machine: { name: 'daybreak', load: 0.88, os: 'darwin' } },
+        worker('w1', 'daybreak', {
+          metrics: { cpu_percent: 90, mem_used_mb: 15872, mem_total_mb: 16384, loadavg: 8.5 },
+        }),
+      ),
+    ).toEqual({
+      text: 'heavy 88% · 512 MiB free',
+      color: 'var(--sy-load-heavy)',
+    });
+  });
+
+  it('falls back to CPU free when total memory is 0, and handles missing load/metrics', () => {
+    const cpuOnly = worker('w1', 'box', {
+      metrics: { cpu_percent: 24, mem_used_mb: 0, mem_total_mb: 0, loadavg: 0.5 },
+    });
+    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: 0.25 } }, cpuOnly)).toEqual({
+      text: 'light 25% · 76% CPU free',
+      color: 'var(--sy-load-light)',
+    });
+    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: null } })).toEqual({
+      text: 'online',
+      color: 'var(--sy-text-muted)',
+    });
+    expect(
+      formatMachineSubtitle(
+        { status: 'online', machine: { name: 'box', load: null } },
+        worker('w1', 'box', {
+          metrics: { cpu_percent: 10, mem_used_mb: 4096, mem_total_mb: 16384, loadavg: 0.2 },
+        }),
+      ),
+    ).toEqual({
+      text: 'online · 12 GiB free',
+      color: 'var(--sy-text-muted)',
+    });
+  });
+
+  it('prefixes drained, admission holds, and policy refusals', () => {
+    const drained = worker('w1', 'box', {
+      drained: true,
+      metrics: { cpu_percent: 10, mem_used_mb: 4096, mem_total_mb: 16384, loadavg: 0.3 },
+    });
+    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: 0.18 } }, drained)).toEqual({
+      text: 'drained · light 18% · 12 GiB free',
+      color: 'var(--sy-load-light)',
+    });
+
+    const throttled = worker('w1', 'box', { admission: { state: 'full' } });
+    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: null } }, throttled)).toEqual({
+      text: 'throttled',
+      color: 'var(--sy-amber)',
+    });
+
+    const quiet = worker('w1', 'box', {
+      policy_refusing: { rule: 'quiet_hours', message: 'Quiet hours' },
+    });
+    expect(formatMachineSubtitle({ status: 'online', machine: { name: 'box', load: 0.12 } }, quiet)).toEqual({
+      text: 'quiet hours · light 12%',
+      color: 'var(--sy-load-light)',
+    });
+  });
+
+  it('formats offline, starting, reconnecting, unreported, and unassigned states', () => {
+    expect(formatMachineSubtitle({ status: 'offline', machine: { name: 'box', load: null } })).toEqual({
+      text: 'offline',
+      color: 'var(--sy-text-muted)',
+    });
+    expect(
+      formatMachineSubtitle(
+        { status: 'offline', machine: { name: 'box', load: null } },
+        worker('w1', 'box', { status: 'offline', launch_state: 'starting' }),
+      ),
+    ).toEqual({
+      text: 'starting',
+      color: 'var(--sy-text-muted)',
+    });
+    expect(
+      formatMachineSubtitle(
+        { status: 'offline', machine: { name: 'box', load: null } },
+        worker('w1', 'box', { status: 'offline', reconnecting_after_sleep: true }),
+      ),
+    ).toEqual({
+      text: 'reconnecting',
+      color: 'var(--sy-text-muted)',
+    });
+    expect(formatMachineSubtitle({ status: 'unreported', machine: null })).toEqual({
+      text: 'not reporting',
+      color: 'var(--sy-text-muted)',
+    });
+    expect(formatMachineSubtitle({ status: 'none', machine: null })).toEqual({
+      text: 'not placed yet',
+      color: 'var(--sy-text-muted)',
+    });
   });
 });

@@ -215,6 +215,28 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     unmount();
   });
 
+  it('supports fallbackIcon and tooltip={false} on LoadAvatar with osMark', () => {
+    const { container, unmount } = render(() => (
+      <div>
+        <LoadAvatar
+          machine={{ name: 'bsd-box', load: 0.3, os: 'freebsd' }}
+          size={30}
+          shape="round"
+          osMark={true}
+          fallbackIcon="monitor"
+          tooltip={false}
+        />
+      </div>
+    ));
+    const avatar = container.querySelector('.sy-load-avatar');
+    expect(avatar).toBeInTheDocument();
+    expect(avatar).toHaveStyle({ width: '30px', height: '30px', 'border-radius': '50%' });
+    expect(avatar?.querySelector('.sy-ha-os svg')).toBeInTheDocument();
+    expect(avatar?.textContent).toBe('');
+    expect(avatar?.querySelector('[data-kb-tooltip-trigger]')).toBeNull();
+    unmount();
+  });
+
   it('renders UsageRing, SessionTokenMeter, and ShareDial', async () => {
     const worker: Worker = {
       id: 'w-1',

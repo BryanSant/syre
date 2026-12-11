@@ -14,7 +14,6 @@ import { useApp } from '../../core/app-context';
 import type { SubagentState } from '../../core/models/activity.models';
 import type { LabeledIssue } from '../../core/models/issue-label';
 import type { QueueItem } from '../../core/models/syre.models';
-import { loadLevelOf } from '../../core/state/activity-logic';
 import { type WorkItem, canRenameSession, countWorkerSlots, startOfToday } from '../../core/state/work-logic';
 import { ActivitySpinner, LoadAvatar } from '../../shared/ActivitySpinner';
 import { AGENT_MARKS } from '../../shared/agent-marks';
@@ -29,7 +28,6 @@ import {
   SPINNER_LABEL_COLORS,
   SPINNER_WORDS,
   type SpinnerDetail,
-  osMarkIcon,
 } from '../../shared/spinner-logic';
 import { Tooltip } from '../../shared/Tooltip';
 import {
@@ -42,6 +40,7 @@ import {
   buildStory,
   childSections,
   lineSubtitle,
+  formatMachineSubtitle,
   formatMachineTooltip,
   formatPredictedPlacement,
   formatWaitBadge,
@@ -85,14 +84,6 @@ function saveExpandedChildren(map: Record<string, boolean>): void {
   } catch {
     // storage unavailable: the choice holds for this visit
   }
-}
-
-function statusText(m: StoryMachine): string {
-  if (m.status === 'offline') return 'offline';
-  if (m.status === 'unreported') return 'not reporting';
-  if (m.status === 'none') return '';
-  const h = m.machine?.load;
-  return h == null ? 'online' : `online · ${loadLevelOf(h)} ${Math.round(h * 100)}%`;
 }
 
 function agentIconOf(l: StoryLine): string {
@@ -1031,9 +1022,15 @@ export function PipelineRail(props: PipelineRailProps) {
 
                     <For each={p().machines} keyed={(m) => m.key}>
                       {(m) => {
-                        // The machine's load ticks every few seconds; the tooltip changes only when its words do.
+                        const worker = createMemo(() =>
+                          m().workerId ? app.fleet.workersById()[m().workerId] : undefined,
+                        );
+                        // The machine's load ticks every few seconds; the tooltip and subtitle change only when their text/color does.
                         const tip = createMemo(() => machineTip(m()), {
                           equals: (a, b) => a.title === b.title && a.body === b.body,
+                        });
+                        const sub = createMemo(() => formatMachineSubtitle(m(), worker()), {
+                          equals: (a, b) => a.text === b.text && a.color === b.color,
                         });
                         return (
                           <div
@@ -1044,30 +1041,41 @@ export function PipelineRail(props: PipelineRailProps) {
                           >
                             <Tooltip title={tip().title} text={tip().body} triggerClass="block min-w-0">
                               <div class="sy-pipeline-machine-hdr">
-                                <span class="sy-pipeline-os" data-testid="machine-os" aria-hidden="true">
-                                  <Show
-                                    when={osMarkIcon(m().machine?.os)}
-                                    fallback={<Icon name="monitor" size={13} class="opacity-45" />}
-                                  >
-                                    {(ic) => <Icon name={ic()} size={14} />}
-                                  </Show>
-                                </span>
-                                <Show when={m().machine}>
-                                  {(mach) => <LoadAvatar machine={mach()} size={14} shape="round" />}
-                                </Show>
-                                <h4 class="m-0 fs-12 font-medium text-[var(--sy-text-secondary)] truncate">
-                                  {m().name}
-                                </h4>
-                                <Show when={statusText(m())}>
-                                  {(st) => (
+                                <Show
+                                  when={m().machine}
+                                  fallback={
                                     <span
-                                      class="fs-11 text-[var(--sy-text-muted)] shrink-0"
-                                      data-testid="machine-status"
+                                      class="sy-pipeline-machine-orb-empty"
+                                      aria-hidden="true"
+                                      data-testid="machine-orb-empty"
                                     >
-                                      {st()}
+                                      <Icon name="monitor" size={14} />
                                     </span>
+                                  }
+                                >
+                                  {(mach) => (
+                                    <LoadAvatar
+                                      machine={mach()}
+                                      size={30}
+                                      shape="round"
+                                      osMark={true}
+                                      fallbackIcon="monitor"
+                                      tooltip={false}
+                                    />
                                   )}
                                 </Show>
+                                <span class="flex-1 min-w-0 flex flex-col">
+                                  <h4 class="m-0 block truncate fs-12.5 font-semibold text-[var(--sy-text)]">
+                                    {m().name}
+                                  </h4>
+                                  <span
+                                    class="block truncate fs-11.5"
+                                    style={{ color: sub().color }}
+                                    data-testid="machine-status"
+                                  >
+                                    {sub().text}
+                                  </span>
+                                </span>
                               </div>
                             </Tooltip>
                             <ul class="m-0 p-0 list-none">
