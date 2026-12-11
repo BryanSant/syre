@@ -1181,6 +1181,9 @@ func (s *Service) DeliverAnswer(ctx context.Context, q store.Question) {
 	case store.QuestionSourceProse:
 		s.deliverProseAnswer(ctx, q)
 		return
+	case store.QuestionSourceAskUser, store.QuestionSourceObserved:
+		// Below: to the ask_user call that waits, else as a note before the next turn (an
+		// observed prompt's answer that adopt-reply could not send at once).
 	}
 	elID := ElicitationID(q.ID)
 	var ask *PendingAsk

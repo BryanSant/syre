@@ -8,6 +8,9 @@ import type { ChatStatus, OptionKind, PermissionAction } from './agent-chat.mode
 
 export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'canceled' | 'dismissed';
 
+/** How the hub learned of a question (store.QuestionSource). */
+export type QuestionSource = 'ask_user' | 'elicitation' | 'prose' | 'observed';
+
 export type QuestionImpact = 'low' | 'medium' | 'high';
 
 export type QuestionReversibility = 'reversible' | 'hard_to_reverse';
@@ -129,7 +132,7 @@ export interface Question {
   agent?: string;
   account_id?: string;
   kind: 'question' | 'permission';
-  source: 'ask_user' | 'elicitation' | 'prose' | 'observed';
+  source: QuestionSource;
   elicitation_id?: string;
   hard_stop?: boolean;
   hard_stop_reason?: string;

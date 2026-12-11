@@ -17286,7 +17286,7 @@
         "optional": true
       },
       "source": {
-        "type": "string"
+        "type": "store.QuestionSource"
       },
       "status": {
         "type": "store.QuestionStatus"
@@ -21432,7 +21432,7 @@
         "optional": true
       },
       "source": {
-        "type": "string"
+        "type": "store.QuestionSource"
       },
       "status": {
         "type": "store.QuestionStatus"
@@ -24464,6 +24464,12 @@
       "ready",
       "review",
       "running"
+    ],
+    "store.QuestionSource": [
+      "ask_user",
+      "elicitation",
+      "observed",
+      "prose"
     ],
     "store.QuestionStatus": [
       "answered",

@@ -43,12 +43,14 @@ const (
 	QuestionReversibilityHardToReverse = "hard_to_reverse"
 )
 
-// Question sources.
+// QuestionSource is how the hub learned of a question (Question.Source).
+type QuestionSource string
+
 const (
-	QuestionSourceAskUser     = "ask_user"    // Syre's ask_user MCP tool (validated)
-	QuestionSourceElicitation = "elicitation" // the agent's own prompt (permission, AskUserQuestion, ACP)
-	QuestionSourceProse       = "prose"       // detected from the closing prose of a completed turn
-	QuestionSourceObserved    = "observed"    // native blocking prompt reported by an observed session
+	QuestionSourceAskUser     QuestionSource = "ask_user"    // Syre's ask_user MCP tool (validated)
+	QuestionSourceElicitation QuestionSource = "elicitation" // the agent's own prompt (permission, AskUserQuestion, ACP)
+	QuestionSourceProse       QuestionSource = "prose"       // detected from the closing prose of a completed turn
+	QuestionSourceObserved    QuestionSource = "observed"    // native blocking prompt reported by an observed session
 )
 
 // Answer delivery paths.
@@ -206,9 +208,9 @@ type Question struct {
 	WorkerID string `json:"worker_id,omitempty"`
 	Agent    string `json:"agent,omitempty"`
 	// AccountID is the worker-local account of the asking session.
-	AccountID string `json:"account_id,omitempty"`
-	Kind      string `json:"kind"`
-	Source    string `json:"source"`
+	AccountID string         `json:"account_id,omitempty"`
+	Kind      string         `json:"kind"`
+	Source    QuestionSource `json:"source"`
 	// ElicitationID is the chat elicitation showing this question inline.
 	ElicitationID string `json:"elicitation_id,omitempty"`
 	// HardStop marks a permission prompt that tripped a safety valve (outside workspace

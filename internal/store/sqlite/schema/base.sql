@@ -894,7 +894,7 @@ CREATE TABLE questions (
     agent           TEXT NOT NULL DEFAULT '',
     account_id      TEXT NOT NULL DEFAULT '',
     kind            TEXT NOT NULL, -- question | permission
-    source          TEXT NOT NULL, -- ask_user | elicitation
+    source          TEXT NOT NULL, -- ask_user | elicitation | prose | observed
     elicitation_id   TEXT NOT NULL DEFAULT '',
     hard_stop        INTEGER NOT NULL DEFAULT 0,
     hard_stop_reason TEXT NOT NULL DEFAULT '',
