@@ -69,7 +69,8 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
   const avatarBg = createMemo(() => (props.glyph ? undefined : first()?.fill.background));
   const osIcon = createMemo(() => (props.osMark && !props.glyph ? osMarkIcon(machines()[0]?.os) : ''));
   const glyphSize = createMemo(() => Math.max(9, Math.round(size() * 0.42)));
-  const ripple = createMemo(() => `${rippleSeconds(props.tps)}s`);
+  // Thinking ripples at the resting pace; outputting speeds up with its tokens per second.
+  const ripple = createMemo(() => `${rippleSeconds(state() === 'speaking' ? props.tps : undefined)}s`);
 
   const badge = createMemo(() => {
     switch (state()) {
@@ -144,8 +145,8 @@ export function ActivitySpinner(props: ActivitySpinnerProps) {
               </span>
             )}
           </Show>
-          <Show when={state() === 'speaking'}>
-            <span class="sy-sp-ripple" aria-hidden="true" />
+          <Show when={state() === 'speaking' || state() === 'thinking'}>
+            <span class="sy-sp-ripple" data-ripple={state()} aria-hidden="true" />
           </Show>
           <span class="sy-sp-ring" data-ring={state()} aria-hidden="true" />
           <span

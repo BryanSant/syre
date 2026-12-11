@@ -635,8 +635,8 @@ row in the pipeline's Fleet section.
 
 | Ring state | Comes from | Ring |
 |---|---|---|
-| thinking | `thinking` | violet comet, breathing |
-| working | `working` | white segments spinning |
+| thinking | `thinking` | pink ripple at a steady 1 s (the speaking ring in pink) |
+| working | `working` | two blue comets orbiting clockwise (the only orbiting ring) |
 | speaking | `speaking` | mint ripple, faster with `tokens_per_sec` (1.5 s → 0.5 s at 80 tok/s) |
 | asking | `asking` | solid amber, "?" badge |
 | held | `blocked`, or the control label HELD / SUSPENDED | dashed blue, pause badge |

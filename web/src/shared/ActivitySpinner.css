@@ -1,9 +1,9 @@
 .sy-activity-spinner {
   --sy-sz: 30px;
-  --sy-sp-thinking-head: #fbcfe8;
-  --sy-sp-thinking-mid: #f472b6;
-  --sy-sp-thinking-tail: rgba(244, 114, 182, 0.35);
-  --sy-sp-thinking-glow: drop-shadow(0 0 2px rgba(244, 114, 182, 0.55));
+  --sy-sp-thinking: #f472b6;
+  --sy-sp-thinking-ripple-0: rgba(244, 114, 182, 0.6);
+  --sy-sp-thinking-ripple-100: rgba(244, 114, 182, 0);
+  --sy-sp-thinking-ripple-static: rgba(244, 114, 182, 0.35);
   --sy-sp-working: #6aaefa;
   --sy-sp-working-head: #bae6fd;
   --sy-sp-working-mid: #6aaefa;
@@ -29,10 +29,10 @@
 }
 
 :root[data-theme='light'] .sy-activity-spinner {
-  --sy-sp-thinking-head: #9d174d;
-  --sy-sp-thinking-mid: #be185d;
-  --sy-sp-thinking-tail: rgba(190, 24, 93, 0.42);
-  --sy-sp-thinking-glow: drop-shadow(0 0 1.5px rgba(190, 24, 93, 0.35));
+  --sy-sp-thinking: #be185d;
+  --sy-sp-thinking-ripple-0: rgba(190, 24, 93, 0.55);
+  --sy-sp-thinking-ripple-100: rgba(190, 24, 93, 0);
+  --sy-sp-thinking-ripple-static: rgba(190, 24, 93, 0.35);
   --sy-sp-working: #1558ad;
   --sy-sp-working-head: #0f4794;
   --sy-sp-working-mid: #1558ad;
@@ -78,20 +78,7 @@
 }
 
 .sy-sp-ring[data-ring='thinking'] {
-  inset: -0.5px;
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px));
-  background: conic-gradient(
-    from 0deg,
-    var(--sy-sp-thinking-head) 0%,
-    var(--sy-sp-thinking-mid) 18%,
-    var(--sy-sp-thinking-tail) 45%,
-    transparent 65% 100%
-  );
-  filter: var(--sy-sp-thinking-glow);
-  animation:
-    sy-sp-spin 2.6s linear infinite reverse,
-    sy-sp-breath 2.6s ease-in-out infinite;
+  background: var(--sy-sp-thinking);
 }
 
 .sy-sp-ring[data-ring='working'] {
@@ -114,8 +101,18 @@
   background: var(--sy-sp-speaking);
 }
 
+/* Thinking and outputting are the same ring and ripple, pink and green. */
 .sy-sp-ripple {
+  --sy-sp-ripple-0: var(--sy-sp-speaking-ripple-0);
+  --sy-sp-ripple-100: var(--sy-sp-speaking-ripple-100);
+  --sy-sp-ripple-static: var(--sy-sp-speaking-ripple-static);
   animation: sy-sp-ripple var(--sy-ripple, 0.9s) ease-out infinite;
+}
+
+.sy-sp-ripple[data-ripple='thinking'] {
+  --sy-sp-ripple-0: var(--sy-sp-thinking-ripple-0);
+  --sy-sp-ripple-100: var(--sy-sp-thinking-ripple-100);
+  --sy-sp-ripple-static: var(--sy-sp-thinking-ripple-static);
 }
 
 .sy-sp-ring[data-ring='asking'] {
@@ -170,7 +167,7 @@
 }
 
 .sy-sp-dot[data-dot='thinking'] {
-  background: var(--sy-sp-thinking-mid);
+  background: var(--sy-sp-thinking);
   animation: sy-sp-breath 2s ease-in-out infinite;
 }
 
@@ -448,10 +445,10 @@
 
 @keyframes sy-sp-ripple {
   0% {
-    box-shadow: 0 0 0 0 var(--sy-sp-speaking-ripple-0);
+    box-shadow: 0 0 0 0 var(--sy-sp-ripple-0);
   }
   100% {
-    box-shadow: 0 0 0 calc(var(--sy-sz) * 0.2) var(--sy-sp-speaking-ripple-100);
+    box-shadow: 0 0 0 calc(var(--sy-sz) * 0.2) var(--sy-sp-ripple-100);
   }
 }
 
@@ -470,6 +467,6 @@
     transition: none !important;
   }
   .sy-sp-ripple {
-    box-shadow: 0 0 0 2px var(--sy-sp-speaking-ripple-static);
+    box-shadow: 0 0 0 2px var(--sy-sp-ripple-static);
   }
 }
