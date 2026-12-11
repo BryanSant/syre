@@ -512,7 +512,10 @@ func (a *attacher) attachOnce(ctx context.Context, w store.Worker) (up bool, err
 }
 
 // dialBulk opens an on-demand uncompressed bulk WebSocket to an attached (ssh, local, or
-// guest) worker's local socket at protocol.BulkAttachPath, bound to token.
+// guest) worker's local socket at protocol.BulkAttachPath, bound to token. ctx is the
+// connection's life, as attachOnce's is the control link's: an ssh or guest connection is
+// a child process started with it, so ending ctx ends the socket. The handshake alone is
+// bounded by bulkDialTimeout.
 func (a *attacher) dialBulk(ctx context.Context, workerID, token string) (*websocket.Conn, io.Closer, error) {
 	w, err := a.s.store.GetWorker(ctx, workerID)
 	if err != nil {
@@ -552,7 +555,8 @@ func (a *attacher) dialBulk(ctx context.Context, workerID, token string) (*webso
 		},
 		DisableKeepAlives: true,
 	}}
-	ws, _, err := websocket.Dial(ctx, "ws://syred"+protocol.BulkAttachPath, &websocket.DialOptions{
+	dialCtx, cancel := context.WithTimeout(ctx, bulkDialTimeout)
+	ws, _, err := websocket.Dial(dialCtx, "ws://syred"+protocol.BulkAttachPath, &websocket.DialOptions{
 		HTTPClient: hc,
 		HTTPHeader: http.Header{
 			protocol.HubIDHeader:     []string{hubID},
@@ -561,6 +565,7 @@ func (a *attacher) dialBulk(ctx context.Context, workerID, token string) (*webso
 		},
 		CompressionMode: websocket.CompressionDisabled,
 	})
+	cancel()
 	if err != nil {
 		_ = conn.Close()
 		return nil, nil, linkError(conn, err)

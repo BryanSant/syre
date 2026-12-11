@@ -160,7 +160,8 @@ belongs to one control link:
   machine's live link's. For ssh, local and guest machines the hub dials syred's local
   socket at `/syred/bulk` over a second connection of the same transport (a second `ssh`
   process for ssh), with the hub id and the token; syred accepts it only for its current
-  link's token and never while another hub is attached.
+  link's token and never while another hub is attached. That connection (the `ssh`
+  process) lives as long as the socket: only its handshake is bounded by the dial's 15 s.
 - The side that does not dial asks with `bulk.dial` on the control link. A dial that does
   not connect in 15 s fails the frame that wanted it.
 - A browser `Origin` is refused, and the socket never negotiates permessage-deflate.

@@ -409,13 +409,17 @@ func (h *Hub) startHubBulkDial(wc *workerConn) {
 		return
 	}
 	started := h.goBackground(func(hubCtx context.Context) {
-		dctx, cancel := context.WithTimeout(wc.ctx, bulkDialTimeout)
-		ws, raw, err := h.bulkDial(dctx, wc.id, wc.bulk.token)
-		cancel()
+		// connCtx lives as long as the socket does, not as long as its dial: an ssh or
+		// guest connection is a child process that is killed when the context it was
+		// started with ends.
+		connCtx, cancel := context.WithCancel(wc.ctx)
+		defer cancel()
+		ws, raw, err := h.bulkDial(connCtx, wc.id, wc.bulk.token)
 		if err != nil {
 			wc.bulk.failDial(fmt.Errorf("dial bulk channel: %w", err))
 			return
 		}
+		defer raw.Close()
 		h.ServeWorkerBulkConn(hubCtx, wc, ws, raw)
 	})
 	if !started {

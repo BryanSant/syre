@@ -233,7 +233,8 @@ type Hub struct {
 	// before closing cleanly (default 60 s). Tests shorten it.
 	BulkIdleTimeout time.Duration
 	// bulkDial opens an uncompressed bulk WebSocket for an attached (ssh/local/guest)
-	// worker on demand (wired to Server.attach.dialBulk).
+	// worker on demand (wired to Server.attach.dialBulk). ctx is the socket's whole
+	// life: ending it ends the connection. The dial bounds its own handshake.
 	bulkDial func(ctx context.Context, workerID, token string) (*websocket.Conn, io.Closer, error)
 
 	// WakeGrace is how long after a detected hub wake (sleep, SIGSTOP) stale-machine and
