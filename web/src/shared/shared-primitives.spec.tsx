@@ -54,6 +54,22 @@ describe('Shared UI primitives (Solid 2.0)', () => {
     unmount();
   });
 
+  it('scales os-linux 20% larger than os-darwin and os-windows at the same size', () => {
+    const { container, unmount } = render(() => (
+      <div>
+        <Icon name="os-darwin" size={14} />
+        <Icon name="os-windows" size={14} />
+        <Icon name="os-linux" size={14} />
+      </div>
+    ));
+    const icons = [...container.querySelectorAll<HTMLElement>('[data-testid="icon"]')];
+    const svgs = [...container.querySelectorAll<SVGSVGElement>('svg')];
+    expect(icons.map((el) => el.style.getPropertyValue('--sy-icon'))).toEqual(['14', '14', '16.8']);
+    expect(svgs.map((el) => el.getAttribute('width'))).toEqual(['14', '14', '16.8']);
+    expect(svgs.map((el) => el.getAttribute('height'))).toEqual(['14', '14', '16.8']);
+    unmount();
+  });
+
   it('renders ModalDialog with title and updates open state', async () => {
     const [open, setOpen] = createSignal(true);
     const { unmount } = render(() => (

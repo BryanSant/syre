@@ -45,6 +45,8 @@ interface IconDef {
   strokeLinecap?: 'round' | 'butt' | 'square';
   strokeLinejoin?: 'round' | 'miter' | 'bevel';
   svgClass?: string;
+  /** Optical size multiplier relative to the requested `size` (defaults to 1). */
+  scale?: number;
   supportsFilled?: boolean;
   shapes: readonly IconShape[];
 }
@@ -607,10 +609,11 @@ const ICONS: Record<string, IconDef> = {
       },
     ],
   },
-  // Tux, the Linux logo.
+  // Tux, the Linux logo. Scaled up optically to match the visual weight of os-darwin and os-windows.
   'os-linux': {
     viewBox: '0 0 266 312',
     fill: 'currentColor',
+    scale: 1.2,
     shapes: [
       {
         kind: 'path',
@@ -760,20 +763,25 @@ export function Icon(props: IconProps) {
   const size = () => props.size ?? 14;
   const mark = createMemo(() => AGENT_MARKS[props.name] ?? null);
   const def = createMemo(() => ICONS[props.name] ?? FALLBACK_ICON);
+  const renderSize = createMemo(() => {
+    const base = size();
+    const scale = mark() ? 1 : (def().scale ?? 1);
+    return scale === 1 ? base : Math.round(base * scale * 100) / 100;
+  });
 
   return (
     <span
       data-testid="icon"
       class={['sy-icon inline-flex shrink-0 align-[-0.125em]', props.class]}
       aria-hidden="true"
-      style={{ '--sy-icon': String(size()) }}
+      style={{ '--sy-icon': String(renderSize()) }}
     >
       <Show
         when={mark()}
         fallback={
           <svg
-            width={size()}
-            height={size()}
+            width={renderSize()}
+            height={renderSize()}
             viewBox={def().viewBox ?? '0 0 16 16'}
             fill={def().supportsFilled ? (props.filled ? 'currentColor' : 'none') : (def().fill ?? 'none')}
             stroke={def().stroke}
