@@ -57,21 +57,15 @@ func observedGroupKey(q store.Question) string {
 	return "task:" + q.TaskID
 }
 
-// CreateFromObservedProse inspects the raw closing tail of a settled observed session
-// turn and, if it asks the user a question, creates (or reuses an existing pending)
-// Decisions question with source = "prose" attached to t.ID.
+// createObservedProse inspects the closing tail of a settled observed session turn
+// and, if it asks the user a question, creates a Decisions question with source =
+// "prose" attached to t.ID, expiring the task's pending question for an earlier reply.
 //
-// Deduplication uses a content hash of replyTail in ElicitationID so dismissing a false
-// positive (or resyncing an unchanged idle row) never resurrects the card.
-// Returns (question, true) when a pending question is open for this reply.
-func (s *Service) CreateFromObservedProse(ctx context.Context, t store.Task, account, replyTail string) (store.Question, bool) {
-	if s == nil || s.store == nil || t.ID == "" || t.Origin != protocol.TaskOriginExternal {
-		return store.Question{}, false
-	}
-	replyTail = protocol.ObservedReplyTail(replyTail)
-	if replyTail == "" {
-		return store.Question{}, false
-	}
+// The question's ElicitationID is a content hash of replyTail: a reply that already has
+// a question (pending, or dismissed, answered or expired) never gets a second one, so a
+// report that repeats the reply cannot bring a dismissed card back. Returns (question,
+// true) when a pending question is open for this reply.
+func (s *Service) createObservedProse(ctx context.Context, t store.Task, account, replyTail string) (store.Question, bool) {
 	match, ok := detectProseQuestion(replyTail)
 	if !ok {
 		return store.Question{}, false
@@ -91,24 +85,17 @@ func (s *Service) CreateFromObservedProse(ctx context.Context, t store.Task, acc
 	var stale []store.Question
 	for _, e := range existing {
 		if e.ElicitationID == key {
-			// Already tracked for this exact reply: keep it if still pending, never
-			// resurrect it if the user dismissed/answered/expired it.
 			s.mu.Unlock()
 			return e, e.Pending()
 		}
-		if !e.Pending() {
-			continue
+		if e.Pending() {
+			stale = append(stale, e)
 		}
-		if e.Source == store.QuestionSourceObserved {
-			// An explicit external blocking prompt is already open: don't duplicate.
-			s.mu.Unlock()
-			return e, true
-		}
-		stale = append(stale, e)
 	}
 	now := time.Now().UTC()
 	for i := range stale {
 		stale[i].Status = store.QuestionExpired
+		stale[i].SnoozedUntil = nil
 		stale[i].ClosedAt = &now
 		if err := s.store.UpdateQuestion(ctx, stale[i]); err != nil {
 			s.logger.Warn("expire prior observed prose question failed", "question", stale[i].SID, "err", err)
@@ -144,40 +131,54 @@ func (s *Service) CreateFromObservedProse(ctx context.Context, t store.Task, acc
 	return created, true
 }
 
-// SyncObservedIdle reconciles open observed questions when an observed session reports
-// idle. It handles three cases deterministically:
-//   - An unchanged reply (same content hash) or a hook/passive idle report without a
-//     reply tail keeps an existing pending observed question open without flickering.
-//   - A new reply (tryDetect == true, e.g. working→idle or ActivityNew) expires any
-//     prior prose question for a different reply and runs prose-question detection on
-//     replyTail (never resurrecting a dismissed question for the same reply).
-//   - Returns (question, true) when a pending question should keep the task in
-//     waiting_input / ActivityAsking.
-func (s *Service) SyncObservedIdle(ctx context.Context, t store.Task, account, replyTail string, tryDetect bool) (store.Question, bool) {
+// idleKeepsObservedQuestion reports whether pending, an observed task's open question,
+// stays open when the session reports idle with replyTail (already capped). A prose
+// question does until a new reply replaces it: a report with no reply tail (a hook's)
+// or with no new work says nothing about the reply, and one with the question's own
+// reply repeats it. A native prompt's question never does: an idle session shows no
+// prompt.
+func idleKeepsObservedQuestion(pending store.Question, replyTail string, newReply bool) bool {
+	if pending.Source != store.QuestionSourceProse {
+		return false
+	}
+	return replyTail == "" || !newReply || pending.ElicitationID == observedKey(observedProsePrefix, replyTail)
+}
+
+// ObservedIdleKeepsWaiting reports whether an idle report of observed task taskID, with
+// replyTail and newReply as SyncObservedIdle takes them, leaves the task's pending
+// question open, so the task stays waiting_input through the report.
+func (s *Service) ObservedIdleKeepsWaiting(ctx context.Context, taskID, replyTail string, newReply bool) bool {
+	pending, ok := s.PendingObservedForTask(ctx, taskID)
+	return ok && idleKeepsObservedQuestion(pending, protocol.ObservedReplyTail(replyTail), newReply)
+}
+
+// SyncObservedIdle reconciles an observed task's questions with an idle report of its
+// session. replyTail is the closing tail of the session's latest reply ("" when the
+// report carries none); newReply says the report follows new work in the session (it
+// was running, or the report carries new activity).
+//   - A pending prose question stays open until a new reply replaces it
+//     (idleKeepsObservedQuestion).
+//   - A pending native prompt's question expires: the prompt went away without the
+//     session reporting work in between (answered or refused in its own app).
+//   - A new reply is read for a prose question (createObservedProse).
+//
+// Returns (question, true) when a pending question keeps the task in waiting_input /
+// ActivityAsking.
+func (s *Service) SyncObservedIdle(ctx context.Context, t store.Task, account, replyTail string, newReply bool) (store.Question, bool) {
 	if s == nil || s.store == nil || t.ID == "" || t.Origin != protocol.TaskOriginExternal {
 		return store.Question{}, false
 	}
 	replyTail = protocol.ObservedReplyTail(replyTail)
-	pending, hasPending := s.PendingObservedForTask(ctx, t.ID)
-	if replyTail == "" {
-		return pending, hasPending
-	}
-	key := observedKey(observedProsePrefix, replyTail)
-	if hasPending && pending.Source == store.QuestionSourceProse && pending.ElicitationID == key {
-		return pending, true
-	}
-	if !tryDetect {
-		if hasPending {
+	if pending, ok := s.PendingObservedForTask(ctx, t.ID); ok {
+		if idleKeepsObservedQuestion(pending, replyTail, newReply) {
 			return pending, true
 		}
+		s.CloseObservedQuestions(ctx, t.ID, "the session is idle with no prompt or a newer reply")
+	}
+	if replyTail == "" || !newReply {
 		return store.Question{}, false
 	}
-	// A new reply arrived: if there was an older open observed question for a previous
-	// turn or prompt, close it before evaluating the new reply.
-	if hasPending {
-		s.CloseObservedQuestions(ctx, t.ID, "replaced by a newer reply")
-	}
-	return s.CreateFromObservedProse(ctx, t, account, replyTail)
+	return s.createObservedProse(ctx, t, account, replyTail)
 }
 
 // SyncObservedPrompt creates or reuses a pending Decisions question when an observed

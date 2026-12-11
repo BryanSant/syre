@@ -47,12 +47,11 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		}
 	}
 
-	// Preserve waiting_input across unchanged idle resyncs or idle_prompt hooks when an
-	// open observed question (e.g. prose question) is still waiting on this task.
-	if status == protocol.TaskStatusIdle && !p.Reset && hasPrevTask && h.questions != nil && h.questions.HasPendingObservedForTask(ctx, prevTask.ID) {
-		if p.LastReplyTail == "" || p.Activity != protocol.ActivityNew {
-			status = protocol.TaskStatusWaitingInput
-		}
+	// An idle report that leaves the task's open prose question open (a report of the same
+	// reply, or a hook's, which carries no reply) keeps the task waiting_input.
+	if p.Status == protocol.ChatStatusIdle && !p.Reset && hasPrevTask && h.questions != nil &&
+		h.questions.ObservedIdleKeepsWaiting(ctx, prevTask.ID, p.LastReplyTail, externalNewWork(prevTask.Status, p)) {
+		status = protocol.TaskStatusWaitingInput
 	}
 
 	gitJSON := ""
@@ -120,11 +119,11 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 	var hasAskingQuestion bool
 	if updated, err := h.store.GetTask(ctx, taskID); err == nil {
 		if h.questions != nil {
-			// The report follows new work in the session: what it asks is new, not what the
-			// session already showed in an earlier report.
-			newWork := prev == protocol.TaskStatusRunning || p.Activity == protocol.ActivityNew
+			newWork := externalNewWork(prev, p)
 			switch {
-			case p.Reset || status == protocol.TaskStatusRunning || protocol.IsTerminalTaskStatus(status):
+			case conversationChange(p) != store.ConversationSame || status == protocol.TaskStatusRunning || protocol.IsTerminalTaskStatus(status):
+				// Another conversation (/clear, /resume), work after the question, or the
+				// session's end: what it asked no longer waits.
 				h.questions.CloseObservedQuestions(ctx, taskID, "external session moved on")
 			case p.Status == protocol.ChatStatusAwaitingDecision:
 				askingQuestion, hasAskingQuestion = h.questions.SyncObservedPrompt(ctx, updated, p.Account, textutil.FirstNonBlank(p.Waiting, p.Summary), newWork)
@@ -160,6 +159,14 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 	if activeChanged && workerID != "" {
 		h.refreshWorkerActive(ctx, workerID)
 	}
+}
+
+// externalNewWork reports whether observed report p follows new work in its session: the
+// session was running (prev is its task's status before the report), or the report
+// carries new activity. What such a report asks is new; without it, the report repeats
+// what the session already showed.
+func externalNewWork(prev protocol.TaskStatus, p protocol.ExternalSessionPayload) bool {
+	return prev == protocol.TaskStatusRunning || p.Activity == protocol.ActivityNew
 }
 
 // conversationChange says whether an observed report still describes the conversation

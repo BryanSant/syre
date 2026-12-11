@@ -428,3 +428,89 @@ func TestObservedPromptDismissedIsNotRaisedAgain(t *testing.T) {
 		return len(qs) == 1 && qs[0].ID != first.ID
 	})
 }
+
+// A native prompt's question ends when its session reports idle without having reported
+// work in between (the prompt was refused, or the turn ended at once): an idle session
+// shows no prompt, so the card and the task's waiting_input must not stay.
+func TestObservedPromptQuestionEndsWhenSessionGoesIdle(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "w1", "bocabox", claudeAccount("claude", true))
+
+	w.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
+		ExternalID: "obs-idle-1", Agent: "claude", Account: "claude", Cwd: "/tmp/repo",
+		Status: protocol.ChatStatusAwaitingDecision, Waiting: "approve Bash: rm -rf dist",
+		Source: protocol.ObservedSourceHook, Event: "Notification",
+	})
+	var q store.Question
+	waitFor(t, 3*time.Second, "prompt question", func() bool {
+		ext, err := cs.st.GetExternalTask(ctx, "w1", "obs-idle-1")
+		if err != nil {
+			return false
+		}
+		qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{TaskID: ext.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
+		if len(qs) != 1 {
+			return false
+		}
+		q = qs[0]
+		return true
+	})
+
+	// The turn ends (a Stop hook: idle, no reply tail).
+	w.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
+		ExternalID: "obs-idle-1", Agent: "claude", Cwd: "/tmp/repo",
+		Status: protocol.ChatStatusIdle, Source: protocol.ObservedSourceHook, Event: "Stop",
+	})
+	waitFor(t, 3*time.Second, "prompt question expired", func() bool {
+		cur, err := cs.st.GetQuestion(ctx, q.ID)
+		return err == nil && cur.Status == store.QuestionExpired
+	})
+	waitFor(t, 3*time.Second, "task idle", func() bool {
+		got, err := cs.st.GetTask(ctx, q.TaskID)
+		return err == nil && got.Status == protocol.TaskStatusIdle
+	})
+	if act, ok := cs.h.sessionActivity("task:" + q.TaskID); ok && act.State == protocol.ActivityAsking {
+		t.Fatalf("activity after the prompt went away = %+v, want not asking", act)
+	}
+}
+
+// A prose question ends when its session's row turns to a conversation that has taken no
+// prompt (a /clear syred saw as a ready row, not as a switch).
+func TestObservedProseQuestionEndsWithItsConversation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "w1", "bocabox", claudeAccount("claude", true))
+
+	row := protocol.ExternalSessionPayload{
+		ExternalID: "obs-clear-1", Agent: "claude", Account: "claude", Cwd: "/tmp/repo",
+		Status: protocol.ChatStatusWorking, Source: protocol.ObservedSourceTranscript, Activity: protocol.ActivityNew,
+	}
+	w.send(protocol.MsgExternalSession, row)
+	row.Status, row.LastReplyTail = protocol.ChatStatusIdle, "The notes are drafted.\n\nShould I push the tag and open the PR now?"
+	w.send(protocol.MsgExternalSession, row)
+	var q store.Question
+	waitFor(t, 3*time.Second, "prose question", func() bool {
+		ext, err := cs.st.GetExternalTask(ctx, "w1", "obs-clear-1")
+		if err != nil || ext.Status != protocol.TaskStatusWaitingInput {
+			return false
+		}
+		qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{TaskID: ext.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
+		if len(qs) != 1 {
+			return false
+		}
+		q = qs[0]
+		return true
+	})
+
+	row.Status, row.LastReplyTail, row.Activity = protocol.ChatStatusReady, "", protocol.ActivityNone
+	w.send(protocol.MsgExternalSession, row)
+	waitFor(t, 3*time.Second, "prose question expired", func() bool {
+		cur, err := cs.st.GetQuestion(ctx, q.ID)
+		return err == nil && cur.Status == store.QuestionExpired
+	})
+	if got, err := cs.st.GetTask(ctx, q.TaskID); err != nil || got.Status != protocol.TaskStatusIdle {
+		t.Fatalf("task after the conversation ended = %q (%v), want idle", got.Status, err)
+	}
+}
