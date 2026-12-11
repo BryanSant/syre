@@ -155,6 +155,32 @@ type Background interface {
 	Go(fn func(ctx context.Context)) bool
 }
 
+// ObservedAdoptResult mirrors the adoption outcome (or live conflict) of an observed
+// session when "Adopt & reply" runs from a Decisions card.
+type ObservedAdoptResult struct {
+	OK         bool                `json:"ok"`
+	State      string              `json:"state"` // "adopted" | "conflict" | "cannot_stop"
+	TaskID     string              `json:"task_id,omitempty"`
+	ChatID     string              `json:"chat_id,omitempty"`
+	ChatSID    string              `json:"chat_sid,omitempty"`
+	Live       bool                `json:"live,omitzero"`
+	PID        int                 `json:"pid,omitzero"`
+	Status     protocol.ChatStatus `json:"status,omitempty"`
+	ActiveJobs int                 `json:"active_jobs,omitzero"`
+	LockHeld   bool                `json:"lock_held,omitzero"`
+	CanStop    bool                `json:"can_stop,omitzero"`
+	StoppedPID int                 `json:"stopped_pid,omitzero"`
+	Reason     string              `json:"reason,omitempty"`
+}
+
+// ObservedTasks manages observed external tasks for questions attached to them:
+// settling a task's status when an observed question opens or closes, and adopting an
+// observed session for "Adopt & reply". Optional (nil in chat-only tests).
+type ObservedTasks interface {
+	SetStatus(ctx context.Context, taskID string, status protocol.TaskStatus, summary string, causedBy store.Cause) (store.Task, error)
+	AdoptForReply(ctx context.Context, taskID string, forceStop bool) (ObservedAdoptResult, int, error)
+}
+
 // Deps is what a Service is built from.
 type Deps struct {
 	Store         Store
@@ -167,6 +193,8 @@ type Deps struct {
 	Work          Work
 	Orchestrators Orchestrators
 	Background    Background
+	// Observed is optional: nil when observed external task integration is unavailable.
+	Observed ObservedTasks
 	// Lifetime ends when the hub shuts down: a waiting ask_user call then returns.
 	Lifetime context.Context
 	// AskTimeout is how long ask_user waits for the user before the agent's own call
@@ -192,6 +220,7 @@ type Service struct {
 	work          Work
 	orchestrators Orchestrators
 	bg            Background
+	observed      ObservedTasks
 	life          context.Context
 	askTimeout    func() time.Duration
 	kaShow        func(ctx context.Context, id string) ([]byte, error)
@@ -229,7 +258,7 @@ func New(d Deps) *Service {
 	return &Service{
 		store: d.Store, links: d.Links, chats: d.Chats, timeline: d.Timeline, updates: d.Updates,
 		activity: d.Activity, accounts: d.Accounts, work: d.Work, orchestrators: d.Orchestrators,
-		bg: d.Background, life: d.Lifetime, askTimeout: d.AskTimeout, kaShow: d.KaShow, ghPRView: d.GHPRView,
+		bg: d.Background, observed: d.Observed, life: d.Lifetime, askTimeout: d.AskTimeout, kaShow: d.KaShow, ghPRView: d.GHPRView,
 		logger:         cmp.Or(d.Logger, slog.Default()),
 		threadText:     map[string][]threadMsg{},
 		summaryWaiters: map[string]chan string{},

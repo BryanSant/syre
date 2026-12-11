@@ -1,0 +1,160 @@
+import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { flush } from 'solid-js';
+import { describe, expect, it, vi } from 'vitest';
+import { AppContext, createAppContainer } from '../../core/app-context';
+import type { QuestionView } from '../../core/models/question.models';
+import { QuestionCard } from './QuestionCard';
+
+function observedQuestion(overrides: Partial<QuestionView> = {}): QuestionView {
+  const now = new Date().toISOString();
+  return {
+    id: 'q-obs-1',
+    sid: 'qobs01',
+    chat_id: '',
+    task_id: 'task-ext-1',
+    task_sid: 'tc89nv',
+    task_title: 'Maven Central 429 Google fallback',
+    worker_id: 'w1',
+    machine_name: 'bocabox',
+    agent: 'claude',
+    kind: 'question',
+    source: 'prose',
+    prompt: 'Should I push the 0.72.0 tag now?',
+    context: 'The 0.72.0 notes are drafted on branch tk-notes-0720.',
+    allow_text: true,
+    status: 'open',
+    observed: true,
+    adopt_eligible: true,
+    ask_count: 1,
+    blocked_since: now,
+    created_at: now,
+    updated_at: now,
+    messages: [],
+    ...overrides,
+  };
+}
+
+describe('QuestionCard (observed external sessions)', () => {
+  it('renders observed prose question with Adopt & reply and Not waiting on me, hiding Ask/Delegate', () => {
+    const app = createAppContainer({ hostWindow: null });
+    const q = observedQuestion();
+    app.questions.apply(q);
+    flush();
+
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <QuestionCard question={q} />
+      </AppContext>
+    ));
+
+    expect(screen.getByTestId('question-observed-badge')).toHaveTextContent('observed');
+    expect(screen.getByTestId('question-title')).toHaveTextContent('Should I push the 0.72.0 tag now?');
+    expect(screen.getByTestId('question-adopt-input')).toBeInTheDocument();
+    expect(screen.getByTestId('question-adopt-reply')).toHaveTextContent('Adopt & reply');
+    expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Not waiting on me');
+    expect(screen.queryByTestId('question-ask')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('question-delegate')).not.toBeInTheDocument();
+
+    unmount();
+    app.dispose();
+  });
+
+  it('handles 409 busy conflict on Adopt & reply and retries with force_stop=true', async () => {
+    const app = createAppContainer({ hostWindow: null });
+    const q = observedQuestion();
+    app.questions.apply(q);
+    flush();
+
+    const adoptSpy = vi
+      .spyOn(app.api, 'adoptReplyQuestion')
+      .mockResolvedValueOnce({
+        adopt: {
+          ok: false,
+          state: 'conflict',
+          task_id: 'task-ext-1',
+          live: true,
+          pid: 4242,
+          status: 'idle',
+          active_jobs: 2,
+          can_stop: true,
+          reason: 'This session is currently active (PID 4242).',
+        },
+        error: 'This session is currently active (PID 4242).',
+      })
+      .mockResolvedValueOnce({
+        adopt: {
+          ok: true,
+          state: 'adopted',
+          task_id: 'task-ext-1',
+          chat_id: 'chat-new-1',
+          chat_sid: 'cnew01',
+          stopped_pid: 4242,
+        },
+        question: {
+          ...q,
+          chat_id: 'chat-new-1',
+          chat_sid: 'cnew01',
+          observed: false,
+          status: 'answered',
+          answer: {
+            text: 'Go ahead',
+            by: { actor: 'user', source: 'web', confidence: 'certain' },
+            at: new Date().toISOString(),
+          },
+        },
+      });
+
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <QuestionCard question={app.questions.question(q.id) ?? q} />
+      </AppContext>
+    ));
+
+    const input = screen.getByTestId('question-adopt-input') as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: 'Go ahead' } });
+    await fireEvent.click(screen.getByTestId('question-adopt-reply'));
+
+    await waitFor(() => {
+      expect(adoptSpy).toHaveBeenNthCalledWith(1, q.id, { text: 'Go ahead', force_stop: undefined });
+      expect(screen.getByTestId('question-adopt-conflict')).toHaveTextContent('PID 4242');
+      expect(screen.getByTestId('question-adopt-conflict')).toHaveTextContent('2 active background jobs');
+    });
+
+    await fireEvent.click(screen.getByTestId('question-adopt-force'));
+
+    await waitFor(() => {
+      expect(adoptSpy).toHaveBeenNthCalledWith(2, q.id, { text: 'Go ahead', force_stop: true });
+      expect(app.questions.question(q.id)?.status).toBe('answered');
+    });
+
+    unmount();
+    app.dispose();
+  });
+
+  it('shows read-only hint and Dismiss for non-adoptable observed prompt', () => {
+    const app = createAppContainer({ hostWindow: null });
+    const q = observedQuestion({
+      id: 'q-obs-2',
+      source: 'observed',
+      prompt: 'approve Bash',
+      adopt_eligible: false,
+      observed_client: 'vscode-agent-host',
+    });
+    app.questions.apply(q);
+    flush();
+
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <QuestionCard question={q} />
+      </AppContext>
+    ));
+
+    expect(screen.getByTestId('question-observed-badge')).toHaveTextContent('observed (VS Code)');
+    expect(screen.getByTestId('question-observed-readonly')).toHaveTextContent('Started in VS Code');
+    expect(screen.queryByTestId('question-adopt-reply')).not.toBeInTheDocument();
+    expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Dismiss');
+
+    unmount();
+    app.dispose();
+  });
+});

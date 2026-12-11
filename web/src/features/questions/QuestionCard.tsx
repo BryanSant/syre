@@ -1,10 +1,12 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import type { AdoptObservedResult } from '../../core/models/control.models';
 import {
   type QuestionOption,
   type QuestionRef,
   type QuestionView,
   isPending,
 } from '../../core/models/question.models';
+import { observedClientLabel } from '../../core/state/work-logic';
 import { elapsedSince } from '../../shared/duration';
 import {
   graceCountdown,
@@ -82,8 +84,22 @@ export function QuestionCard(props: QuestionCardProps) {
   const [revertText, setRevertText] = createSignal('');
   const [openRef, setOpenRef] = createSignal('');
   const [snoozeOpen, setSnoozeOpen] = createSignal(false);
+  const [adoptConflict, setAdoptConflict] = createSignal<{
+    questionId: string;
+    adopt: AdoptObservedResult;
+    error?: string;
+  } | null>(null);
 
   const pending = createMemo(() => isPending(props.question));
+  const isObserved = createMemo(() => !!props.question.observed && !props.question.chat_id);
+  const adoptEligible = createMemo(() => isObserved() && !!props.question.adopt_eligible);
+  const observedClient = createMemo(() => observedClientLabel(props.question.observed_client));
+  const sessionTitle = createMemo(() => props.question.chat_title || props.question.task_title || '');
+  const sessionSid = createMemo(() => props.question.chat_sid || props.question.task_sid || '');
+  const activeAdoptConflict = createMemo(() => {
+    const c = adoptConflict();
+    return c && c.questionId === props.question.id ? c : null;
+  });
   const canAnswer = createMemo(() => app.questions.canAnswer(props.question));
   const canRevert = createMemo(
     () => !pending() && canAnswer() && !!props.question.checkpoint_ref,
@@ -258,6 +274,26 @@ export function QuestionCard(props: QuestionCardProps) {
     });
   };
 
+  const sendAdoptReply = (forceStop = false) => {
+    const t = text().trim();
+    if (!t) return;
+    const q = props.question;
+    void app.questions.adoptReply(q, t, forceStop).then((res) => {
+      if (!res) return;
+      if (res.question) {
+        setText('');
+        setAdoptConflict(null);
+        if (res.adopt?.chat_sid) {
+          app.toast.showInfo(`Adopted into ${displayId(res.adopt.chat_sid)} and sent your reply.`);
+        }
+        return;
+      }
+      if (res.adopt && !res.adopt.ok) {
+        setAdoptConflict({ questionId: q.id, adopt: res.adopt, error: res.error });
+      }
+    });
+  };
+
   const revertWithOption = (o: QuestionOption) => {
     void app.questions.revert(props.question, { option_id: o.id }).then((ok) => {
       if (ok) setRevertConfirmOpen(false);
@@ -314,15 +350,21 @@ export function QuestionCard(props: QuestionCardProps) {
               {props.question.orchestrator ? 'Orchestrator' : agentName()}
             </span>
           </span>
-          <Show when={props.question.chat_title}>
+          <Show when={sessionTitle()}>
             {(title) => (
               <>
                 <span>·</span>
-                <Tooltip text={props.question.chat_sid || ''}>
+                <Tooltip text={sessionSid()}>
                   <span class="truncate max-w-[220px]">{title()}</span>
                 </Tooltip>
               </>
             )}
+          </Show>
+          <Show when={isObserved()}>
+            <span>·</span>
+            <span data-testid="question-observed-badge">
+              {observedClient() ? `observed (${observedClient()})` : 'observed'}
+            </span>
           </Show>
           <Show when={props.question.machine_name}>
             {(m) => (
@@ -359,9 +401,13 @@ export function QuestionCard(props: QuestionCardProps) {
           <Icon name={props.question.kind === 'permission' ? 'hand' : 'question'} size={12} />
           {props.question.kind === 'permission'
             ? 'Permission needed'
-            : props.question.source === 'prose'
-              ? 'Replied with a question'
-              : 'Question'}
+            : props.question.source === 'observed'
+              ? 'Waiting for input (external)'
+              : props.question.source === 'prose'
+                ? isObserved()
+                  ? 'Replied with a question (external)'
+                  : 'Replied with a question'
+                : 'Question'}
           <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">
             {displayId(props.question.sid)}
           </span>
@@ -819,37 +865,160 @@ export function QuestionCard(props: QuestionCardProps) {
           </div>
         </Show>
 
-        <Show when={props.question.allow_text || !props.question.options?.length}>
-          <Show when={otherOpen() || !props.question.options?.length || (hasProposal() && vetoOpen())}>
-            <form
-              class="flex items-center gap-1.5"
-              onSubmit={(ev) => {
-                ev.preventDefault();
-                sendText();
-              }}
-            >
-              <label class="sy-sr-only" for={textId}>
-                Your answer
-              </label>
-              <input
-                id={textId}
-                type="text"
-                data-testid="question-other-input"
-                class="sy-field flex-1 min-w-0 h-8 fs-12.5"
-                placeholder="Type your own answer…"
-                value={text()}
-                onInput={(ev) => setText(ev.currentTarget.value)}
-                disabled={!canAnswer() || app.questions.busy.has(props.question.id)}
-              />
-              <button
-                type="submit"
-                class="sy-btn sy-btn-sm sy-btn-soft"
-                data-testid="question-other-send"
-                disabled={!text().trim() || !canAnswer() || app.questions.busy.has(props.question.id)}
+        <Show
+          when={!isObserved()}
+          fallback={
+            <Show when={pending()}>
+              <div class="space-y-2" data-testid="question-observed-reply">
+                <Show
+                  when={adoptEligible()}
+                  fallback={
+                    <p
+                      class="m-0 rounded-[var(--sy-radius-md)] bg-[var(--sy-raised)] px-3 py-2 fs-12 text-[var(--sy-text-secondary)]"
+                      data-testid="question-observed-readonly"
+                    >
+                      Started {observedClient() ? `in ${observedClient()}` : 'outside Syre'} — reply
+                      in its own app or terminal, or dismiss if it&apos;s not waiting on you.
+                    </p>
+                  }
+                >
+                  <form
+                    class="flex items-center gap-1.5"
+                    onSubmit={(ev) => {
+                      ev.preventDefault();
+                      sendAdoptReply(false);
+                    }}
+                  >
+                    <label class="sy-sr-only" for={textId}>
+                      Your reply (adopts session into Syre)
+                    </label>
+                    <input
+                      id={textId}
+                      type="text"
+                      data-testid="question-adopt-input"
+                      class="sy-field flex-1 min-w-0 h-8 fs-12.5"
+                      placeholder="Reply to adopt into Syre and send…"
+                      value={text()}
+                      onInput={(ev) => {
+                        setText(ev.currentTarget.value);
+                        if (activeAdoptConflict()) setAdoptConflict(null);
+                      }}
+                      disabled={app.questions.busy.has(props.question.id)}
+                    />
+                    <Tooltip text="Bring this observed session under Syre's management and send your reply">
+                      <button
+                        type="submit"
+                        class="sy-btn sy-btn-sm sy-btn-primary shrink-0"
+                        data-testid="question-adopt-reply"
+                        disabled={!text().trim() || app.questions.busy.has(props.question.id)}
+                      >
+                        <Icon name="adopt" size={11} />
+                        Adopt &amp; reply
+                      </button>
+                    </Tooltip>
+                  </form>
+                  <Show when={activeAdoptConflict()}>
+                    {(conflict) => (
+                      <div
+                        class="rounded-[var(--sy-radius-md)] border border-[var(--sy-amber-border)] bg-[var(--sy-raised)] px-3 py-2 space-y-2 fs-12"
+                        data-testid="question-adopt-conflict"
+                        role="alert"
+                      >
+                        <Show
+                          when={conflict().adopt.state === 'cannot_stop'}
+                          fallback={
+                            <>
+                              <p class="m-0 text-[var(--sy-text-secondary)] leading-relaxed">
+                                {conflict().adopt.pid
+                                  ? `External CLI (PID ${conflict().adopt.pid}) is still active`
+                                  : 'This external session is still active'}
+                                <Show when={conflict().adopt.active_jobs}>
+                                  {(jobs) => (
+                                    <>
+                                      {' '}
+                                      ({jobs()} active background job{jobs() === 1 ? '' : 's'})
+                                    </>
+                                  )}
+                                </Show>
+                                . Stopping it closes that CLI process so Syre can resume the session
+                                and deliver your reply.
+                              </p>
+                              <div class="flex flex-wrap items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  class="sy-btn sy-btn-sm"
+                                  onClick={() => setAdoptConflict(null)}
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  class="sy-btn sy-btn-sm sy-btn-danger"
+                                  data-testid="question-adopt-force"
+                                  disabled={!text().trim() || app.questions.busy.has(props.question.id)}
+                                  onClick={() => sendAdoptReply(true)}
+                                >
+                                  Stop CLI &amp; reply
+                                </button>
+                              </div>
+                            </>
+                          }
+                        >
+                          <p class="m-0 text-[var(--sy-text-secondary)] leading-relaxed">
+                            {conflict().adopt.reason ||
+                              conflict().error ||
+                              'Close this session in its app or terminal first, then click Adopt & reply.'}
+                          </p>
+                          <div class="flex justify-end">
+                            <button
+                              type="button"
+                              class="sy-btn sy-btn-sm"
+                              onClick={() => setAdoptConflict(null)}
+                            >
+                              OK
+                            </button>
+                          </div>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
+                </Show>
+              </div>
+            </Show>
+          }
+        >
+          <Show when={props.question.allow_text || !props.question.options?.length}>
+            <Show when={otherOpen() || !props.question.options?.length || (hasProposal() && vetoOpen())}>
+              <form
+                class="flex items-center gap-1.5"
+                onSubmit={(ev) => {
+                  ev.preventDefault();
+                  sendText();
+                }}
               >
-                Send
-              </button>
-            </form>
+                <label class="sy-sr-only" for={textId}>
+                  Your answer
+                </label>
+                <input
+                  id={textId}
+                  type="text"
+                  data-testid="question-other-input"
+                  class="sy-field flex-1 min-w-0 h-8 fs-12.5"
+                  placeholder="Type your own answer…"
+                  value={text()}
+                  onInput={(ev) => setText(ev.currentTarget.value)}
+                  disabled={!canAnswer() || app.questions.busy.has(props.question.id)}
+                />
+                <button
+                  type="submit"
+                  class="sy-btn sy-btn-sm sy-btn-soft"
+                  data-testid="question-other-send"
+                  disabled={!text().trim() || !canAnswer() || app.questions.busy.has(props.question.id)}
+                >
+                  Send
+                </button>
+              </form>
+            </Show>
           </Show>
         </Show>
       </Show>
@@ -858,6 +1027,7 @@ export function QuestionCard(props: QuestionCardProps) {
         <div class="flex flex-wrap items-center gap-1" data-testid="question-actions">
           <Show
             when={
+              !isObserved() &&
               props.question.allow_text &&
               props.question.options?.length &&
               !otherOpen() &&
@@ -873,18 +1043,20 @@ export function QuestionCard(props: QuestionCardProps) {
               Other…
             </button>
           </Show>
-          <Tooltip text="Ask the agent (a read-only copy of it) about this first (?)">
-            <button
-              type="button"
-              class="sy-btn sy-btn-sm"
-              data-testid="question-ask"
-              onClick={askAbout}
-            >
-              <Icon name="question" size={12} />
-              Ask about this
-            </button>
-          </Tooltip>
-          <Show when={props.question.status === 'open'}>
+          <Show when={!isObserved()}>
+            <Tooltip text="Ask the agent (a read-only copy of it) about this first (?)">
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm"
+                data-testid="question-ask"
+                onClick={askAbout}
+              >
+                <Icon name="question" size={12} />
+                Ask about this
+              </button>
+            </Tooltip>
+          </Show>
+          <Show when={!isObserved() && props.question.status === 'open'}>
             <Tooltip text="The orchestrator decides and tells you why; you can override it (o)">
               <button
                 type="button"
@@ -932,6 +1104,7 @@ export function QuestionCard(props: QuestionCardProps) {
           <Show
             when={
               (props.question.source === 'prose' ||
+                props.question.source === 'observed' ||
                 (props.question.source === 'ask_user' && props.question.abandoned)) &&
               pending()
             }

@@ -211,7 +211,8 @@ export class NotificationService {
     }
     if (settings.notify_desktop) {
       const { title, body } = this.describeQuestionEscalation(question, reason, now);
-      const url = question.chat_sid ? `/work/${question.chat_sid}` : '/work';
+      const targetSid = question.chat_sid || question.task_sid;
+      const url = targetSid ? `/work/${targetSid}` : '/work';
       this.sendQuestionNotification({
         title,
         body,
@@ -263,7 +264,8 @@ export class NotificationService {
     if (batch.length === 1) {
       const q = batch[0];
       const { title, body } = this.describeQuestionArrival(q);
-      const url = q.chat_sid ? `/work/${q.chat_sid}` : '/work';
+      const targetSid = q.chat_sid || q.task_sid;
+      const url = targetSid ? `/work/${targetSid}` : '/work';
       this.sendQuestionNotification({
         title,
         body,
@@ -413,7 +415,7 @@ export class NotificationService {
   private describeQuestionArrival(q: QuestionView): { title: string; body: string } {
     const who = q.orchestrator ? 'Orchestrator' : q.agent || 'Agent';
     const title = q.kind === 'permission' ? `${who} needs permission` : `${who} needs you`;
-    const context = [q.machine_name, q.chat_title].filter(Boolean).join(' · ');
+    const context = [q.machine_name, q.chat_title || q.task_title].filter(Boolean).join(' · ');
     const prompt = (q.prompt || '').trim().slice(0, 110);
     const body = context ? `${context} — ${prompt}` : prompt;
     return { title, body };

@@ -165,6 +165,8 @@ export function DecisionsAuditLog(props: DecisionsAuditLogProps) {
         rationale(q),
         q.chat_sid,
         q.chat_title,
+        q.task_sid,
+        q.task_title,
         issueSid(q),
         q.project_name,
         q.category,
@@ -420,7 +422,7 @@ export function DecisionsAuditLog(props: DecisionsAuditLogProps) {
                   </div>
 
                   <footer class="flex flex-wrap items-center gap-2 pt-0.5 fs-11">
-                    <Show when={q.chat_sid}>
+                    <Show when={q.chat_sid || q.task_sid}>
                       {(csid) => (
                         <button
                           type="button"
@@ -430,7 +432,7 @@ export function DecisionsAuditLog(props: DecisionsAuditLogProps) {
                         >
                           <Icon name="chat" size={11} />
                           <span class="font-mono-ide">{displayId(csid())}</span>
-                          <Show when={q.chat_title}>
+                          <Show when={q.chat_title || q.task_title}>
                             {(ct) => <span class="truncate max-w-[160px]">{ct()}</span>}
                           </Show>
                         </button>

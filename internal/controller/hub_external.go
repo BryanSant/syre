@@ -8,6 +8,7 @@ import (
 
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	"github.com/BryanSant/syre/internal/textutil"
 )
 
 func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p protocol.ExternalSessionPayload) {
@@ -35,9 +36,22 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		// Ready and idle are idle; the others are not reported for an observed session.
 	}
 
+	var prevTask store.Task
+	var hasPrevTask bool
 	if !protocol.IsTerminalTaskStatus(status) {
-		if prev, err := h.store.GetExternalTask(ctx, workerID, p.ExternalID); err == nil && !externalReopens(prev, p) {
-			return // it ended, and nothing new happened since: it stays ended
+		if prev, err := h.store.GetExternalTask(ctx, workerID, p.ExternalID); err == nil {
+			if !externalReopens(prev, p) {
+				return // it ended, and nothing new happened since: it stays ended
+			}
+			prevTask, hasPrevTask = prev, true
+		}
+	}
+
+	// Preserve waiting_input across unchanged idle resyncs or idle_prompt hooks when an
+	// open observed question (e.g. prose question) is still waiting on this task.
+	if status == protocol.TaskStatusIdle && !p.Reset && hasPrevTask && h.questions != nil && h.questions.HasPendingObservedForTask(ctx, prevTask.ID) {
+		if p.LastReplyTail == "" || p.Activity != protocol.ActivityNew {
+			status = protocol.TaskStatusWaitingInput
 		}
 	}
 
@@ -102,7 +116,25 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		h.broadcastFleetUpdate(protocol.FleetKindEvent, ev)
 	}
 	var activeChanged bool
+	var askingQuestion store.Question
+	var hasAskingQuestion bool
 	if updated, err := h.store.GetTask(ctx, taskID); err == nil {
+		if h.questions != nil {
+			switch {
+			case p.Reset || status == protocol.TaskStatusRunning || protocol.IsTerminalTaskStatus(status):
+				h.questions.CloseObservedQuestions(ctx, taskID, "external session moved on")
+			case p.Status == protocol.ChatStatusAwaitingDecision:
+				askingQuestion, hasAskingQuestion = h.questions.SyncObservedPrompt(ctx, updated, p.Account, textutil.FirstNonBlank(p.Waiting, p.Summary))
+			case p.Status == protocol.ChatStatusIdle:
+				tryDetect := prev == protocol.TaskStatusRunning || p.Activity == protocol.ActivityNew
+				askingQuestion, hasAskingQuestion = h.questions.SyncObservedIdle(ctx, updated, p.Account, p.LastReplyTail, tryDetect)
+				if hasAskingQuestion && updated.Status != protocol.TaskStatusWaitingInput {
+					if promoted, serr := h.setTaskStatus(ctx, taskID, protocol.TaskStatusWaitingInput, updated.Summary, "", nil, *t.Cause); serr == nil {
+						updated = promoted
+					}
+				}
+			}
+		}
 		if prev != updated.Status {
 			h.recordTaskTransition(ctx, updated, prev, *t.Cause, "")
 			activeChanged = externalStatusActive(prev) != externalStatusActive(updated.Status)
@@ -110,7 +142,17 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 		h.broadcastFleetUpdate(protocol.FleetKindTask, updated)
 		h.observed.OnAdoptCheck(taskID, updated.Status)
 	}
-	if a, ok := externalActivity(taskID, workerID, p); ok {
+	if hasAskingQuestion {
+		h.setActivity(protocol.SessionActivity{
+			TaskID:   taskID,
+			WorkerID: workerID,
+			State:    protocol.ActivityAsking,
+			Label:    textutil.Clip(askingQuestion.Prompt, 160),
+			Coarse:   true,
+			Source:   protocol.ActivitySourceHub,
+			At:       time.Now().UTC(),
+		})
+	} else if a, ok := externalActivity(taskID, workerID, p); ok {
 		h.setActivity(a)
 	}
 	if activeChanged && workerID != "" {

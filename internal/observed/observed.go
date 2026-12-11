@@ -94,6 +94,9 @@ type Deps struct {
 	// AdoptSettle is how long an armed "Adopt when idle" session must stay idle with no
 	// active background jobs before it is stopped and adopted (nil: 1.5s).
 	AdoptSettle func() time.Duration
+	// OnAdopted is called after a standard Adopt transfers an observed task into cs (not
+	// called for AdoptForReply, which handles the answered question directly).
+	OnAdopted func(ctx context.Context, taskID string, cs store.ChatSession)
 }
 
 // Service is the observed sessions' state: transcripts being viewed, pending "Adopt when

@@ -476,6 +476,29 @@ func (st *observedState) settleStatus(s observe.Session) {
 	} else {
 		p.Settlement = ""
 	}
+	if p.Status == protocol.ChatStatusIdle {
+		p.LastReplyTail = tailRunes(st.lastMessage, protocol.MaxObservedReplyTailRunes)
+	} else {
+		p.LastReplyTail = ""
+	}
+}
+
+// tailRunes returns the last maxRunes runes of s (trimmed), advancing past a cut
+// partial line when truncated so paragraph boundaries remain intact for prose detection.
+func tailRunes(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	if s == "" || maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	cut := string(runes[len(runes)-maxRunes:])
+	if nl := strings.IndexByte(cut, '\n'); nl >= 0 && nl < len(cut)-1 {
+		cut = strings.TrimSpace(cut[nl+1:])
+	}
+	return cut
 }
 
 // SessionPath locates an agent session's on-disk transcript/database path by agent and

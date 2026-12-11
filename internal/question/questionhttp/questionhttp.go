@@ -10,7 +10,8 @@
 //	POST /api/questions/{id}/hold                   pause the hub-side auto-delivery countdown
 //	POST /api/questions/{id}/resume                 resume a held hub-side auto-delivery countdown
 //	POST /api/questions/{id}/snooze   {minutes}     (0 = unsnooze)
-//	POST /api/questions/{id}/dismiss                dismiss a prose or abandoned question ("not waiting on me")
+//	POST /api/questions/{id}/dismiss                dismiss a prose, observed, or abandoned question ("not waiting on me")
+//	POST /api/questions/{id}/adopt-reply {text, force_stop?}  adopt an observed session and send the reply
 //	GET  /api/questions/metrics?days=7
 //	GET/PUT /api/questions/settings
 //
@@ -64,6 +65,7 @@ var routes = []hubapi.Route{
 	{Pattern: "POST /api/questions/{id}/resume", Access: hubapi.Person},
 	{Pattern: "POST /api/questions/{id}/snooze", Access: hubapi.Person},
 	{Pattern: "POST /api/questions/{id}/dismiss", Access: hubapi.Person},
+	{Pattern: "POST /api/questions/{id}/adopt-reply", Access: hubapi.Person},
 }
 
 // New returns the handler of svc's questions; refs resolves a sid in a path or query to
@@ -73,7 +75,7 @@ func New(svc *question.Service, refs ids.Resolver, a Audit) *Handler {
 	for i, fn := range []http.HandlerFunc{
 		h.list, h.decisions, h.metrics, h.getSettings, h.putSettings,
 		hubapi.ByRef(h.refs, ids.Question, h.get), hubapi.ByRef(h.refs, ids.Question, h.answer), hubapi.ByRef(h.refs, ids.Question, h.revert), hubapi.ByRef(h.refs, ids.Question, h.askAbout), hubapi.ByRef(h.refs, ids.Question, h.delegate),
-		hubapi.ByRef(h.refs, ids.Question, h.accept), hubapi.ByRef(h.refs, ids.Question, h.hold), hubapi.ByRef(h.refs, ids.Question, h.resume), hubapi.ByRef(h.refs, ids.Question, h.snooze), hubapi.ByRef(h.refs, ids.Question, h.dismiss),
+		hubapi.ByRef(h.refs, ids.Question, h.accept), hubapi.ByRef(h.refs, ids.Question, h.hold), hubapi.ByRef(h.refs, ids.Question, h.resume), hubapi.ByRef(h.refs, ids.Question, h.snooze), hubapi.ByRef(h.refs, ids.Question, h.dismiss), hubapi.ByRef(h.refs, ids.Question, h.adoptReply),
 	} {
 		h.mux.HandleFunc(routes[i].Pattern, fn)
 	}
@@ -127,7 +129,7 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		hubapi.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "question not found"})
-	case errors.Is(err, question.ErrClosed), errors.Is(err, question.ErrThreadBusy), errors.Is(err, question.ErrReverted):
+	case errors.Is(err, question.ErrClosed), errors.Is(err, question.ErrThreadBusy), errors.Is(err, question.ErrReverted), errors.Is(err, question.ErrObservedNeedsAdopt):
 		hubapi.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	default:
 		hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -250,7 +252,10 @@ func (h *Handler) dismiss(w http.ResponseWriter, r *http.Request) {
 	q, err := h.svc.Dismiss(r.Context(), r.PathValue("id"))
 	if err == nil {
 		msg := fmt.Sprintf("Dismissed prose question %s", q.SID)
-		if q.Source != store.QuestionSourceProse {
+		switch {
+		case q.Source == store.QuestionSourceObserved:
+			msg = fmt.Sprintf("Dismissed observed prompt %s", q.SID)
+		case q.Source != store.QuestionSourceProse:
 			msg = fmt.Sprintf("Dismissed abandoned question %s", q.SID)
 		}
 		h.audit.Record(r.Context(), store.AuditEvent{
@@ -261,6 +266,39 @@ func (h *Handler) dismiss(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	h.respond(w, r, q, err)
+}
+
+func (h *Handler) adoptReply(w http.ResponseWriter, r *http.Request) {
+	var body question.AdoptReplyInput
+	if !hubapi.DecodeJSON(w, r, &body) {
+		return
+	}
+	res, code, err := h.svc.AdoptAndReply(r.Context(), r.PathValue("id"), body)
+	if err != nil {
+		if res.Adopt != nil && code != 0 {
+			hubapi.WriteJSON(w, code, res)
+			return
+		}
+		writeError(w, err)
+		return
+	}
+	if res.Adopt != nil && !res.Adopt.OK {
+		hubapi.WriteJSON(w, code, res)
+		return
+	}
+	if res.Question != nil {
+		chatSID := ""
+		if res.Adopt != nil {
+			chatSID = res.Adopt.ChatSID
+		}
+		h.audit.Record(r.Context(), store.AuditEvent{
+			Action:   "question.adopt_reply",
+			WorkerID: res.Question.WorkerID,
+			Message:  fmt.Sprintf("Adopted observed session into %s and answered %s", chatSID, res.Question.SID),
+			MetaJSON: audit.Meta(map[string]any{"question_id": res.Question.ID, "chat_sid": chatSID}),
+		})
+	}
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {

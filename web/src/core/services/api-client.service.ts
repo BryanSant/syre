@@ -140,6 +140,8 @@ import type {
   AutopilotPolicyUpdate,
 } from '../models/autopilot-policy.models';
 import type {
+  QuestionAdoptReplyRequest,
+  QuestionAdoptReplyResult,
   QuestionAnswerRequest,
   QuestionMetrics,
   QuestionSettings,
@@ -1052,6 +1054,15 @@ export class ApiClientService {
 
   dismissQuestion(id: string): Promise<QuestionView> {
     return this.request(`/api/questions/${encodeURIComponent(id)}/dismiss`, { method: 'POST', body: '{}' });
+  }
+
+  async adoptReplyQuestion(id: string, req: QuestionAdoptReplyRequest): Promise<QuestionAdoptReplyResult> {
+    const res = await this.send(
+      `/api/questions/${encodeURIComponent(id)}/adopt-reply`,
+      { method: 'POST', body: JSON.stringify(req) },
+      { acceptStatuses: [409] },
+    );
+    return (await res.json()) as QuestionAdoptReplyResult;
   }
 
   questionMetrics(days = 7): Promise<QuestionMetrics> {

@@ -31,7 +31,7 @@ func TestFinishAdoptSnapshotsWithoutWatching(t *testing.T) {
 	answerTranscript(t, f, protocol.AgentChatEvent{Seq: 1, Kind: protocol.EventMessage, Text: "a"})
 	tk, _ := st.GetTask(context.Background(), "t1")
 	// The fake store refuses the chat, so adoption stops after the snapshot.
-	_, _ = s.finishAdopt(context.Background(), tk, protocol.ObservedAdoptResult{OK: true, SessionID: "e1"})
+	_, _ = s.finishAdopt(context.Background(), tk, protocol.ObservedAdoptResult{OK: true, SessionID: "e1"}, true)
 	sent := f.TakeType(protocol.MsgObservedTranscript)
 	if len(sent) != 1 {
 		t.Fatalf("transcript requests = %d, want 1", len(sent))

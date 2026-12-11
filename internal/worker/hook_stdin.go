@@ -24,8 +24,9 @@ type hookInput struct {
 	AgentID        string `json:"agent_id"`
 	AgentType      string `json:"agent_type"`
 	Cwd            string `json:"cwd"`
-	Event          string `json:"hook_event_name"`
-	ToolName       string `json:"tool_name"`
+	Event            string `json:"hook_event_name"`
+	NotificationType string `json:"notification_type"`
+	ToolName         string `json:"tool_name"`
 	Message        string `json:"message"`
 	ToolInput      struct {
 		Command     string `json:"command"`
@@ -77,6 +78,9 @@ func ApplyHookInput(ev *HookEvent, raw []byte) {
 	}
 	if in.Event != "" && (ev.Event == "" || ev.Event == "working") {
 		ev.Event = in.Event
+	}
+	if ev.NotificationType == "" && in.NotificationType != "" {
+		ev.NotificationType = in.NotificationType
 	}
 	if ev.Tool == "" {
 		ev.Tool = in.ToolName

@@ -105,6 +105,59 @@ func TestRecordHookEventSkipsManagedTasks(t *testing.T) {
 	}
 }
 
+func TestClaudeNotificationHookClassification(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+		want protocol.ChatStatus
+	}{
+		{
+			name: "idle_prompt notification is idle",
+			line: `{"session_id":"s1","agent":"claude","event":"Notification","notification_type":"idle_prompt","message":"Claude is waiting for your input"}`,
+			want: protocol.ChatStatusIdle,
+		},
+		{
+			name: "auth_success notification is idle",
+			line: `{"session_id":"s1","agent":"claude","event":"Notification","notification_type":"auth_success","message":"Authenticated"}`,
+			want: protocol.ChatStatusIdle,
+		},
+		{
+			name: "legacy idle nag without notification_type is idle",
+			line: `{"session_id":"s1","agent":"claude","event":"Notification","message":"Claude is waiting for your input"}`,
+			want: protocol.ChatStatusIdle,
+		},
+		{
+			name: "permission_prompt notification awaits decision",
+			line: `{"session_id":"s1","agent":"claude","event":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"}`,
+			want: protocol.ChatStatusAwaitingDecision,
+		},
+		{
+			name: "elicitation_dialog notification awaits decision",
+			line: `{"session_id":"s1","agent":"claude","event":"Notification","notification_type":"elicitation_dialog","message":"Choose deployment target"}`,
+			want: protocol.ChatStatusAwaitingDecision,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, ok := ParseHookEventLine(tc.line)
+			if !ok {
+				t.Fatalf("ParseHookEventLine(%s) returned ok=false", tc.line)
+			}
+			if p.Status != tc.want {
+				t.Fatalf("status = %q, want %q", p.Status, tc.want)
+			}
+		})
+	}
+}
+
+func TestApplyHookInputReadsNotificationType(t *testing.T) {
+	ev := HookEvent{Agent: "claude", Event: "Notification"}
+	ApplyHookInput(&ev, []byte(`{"session_id":"c1","hook_event_name":"Notification","notification_type":"idle_prompt","message":"Claude is waiting for your input","cwd":"/repo"}`))
+	if ev.NotificationType != "idle_prompt" || ev.Message != "Claude is waiting for your input" || ev.SessionID != "c1" {
+		t.Fatalf("ApplyHookInput = %+v", ev)
+	}
+}
+
 func TestPassiveScanSkipsManagedProcessTree(t *testing.T) {
 	var log emitLog
 	const managed = 4242

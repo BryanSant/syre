@@ -111,6 +111,59 @@ func (s *Service) Adopt(ctx context.Context, taskID string, mode AdoptMode) (Ado
 	return AdoptObservedResult{}, http.StatusBadRequest, errors.New("invalid adopt mode")
 }
 
+// AdoptForReply adopts an observed external task so the caller can immediately deliver
+// a reply to it (from a Decisions card):
+//   - If exited: adopts immediately.
+//   - If live and idle with no active background jobs (and stoppable): stops the idle
+//     CLI and adopts immediately.
+//   - If live and busy/active jobs (and stoppable): returns 409 Conflict unless
+//     forceStop is true, in which case it stops the CLI and adopts.
+//   - If live and not stoppable (IDE host / unknown PID): returns 409 cannot_stop.
+//
+// Unlike Adopt, AdoptForReply does not invoke Deps.OnAdopted because the caller binds
+// and answers the originating question directly.
+func (s *Service) AdoptForReply(ctx context.Context, taskID string, forceStop bool) (AdoptObservedResult, int, error) {
+	t, refused, code, err := s.adoptableTask(ctx, taskID)
+	if err != nil {
+		return refused, code, err
+	}
+	res, err := s.requestAdopt(ctx, t, false)
+	if err != nil {
+		return AdoptObservedResult{}, http.StatusBadGateway, err
+	}
+	if res.OK {
+		cs, err := s.finishAdopt(ctx, t, res, false)
+		if err != nil {
+			return AdoptObservedResult{}, http.StatusInternalServerError, err
+		}
+		s.clearPendingAdopt(t.ID, false, "")
+		return adoptedResult(t.ID, cs, 0), http.StatusOK, nil
+	}
+	if !res.CanStop {
+		return adoptConflictResult(t.ID, res), http.StatusConflict, nil
+	}
+	if !forceStop && !isAdoptIdle(res) {
+		return adoptConflictResult(t.ID, res), http.StatusConflict, nil
+	}
+	stopRes, err := s.requestAdopt(ctx, t, true)
+	if err != nil {
+		return AdoptObservedResult{}, http.StatusBadGateway, err
+	}
+	if !stopRes.OK {
+		code := http.StatusConflict
+		if !stopRes.Live && !stopRes.LockHeld {
+			code = http.StatusBadRequest
+		}
+		return adoptConflictResult(t.ID, stopRes), code, nil
+	}
+	cs, err := s.finishAdopt(ctx, t, stopRes, false)
+	if err != nil {
+		return AdoptObservedResult{}, http.StatusInternalServerError, err
+	}
+	s.clearPendingAdopt(t.ID, false, "")
+	return adoptedResult(t.ID, cs, stopRes.StoppedPID), http.StatusOK, nil
+}
+
 // adoptableTask loads taskID and checks it can be adopted: an observed session of an
 // adoptable agent on a connected machine. On refusal it returns the result, status and
 // error Adopt answers with.
@@ -143,7 +196,7 @@ func (s *Service) adoptAuto(ctx context.Context, t store.Task) (AdoptObservedRes
 	if !res.OK {
 		return adoptConflictResult(t.ID, res), http.StatusConflict, nil
 	}
-	cs, err := s.finishAdopt(ctx, t, res)
+	cs, err := s.finishAdopt(ctx, t, res, true)
 	if err != nil {
 		return AdoptObservedResult{}, http.StatusInternalServerError, err
 	}
@@ -164,7 +217,7 @@ func (s *Service) adoptInterrupt(ctx context.Context, t store.Task) (AdoptObserv
 		}
 		return adoptConflictResult(t.ID, res), code, nil
 	}
-	cs, err := s.finishAdopt(ctx, t, res)
+	cs, err := s.finishAdopt(ctx, t, res, true)
 	if err != nil {
 		return AdoptObservedResult{}, http.StatusInternalServerError, err
 	}
@@ -180,7 +233,7 @@ func (s *Service) adoptWhenIdle(ctx context.Context, t store.Task) (AdoptObserve
 	}
 	if res.OK {
 		// Already exited: adopt right away.
-		cs, err := s.finishAdopt(ctx, t, res)
+		cs, err := s.finishAdopt(ctx, t, res, true)
 		if err != nil {
 			return AdoptObservedResult{}, http.StatusInternalServerError, err
 		}
@@ -198,7 +251,7 @@ func (s *Service) adoptWhenIdle(ctx context.Context, t store.Task) (AdoptObserve
 		if !stopRes.OK {
 			return adoptConflictResult(t.ID, stopRes), http.StatusConflict, nil
 		}
-		cs, err := s.finishAdopt(ctx, t, stopRes)
+		cs, err := s.finishAdopt(ctx, t, stopRes, true)
 		if err != nil {
 			return AdoptObservedResult{}, http.StatusInternalServerError, err
 		}
@@ -272,7 +325,7 @@ func (s *Service) requestAdoptSession(ctx context.Context, machine, externalID, 
 
 // finishAdopt creates the managed Agent Chat, seeds its prior observed transcript (if
 // available), sends agent.chat.open to resume AgentSessionID, and retires the observed task.
-func (s *Service) finishAdopt(ctx context.Context, t store.Task, res protocol.ObservedAdoptResult) (store.ChatSession, error) {
+func (s *Service) finishAdopt(ctx context.Context, t store.Task, res protocol.ObservedAdoptResult, notifyAdopted bool) (store.ChatSession, error) {
 	ctx = context.WithoutCancel(ctx)
 	causedBy := cause.From(ctx)
 
@@ -303,6 +356,9 @@ func (s *Service) finishAdopt(ctx context.Context, t store.Task, res protocol.Ob
 	// Retire the observed external task so there is no duplicate in Command/Work/Fleet.
 	_, _ = s.d.Tasks.SetStatus(ctx, t.ID, protocol.TaskStatusCompleted, "adopted into chat "+cs.SID, causedBy)
 	s.forgetTranscript(t.ID)
+	if notifyAdopted && s.d.OnAdopted != nil {
+		s.d.OnAdopted(ctx, t.ID, cs)
+	}
 
 	s.d.Audit.Record(ctx, store.AuditEvent{
 		Action:   AuditChatAdopt,

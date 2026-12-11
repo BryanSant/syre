@@ -274,7 +274,7 @@ func (s *Service) resumePendingAdopt(pa *pendingAdopt) {
 // completePendingAdoptWithResult adopts the watched session the machine handed over,
 // disarms the watch and tells browsers how it ended.
 func (s *Service) completePendingAdoptWithResult(ctx context.Context, pa *pendingAdopt, t store.Task, res protocol.ObservedAdoptResult) {
-	cs, err := s.finishAdopt(cause.With(ctx, pa.cause), t, res)
+	cs, err := s.finishAdopt(cause.With(ctx, pa.cause), t, res, true)
 	s.clearPendingAdopt(pa.taskID, false, "")
 	if err != nil {
 		s.d.Browsers.Broadcast(protocol.FleetKindObservedAdopt, ObservedAdoptUpdate{

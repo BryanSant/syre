@@ -886,6 +886,17 @@ func (s *Service) showQuestionInChat(ctx context.Context, q store.Question) {
 // per-category auto-delegation rules. It never delays the question itself.
 func (s *Service) AfterCreated(q store.Question) {
 	ctx := context.WithoutCancel(s.life)
+	// Observed (external) session questions are read-only until adopted: enrich references
+	// and broadcast, but never auto-delegate or run autopilot on sessions Syre does not own.
+	if isObservedQuestion(q) {
+		s.bg.Go(func(ctx context.Context) {
+			s.Enrich(ctx, q.ID)
+		})
+		if cur, err := s.store.GetQuestion(ctx, q.ID); err == nil {
+			s.broadcastQuestion(ctx, cur)
+		}
+		return
+	}
 	// A new question from the session is new activity: its snoozed questions come back.
 	s.wakeSnoozed(ctx, q.ChatID, q.ID, "a new question from the session")
 	s.bg.Go(func(ctx context.Context) {
@@ -1059,6 +1070,10 @@ func (s *Service) answerQuestionIf(ctx context.Context, id string, in AnswerInpu
 	if err != nil {
 		s.mu.Unlock()
 		return q, err
+	}
+	if isObservedQuestion(q) {
+		s.mu.Unlock()
+		return q, ErrObservedNeedsAdopt
 	}
 	correction := false
 	switch {
@@ -1305,6 +1320,11 @@ func (s *Service) closeQuestionLocked(ctx context.Context, q *store.Question, st
 // inline card, a chat parked on it, and its side conversation.
 func (s *Service) afterQuestionClosed(ctx context.Context, q store.Question) {
 	s.broadcastQuestion(ctx, q)
+	if isObservedQuestion(q) {
+		s.settleObservedTaskIfDone(ctx, q.TaskID)
+		s.discardThread(ctx, q.ID)
+		return
+	}
 	s.resolveQuestionCard(ctx, q)
 	if q.Source != store.QuestionSourceAskUser {
 		s.settleParkedChatIfDone(ctx, q.ChatID)
@@ -1839,18 +1859,23 @@ func (s *Service) IssueCommented(ctx context.Context, issueID string) {
 // View is a question with what the UI shows around it.
 type View struct {
 	store.Question
-	TurnID       string                  `json:"turn_id,omitempty"` // prose questions: turn that ended with the question
-	ChatSID      string                  `json:"chat_sid,omitempty"`
-	ChatTitle    string                  `json:"chat_title,omitempty"`
-	IssueID      string                  `json:"issue_id,omitempty"`
-	IssueSID     string                  `json:"issue_sid,omitempty"`
-	ProjectID    string                  `json:"project_id,omitempty"`
-	ProjectName  string                  `json:"project_name,omitempty"`
-	MachineName  string                  `json:"machine_name,omitempty"`
-	AccountLabel string                  `json:"account_label,omitempty"`
-	Orchestrator bool                    `json:"orchestrator,omitzero"` // asked by an orchestrator chat
-	GroupLabel   string                  `json:"group_label,omitempty"`
-	Messages     []store.QuestionMessage `json:"messages"`
+	TurnID         string                  `json:"turn_id,omitempty"` // prose questions: turn that ended with the question
+	ChatSID        string                  `json:"chat_sid,omitempty"`
+	ChatTitle      string                  `json:"chat_title,omitempty"`
+	TaskSID        string                  `json:"task_sid,omitempty"`
+	TaskTitle      string                  `json:"task_title,omitempty"`
+	Observed       bool                    `json:"observed,omitzero"`        // true when attached to an unadopted observed external session
+	ObservedClient string                  `json:"observed_client,omitempty"` // client app for observed sessions (e.g. "vscode-agent-host")
+	AdoptEligible  bool                    `json:"adopt_eligible,omitzero"`  // true when the observed session's agent can be adopted into Syre
+	IssueID        string                  `json:"issue_id,omitempty"`
+	IssueSID       string                  `json:"issue_sid,omitempty"`
+	ProjectID      string                  `json:"project_id,omitempty"`
+	ProjectName    string                  `json:"project_name,omitempty"`
+	MachineName    string                  `json:"machine_name,omitempty"`
+	AccountLabel   string                  `json:"account_label,omitempty"`
+	Orchestrator   bool                    `json:"orchestrator,omitzero"` // asked by an orchestrator chat
+	GroupLabel     string                  `json:"group_label,omitempty"`
+	Messages       []store.QuestionMessage `json:"messages"`
 	// ThreadAccountLabel/ThreadMachineName say where the side conversation runs.
 	ThreadAccountLabel string `json:"thread_account_label,omitempty"`
 	ThreadMachineName  string `json:"thread_machine_name,omitempty"`
@@ -1860,6 +1885,7 @@ type View struct {
 type ViewContext struct {
 	s        *Service
 	chats    map[string]*store.ChatSession
+	tasks    map[string]*store.Task
 	workers  map[string]string
 	accounts map[string]string // worker/account -> label
 	loaded   bool
@@ -1867,7 +1893,7 @@ type ViewContext struct {
 
 // NewViewContext is an empty lookup cache for building views.
 func (s *Service) NewViewContext() *ViewContext {
-	return &ViewContext{s: s, chats: map[string]*store.ChatSession{}, workers: map[string]string{}, accounts: map[string]string{}}
+	return &ViewContext{s: s, chats: map[string]*store.ChatSession{}, tasks: map[string]*store.Task{}, workers: map[string]string{}, accounts: map[string]string{}}
 }
 
 // Load reads the machines and accounts once.
@@ -1888,6 +1914,9 @@ func (v *ViewContext) Load(ctx context.Context) {
 
 // Chat is chat id (nil when it does not exist), read once.
 func (v *ViewContext) Chat(ctx context.Context, id string) *store.ChatSession {
+	if id == "" {
+		return nil
+	}
 	if cs, ok := v.chats[id]; ok {
 		return cs
 	}
@@ -1896,6 +1925,22 @@ func (v *ViewContext) Chat(ctx context.Context, id string) *store.ChatSession {
 		out = &cs
 	}
 	v.chats[id] = out
+	return out
+}
+
+// Task is task id (nil when it does not exist), read once.
+func (v *ViewContext) Task(ctx context.Context, id string) *store.Task {
+	if id == "" {
+		return nil
+	}
+	if t, ok := v.tasks[id]; ok {
+		return t
+	}
+	var out *store.Task
+	if t, err := v.s.store.GetTask(ctx, id); err == nil {
+		out = &t
+	}
+	v.tasks[id] = out
 	return out
 }
 
@@ -1918,6 +1963,15 @@ func (s *Service) View(ctx context.Context, v *ViewContext, q store.Question, wi
 		if cs.IssueID != "" {
 			out.IssueID = cs.IssueID
 		}
+	} else if t := v.Task(ctx, q.TaskID); t != nil {
+		out.TaskSID = t.SID
+		out.TaskTitle = textutil.FirstNonBlank(t.Title, textutil.FirstLine(t.Prompt))
+		if t.Origin == protocol.TaskOriginExternal {
+			out.Observed = true
+			out.ObservedClient = t.Client
+			ok, _ := protocol.AdoptEligibleAgent(t.Agent)
+			out.AdoptEligible = ok
+		}
 	}
 	if projID, tk := s.projectForQuestion(ctx, q); projID != "" || tk != nil {
 		if tk != nil {
@@ -1930,10 +1984,10 @@ func (s *Service) View(ctx context.Context, v *ViewContext, q store.Question, wi
 			}
 		}
 	}
-	if q.Source == store.QuestionSourceProse {
+	if q.Source == store.QuestionSourceProse && q.ChatID != "" {
 		out.TurnID = strings.TrimPrefix(q.ElicitationID, proseTurnPrefix)
 	}
-	out.GroupLabel = out.ChatTitle
+	out.GroupLabel = textutil.FirstNonBlank(out.ChatTitle, out.TaskTitle)
 	for _, r := range q.Refs {
 		if r.Kind == "issue" && "issue:"+r.Ref == q.GroupKey {
 			out.GroupLabel = r.Ref

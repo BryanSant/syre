@@ -48,6 +48,7 @@ const (
 	QuestionSourceAskUser     = "ask_user"    // Syre's ask_user MCP tool (validated)
 	QuestionSourceElicitation = "elicitation" // the agent's own prompt (permission, AskUserQuestion, ACP)
 	QuestionSourceProse       = "prose"       // detected from the closing prose of a completed turn
+	QuestionSourceObserved    = "observed"    // native blocking prompt reported by an observed session
 )
 
 // Answer delivery paths.
@@ -278,6 +279,7 @@ type QuestionFilter struct {
 	// Statuses limits to these statuses ("" entries ignored).
 	Statuses []QuestionStatus
 	ChatID   string
+	TaskID   string
 	// UndeliveredOnly keeps answered questions whose answer has not reached the agent.
 	UndeliveredOnly bool
 	Since           time.Time

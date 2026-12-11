@@ -220,7 +220,7 @@ export function sortQuestions(list: QuestionView[], now = Date.now()): QuestionV
 
 /** Whether a pending question can be dismissed without messaging the agent. */
 export function isQuestionDismissible(q: Pick<QuestionView, 'source' | 'abandoned' | 'status'>): boolean {
-  return isPending(q) && (q.source === 'prose' || (q.source === 'ask_user' && !!q.abandoned));
+  return isPending(q) && (q.source === 'prose' || q.source === 'observed' || (q.source === 'ask_user' && !!q.abandoned));
 }
 
 /** Syre issue IDs as stored (i7qk3m) or shown (I7QK3M), also as the ID of an ID-slug reference. */
@@ -302,7 +302,7 @@ export function groupQuestions(sorted: QuestionView[]): QuestionGroup[] {
     const key = q.group_key || `chat:${q.chat_id}`;
     let g = byKey.get(key);
     if (!g) {
-      g = { key, label: q.group_label || q.chat_title || q.chat_sid || 'Questions', items: [] };
+      g = { key, label: q.group_label || q.chat_title || q.task_title || q.chat_sid || q.task_sid || 'Questions', items: [] };
       byKey.set(key, g);
       groups.push(g);
     }

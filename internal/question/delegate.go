@@ -523,6 +523,9 @@ func (s *Service) DelegateWithLevel(ctx context.Context, id string, auto bool, l
 	if asked.Status != store.QuestionOpen {
 		return asked, ErrClosed
 	}
+	if isObservedQuestion(asked) {
+		return asked, ErrObservedNeedsAdopt
+	}
 	orch, err := s.delegationTarget(ctx, asked.ChatID, !auto)
 	if err != nil {
 		return asked, err

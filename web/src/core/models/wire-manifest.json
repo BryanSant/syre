@@ -12099,6 +12099,10 @@
       "external_id": {
         "type": "string"
       },
+      "last_reply_tail": {
+        "type": "string",
+        "optional": true
+      },
       "last_write": {
         "type": "time.Time",
         "optional": true
@@ -16808,6 +16812,29 @@
         "type": "provenance.CommentStatus"
       }
     },
+    "question.AdoptReplyInput": {
+      "force_stop": {
+        "type": "bool",
+        "optional": true
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "question.AdoptReplyResult": {
+      "adopt": {
+        "type": "*question.ObservedAdoptResult",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "question": {
+        "type": "*question.View",
+        "optional": true
+      }
+    },
     "question.AgentMetrics": {
       "agent": {
         "type": "string"
@@ -16961,6 +16988,58 @@
         "type": "float64"
       }
     },
+    "question.ObservedAdoptResult": {
+      "active_jobs": {
+        "type": "int",
+        "optional": true
+      },
+      "can_stop": {
+        "type": "bool",
+        "optional": true
+      },
+      "chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "chat_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "live": {
+        "type": "bool",
+        "optional": true
+      },
+      "lock_held": {
+        "type": "bool",
+        "optional": true
+      },
+      "ok": {
+        "type": "bool"
+      },
+      "pid": {
+        "type": "int",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "state": {
+        "type": "string"
+      },
+      "status": {
+        "type": "protocol.ChatStatus",
+        "optional": true
+      },
+      "stopped_pid": {
+        "type": "int",
+        "optional": true
+      },
+      "task_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
     "question.Settings": {
       "answer_source": {
         "type": "string"
@@ -16998,6 +17077,10 @@
       },
       "account_label": {
         "type": "string",
+        "optional": true
+      },
+      "adopt_eligible": {
+        "type": "bool",
         "optional": true
       },
       "agent": {
@@ -17108,6 +17191,14 @@
       "messages": {
         "type": "[]store.QuestionMessage"
       },
+      "observed": {
+        "type": "bool",
+        "optional": true
+      },
+      "observed_client": {
+        "type": "string",
+        "optional": true
+      },
       "options": {
         "type": "[]store.QuestionOption",
         "optional": true
@@ -17165,6 +17256,14 @@
         "type": "store.QuestionStatus"
       },
       "task_id": {
+        "type": "string",
+        "optional": true
+      },
+      "task_sid": {
+        "type": "string",
+        "optional": true
+      },
+      "task_title": {
         "type": "string",
         "optional": true
       },

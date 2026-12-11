@@ -10,6 +10,10 @@ import (
 // session's turn reply, shown on Live Work done rows and in their hover tooltip).
 const MaxSettlementRunes = 600
 
+// MaxObservedReplyTailRunes caps ExternalSessionPayload.LastReplyTail (the raw closing
+// tail of an observed session's latest assistant reply, used for prose-question detection).
+const MaxObservedReplyTailRunes = 2400
+
 var (
 	mdImageRe   = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`)
 	mdLinkRe    = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)

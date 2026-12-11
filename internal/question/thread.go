@@ -70,6 +70,10 @@ func (s *Service) AskAbout(ctx context.Context, id, text string) (store.Question
 		s.mu.Unlock()
 		return q, ErrClosed
 	}
+	if isObservedQuestion(q) {
+		s.mu.Unlock()
+		return q, ErrObservedNeedsAdopt
+	}
 	first := q.Thread == nil || q.Thread.Discarded
 	if !first && q.Thread.Status == "working" {
 		s.mu.Unlock()

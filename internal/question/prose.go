@@ -705,7 +705,7 @@ func (s *Service) CloseProseOnTurnStart(ctx context.Context, chatID, text string
 var errQuestionNotDismissible = errors.New("only prose or abandoned questions can be dismissed")
 
 func isQuestionDismissible(q store.Question) bool {
-	return q.Source == store.QuestionSourceProse || (q.Source == store.QuestionSourceAskUser && q.Abandoned)
+	return q.Source == store.QuestionSourceProse || q.Source == store.QuestionSourceObserved || (q.Source == store.QuestionSourceAskUser && q.Abandoned)
 }
 
 // Dismiss closes a guessed prose question or an abandoned ask_user question
@@ -734,7 +734,10 @@ func (s *Service) Dismiss(ctx context.Context, id string) (store.Question, error
 	s.mu.Unlock()
 	s.afterQuestionClosed(ctx, q)
 	kindLabel := "prose question"
-	if q.Source != store.QuestionSourceProse {
+	switch {
+	case q.Source == store.QuestionSourceObserved:
+		kindLabel = "observed prompt"
+	case q.Source != store.QuestionSourceProse:
 		kindLabel = "abandoned question"
 	}
 	s.timeline.Record(ctx, store.FleetEvent{

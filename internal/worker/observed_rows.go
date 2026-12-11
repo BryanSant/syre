@@ -192,7 +192,7 @@ func (r *rowPass) report() []protocol.ExternalSessionPayload {
 		}
 		delete(o.out, key)
 		p := rs.sent
-		p.Status, p.Tool, p.ChangedFiles, p.Activity, p.Waiting = protocol.ChatStatusDone, "", nil, protocol.ActivityNone, ""
+		p.Status, p.Tool, p.ChangedFiles, p.Activity, p.Waiting, p.LastReplyTail = protocol.ChatStatusDone, "", nil, protocol.ActivityNone, "", ""
 		emit = append(emit, p)
 	}
 	return emit
@@ -236,8 +236,8 @@ func (o *observedSessions) rowReport(r ownership.Row, st *observedState, reporte
 // sameRow reports whether a row's report shows what was sent.
 func sameRow(a, b protocol.ExternalSessionPayload) bool {
 	return a.Status == b.Status && a.Tool == b.Tool && a.Title == b.Title && a.Waiting == b.Waiting && a.Model == b.Model &&
-		a.Cwd == b.Cwd && a.Branch == b.Branch && a.Settlement == b.Settlement && a.ContinuedIn == b.ContinuedIn &&
-		len(b.ChangedFiles) == 0
+		a.Cwd == b.Cwd && a.Branch == b.Branch && a.Settlement == b.Settlement && a.LastReplyTail == b.LastReplyTail &&
+		a.ContinuedIn == b.ContinuedIn && len(b.ChangedFiles) == 0
 }
 
 func mapKeys[K comparable, V any](m map[K]V) func(func(K) bool) {

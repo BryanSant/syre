@@ -1,5 +1,6 @@
 import { createMemo, type Accessor } from 'solid-js';
 import {
+  type QuestionAdoptReplyResult,
   type QuestionAnswerRequest,
   type QuestionView,
   isPending,
@@ -322,6 +323,37 @@ export class QuestionsStore {
     return ok;
   }
 
+  /**
+   * Adopts an observed session into a managed chat and sends `text` as the user's answer.
+   * Returns the server result (including `adopt` conflict details on 409 when the external
+   * CLI is busy or cannot be stopped).
+   */
+  async adoptReply(q: QuestionView, text: string, forceStop = false): Promise<QuestionAdoptReplyResult | null> {
+    const trimmed = text.trim();
+    if (!trimmed || this.busyIds.has(q.id)) return null;
+    this.busyIds.add(q.id);
+    this.busy.add(q.id);
+    this.error.set('');
+    try {
+      const res = await this.api.adoptReplyQuestion(q.id, {
+        text: trimmed,
+        force_stop: forceStop || undefined,
+      });
+      if (res.question) {
+        this.apply(res.question);
+        this.recent.update((s) => new Set(s).add(q.id));
+        this.acted.set({ id: q.id, at: Date.now() });
+      }
+      return res;
+    } catch (err) {
+      this.error.set(errText(err, 'Could not adopt session and send reply'));
+      return null;
+    } finally {
+      this.busyIds.delete(q.id);
+      this.busy.remove(q.id);
+    }
+  }
+
   /** Answers multiple questions with the same reply (matching option labels for option-only questions). */
   async answerMany(questions: readonly QuestionView[], text: string): Promise<number> {
     const trimmed = text.trim();
@@ -346,8 +378,9 @@ export class QuestionsStore {
     return results.filter(Boolean).length;
   }
 
-  /** Whether the user can (still) answer: pending, or an auto/orchestrator answer to override. */
+  /** Whether the user can (still) answer directly: pending managed question, or an auto/orchestrator answer to override. */
   canAnswer(q: QuestionView): boolean {
+    if (q.observed && !q.chat_id) return false;
     if (isPending(q)) return true;
     if (q.status !== 'answered' || !q.answer) return false;
     const actor = q.answer.by?.actor;

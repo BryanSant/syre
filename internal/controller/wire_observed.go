@@ -35,6 +35,11 @@ func (p *observedPart) init(h *Hub) {
 		Background:  hubBackground{h},
 		Lifetime:    h.ctx,
 		AdoptSettle: func() time.Duration { return adoptSettleDelay },
+		OnAdopted: func(ctx context.Context, taskID string, cs store.ChatSession) {
+			if h.questions != nil {
+				h.questions.TransferObservedToChat(ctx, taskID, cs)
+			}
+		},
 	})
 	h.dispatch.Handle(protocol.MsgWorkerPorts, h.onConn(func(ctx context.Context, wc *workerConn, env protocol.Envelope) {
 		p.observed.OnPorts(ctx, linkOf(wc), env)

@@ -178,6 +178,10 @@ func (s *SQLiteStore) ListQuestions(ctx context.Context, f store.QuestionFilter)
 		where = append(where, "chat_id = ?")
 		args = append(args, f.ChatID)
 	}
+	if f.TaskID != "" {
+		where = append(where, "task_id = ?")
+		args = append(args, f.TaskID)
+	}
 	if f.UndeliveredOnly {
 		where = append(where, "delivered = 0")
 	}

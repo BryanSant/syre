@@ -90,6 +90,8 @@ const GO_NAME: Record<string, string | null> = {
   PipelineStepTail: 'pipeline/pipelinehttp.StepTail',
   PlacementRejection: 'fleetapi.Rejection',
   PolicyDirective: 'store.Directive',
+  QuestionAdoptReplyRequest: 'question.AdoptReplyInput',
+  QuestionAdoptReplyResult: 'question.AdoptReplyResult',
   QuestionMetrics: 'question.Metrics',
   QuestionSettings: 'question.Settings',
   QuestionSettingsUpdate: 'question/questionhttp.settingsPutRequest',

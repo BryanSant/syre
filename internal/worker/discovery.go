@@ -370,7 +370,7 @@ func parseHookEvent(line string) (HookEvent, protocol.ExternalSessionPayload, bo
 	if extID == "" {
 		extID = ev.Agent + "-hook"
 	}
-	status := normalizeHookStatus(ev.Event)
+	status := normalizeHookStatus(ev.Event, ev.NotificationType, ev.Message)
 	var changed []string
 	if ev.FilePath != "" {
 		changed = []string{ev.FilePath}
@@ -393,13 +393,26 @@ func parseHookEvent(line string) (HookEvent, protocol.ExternalSessionPayload, bo
 	}, true
 }
 
-func normalizeHookStatus(ev string) protocol.ChatStatus {
+func normalizeHookStatus(ev, notificationType, message string) protocol.ChatStatus {
 	switch strings.ToLower(strings.TrimSpace(ev)) {
 	case "stop", "idle":
 		return protocol.ChatStatusIdle
 	case "done", "completed", "sessionend":
 		return protocol.ChatStatusDone
-	case "notification", "awaiting_decision", "waiting_input", "permissionrequest":
+	case "notification":
+		switch strings.ToLower(strings.TrimSpace(notificationType)) {
+		case "idle_prompt", "auth_success":
+			return protocol.ChatStatusIdle
+		case "":
+			// Older Claude Code versions (or wrappers) may omit notification_type on the
+			// 60-second idle nag ("Claude is waiting for your input"); treat that as idle,
+			// not a blocking decision.
+			if strings.EqualFold(strings.TrimSpace(message), "Claude is waiting for your input") {
+				return protocol.ChatStatusIdle
+			}
+		}
+		return protocol.ChatStatusAwaitingDecision
+	case "awaiting_decision", "waiting_input", "permissionrequest":
 		return protocol.ChatStatusAwaitingDecision
 	case "fail", "failed", "error":
 		return protocol.ChatStatusFailed

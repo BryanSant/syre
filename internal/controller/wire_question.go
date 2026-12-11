@@ -25,6 +25,7 @@ func newQuestionService(h *Hub) *question.Service {
 		Work:          questionWork{h},
 		Orchestrators: questionOrchestrators{h},
 		Background:    hubBackground{h},
+		Observed:      questionObserved{h},
 		Lifetime:      h.ctx,
 		AskTimeout:    h.askTimeout,
 		KaShow:        h.kaShow,
@@ -150,6 +151,33 @@ func (o questionOrchestrators) Start(ctx context.Context) (store.ChatSession, er
 		return store.ChatSession{}, question.ErrNoOrchestratorStarter
 	}
 	return o.h.startOrchestratorChat(ctx)
+}
+
+// questionObserved connects observed-session questions to the hub's task status and
+// observed-session adoption service.
+type questionObserved struct{ h *Hub }
+
+func (o questionObserved) SetStatus(ctx context.Context, taskID string, status protocol.TaskStatus, summary string, causedBy store.Cause) (store.Task, error) {
+	return o.h.setTaskStatus(ctx, taskID, status, summary, "", nil, causedBy)
+}
+
+func (o questionObserved) AdoptForReply(ctx context.Context, taskID string, forceStop bool) (question.ObservedAdoptResult, int, error) {
+	res, code, err := o.h.observed.AdoptForReply(ctx, taskID, forceStop)
+	return question.ObservedAdoptResult{
+		OK:         res.OK,
+		State:      res.State,
+		TaskID:     res.TaskID,
+		ChatID:     res.ChatID,
+		ChatSID:    res.ChatSID,
+		Live:       res.Live,
+		PID:        res.PID,
+		Status:     res.Status,
+		ActiveJobs: res.ActiveJobs,
+		LockHeld:   res.LockHeld,
+		CanStop:    res.CanStop,
+		StoppedPID: res.StoppedPID,
+		Reason:     res.Reason,
+	}, code, err
 }
 
 // questionAudit is the audit log of the question routes (the worker named per event).

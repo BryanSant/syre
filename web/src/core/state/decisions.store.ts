@@ -418,7 +418,8 @@ export function groupDecisionEntries(entries: readonly DecisionEntry[], isIssue:
     let dismissibleCount = 0;
     for (const e of groupEntries) {
       if (e.question) {
-        if (e.question.chat_id) sessions.add(e.question.chat_id);
+        const sid = e.question.chat_id || e.question.task_id;
+        if (sid) sessions.add(sid);
         if (isQuestionDismissible(e.question)) dismissibleCount++;
       }
     }
@@ -845,7 +846,7 @@ export class DecisionsStore {
       ownership,
       tag: q.kind === 'permission' ? 'ASK' : 'P2',
       title: q.prompt,
-      meta: [who, q.chat_sid, q.machine_name, decidedSummary].filter(Boolean).join(' · '),
+      meta: [who, q.chat_sid || q.task_sid, q.machine_name, decidedSummary].filter(Boolean).join(' · '),
       at: pending ? q.blocked_since : q.answer?.at || q.closed_at || q.updated_at || q.blocked_since,
       sid: q.sid,
       pending,

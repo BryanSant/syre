@@ -5,6 +5,7 @@
  */
 
 import type { OptionKind, PermissionAction } from './agent-chat.models';
+import type { AdoptObservedResult } from './control.models';
 
 export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'canceled' | 'dismissed';
 
@@ -129,7 +130,7 @@ export interface Question {
   agent?: string;
   account_id?: string;
   kind: 'question' | 'permission';
-  source: 'ask_user' | 'elicitation' | 'prose';
+  source: 'ask_user' | 'elicitation' | 'prose' | 'observed';
   elicitation_id?: string;
   hard_stop?: boolean;
   hard_stop_reason?: string;
@@ -169,6 +170,11 @@ export interface QuestionView extends Question {
   turn_id?: string;
   chat_sid?: string;
   chat_title?: string;
+  task_sid?: string;
+  task_title?: string;
+  observed?: boolean;
+  observed_client?: string;
+  adopt_eligible?: boolean;
   issue_id?: string;
   issue_sid?: string;
   project_id?: string;
@@ -185,6 +191,17 @@ export interface QuestionView extends Question {
 export interface QuestionAnswerRequest {
   option_id?: string;
   text?: string;
+}
+
+export interface QuestionAdoptReplyRequest {
+  text: string;
+  force_stop?: boolean;
+}
+
+export interface QuestionAdoptReplyResult {
+  question?: QuestionView;
+  adopt?: AdoptObservedResult;
+  error?: string;
 }
 
 export interface AgentQuestionMetrics {

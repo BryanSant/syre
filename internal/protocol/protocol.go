@@ -687,8 +687,12 @@ type ExternalSessionPayload struct {
 	Summary string     `json:"summary,omitempty"`
 	// Settlement is the last paragraph of the session's latest reply when idle/done,
 	// for Live Work's done row and hover tooltip.
-	Settlement   string         `json:"settlement,omitempty"`
-	ChangedFiles []string       `json:"changed_files,omitempty"`
+	Settlement string `json:"settlement,omitempty"`
+	// LastReplyTail is the raw closing tail of the session's latest assistant message
+	// when a live observed session settles to idle, so the hub can run prose-question
+	// detection on it (bounded by MaxObservedReplyTailRunes).
+	LastReplyTail string         `json:"last_reply_tail,omitempty"`
+	ChangedFiles  []string       `json:"changed_files,omitempty"`
 	Source       ObservedSource `json:"source"`
 	// Account is the agent account whose session store holds a transcript-observed
 	// session ("claude2"); "" when unknown.
