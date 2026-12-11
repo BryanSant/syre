@@ -88,3 +88,22 @@ func TestExtractLastParagraphDefaultCap(t *testing.T) {
 		t.Fatalf("expected ellipsis suffix, got %q", got[len(got)-10:])
 	}
 }
+
+func TestObservedReplyTail(t *testing.T) {
+	if got := ObservedReplyTail("  Should I push the tag?\n"); got != "Should I push the tag?" {
+		t.Fatalf("short reply = %q, want it trimmed and whole", got)
+	}
+	// A reply over the cap keeps its end, from a line start.
+	long := strings.Repeat("é", MaxObservedReplyTailRunes) + "\nearlier line\n\nShould I push the tag?"
+	got := ObservedReplyTail(long)
+	if got != "earlier line\n\nShould I push the tag?" {
+		t.Fatalf("long reply tail = %q, want the whole lines at its end", got)
+	}
+	if again := ObservedReplyTail(got); again != got {
+		t.Fatalf("a tail within the cap changed: %q -> %q", got, again)
+	}
+	// One line longer than the cap is cut to the cap.
+	if n := utf8.RuneCountInString(ObservedReplyTail(strings.Repeat("x", 3*MaxObservedReplyTailRunes))); n != MaxObservedReplyTailRunes {
+		t.Fatalf("one long line = %d runes, want %d", n, MaxObservedReplyTailRunes)
+	}
+}

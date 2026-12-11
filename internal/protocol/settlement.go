@@ -14,6 +14,24 @@ const MaxSettlementRunes = 600
 // tail of an observed session's latest assistant reply, used for prose-question detection).
 const MaxObservedReplyTailRunes = 2400
 
+// ObservedReplyTail is the closing tail of an observed session's reply as
+// ExternalSessionPayload.LastReplyTail carries it: trimmed, and its last
+// MaxObservedReplyTailRunes runes when longer, starting at a line start so no line is
+// cut in two. syred sends it and the hub applies it again to what it receives, so the
+// cap holds for any worker; a tail already within the cap comes back unchanged.
+func ObservedReplyTail(reply string) string {
+	reply = strings.TrimSpace(reply)
+	if utf8.RuneCountInString(reply) <= MaxObservedReplyTailRunes {
+		return reply
+	}
+	runes := []rune(reply)
+	tail := string(runes[len(runes)-MaxObservedReplyTailRunes:])
+	if nl := strings.IndexByte(tail, '\n'); nl >= 0 && nl < len(tail)-1 {
+		tail = tail[nl+1:]
+	}
+	return strings.TrimSpace(tail)
+}
+
 var (
 	mdImageRe   = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`)
 	mdLinkRe    = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)

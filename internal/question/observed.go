@@ -68,7 +68,7 @@ func (s *Service) CreateFromObservedProse(ctx context.Context, t store.Task, acc
 	if s == nil || s.store == nil || t.ID == "" || t.Origin != protocol.TaskOriginExternal {
 		return store.Question{}, false
 	}
-	replyTail = strings.TrimSpace(replyTail)
+	replyTail = protocol.ObservedReplyTail(replyTail)
 	if replyTail == "" {
 		return store.Question{}, false
 	}
@@ -157,7 +157,7 @@ func (s *Service) SyncObservedIdle(ctx context.Context, t store.Task, account, r
 	if s == nil || s.store == nil || t.ID == "" || t.Origin != protocol.TaskOriginExternal {
 		return store.Question{}, false
 	}
-	replyTail = strings.TrimSpace(replyTail)
+	replyTail = protocol.ObservedReplyTail(replyTail)
 	pending, hasPending := s.PendingObservedForTask(ctx, t.ID)
 	if replyTail == "" {
 		return pending, hasPending
