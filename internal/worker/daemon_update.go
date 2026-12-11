@@ -31,9 +31,6 @@ import (
 // killed.
 const defaultUpdateGrace = 10 * time.Second
 
-// updateDownloadTimeout bounds pulling the release archive from the hub.
-const updateDownloadTimeout = 10 * time.Minute
-
 // updateExe and checkUpdateBinary are replaced by tests (which must never replace the
 // test binary or run the fake one).
 var (
@@ -352,9 +349,9 @@ func checkNewBinary(bin, version string) error {
 // downloadUpdate pulls the archive from the hub over the uncompressed bulk stream
 // channel, hashing on the way.
 func (d *Daemon) downloadUpdate(req protocol.WorkerUpdate, hash, dst string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), updateDownloadTimeout)
-	defer cancel()
-	ready, body, err := d.pullStream(ctx, protocol.StreamOpen{
+	// No deadline: a slow link that keeps delivering finishes, and one that stops is
+	// ended by the stream's stall timer or the link's end.
+	ready, body, err := d.pullStream(context.Background(), protocol.StreamOpen{
 		Kind:    protocol.StreamKindWorkerUpdate,
 		Version: req.Version,
 		Archive: req.Archive,
