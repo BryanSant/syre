@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -79,49 +80,8 @@ func SanitizeAttachmentFilename(raw string) string {
 // SaveScratchAttachment writes data into an OS-specific scratch directory with 0700 dir / 0600 file permissions
 // and performs best-effort pruning of stale files older than AttachmentTTL.
 func SaveScratchAttachment(baseDir, sessionID, filename string, data []byte) (string, error) {
-	if len(data) == 0 {
-		return "", fmt.Errorf("attachment is empty")
-	}
-	if len(data) > MaxAttachmentBytes {
-		return "", fmt.Errorf("attachment exceeds maximum size of %d bytes", MaxAttachmentBytes)
-	}
-
-	dir := strings.TrimSpace(baseDir)
-	if dir == "" {
-		dir = attachmentsDir()
-	}
-	if err := ensurePrivateDir(dir); err != nil {
-		// Fallback to os.TempDir() if /private/var/tmp or /var/tmp is read-only (e.g. restricted
-		// container) or the directory there is not ours.
-		fallback := filepath.Join(os.TempDir(), scratchDirName())
-		if fErr := ensurePrivateDir(fallback); fErr != nil {
-			return "", fmt.Errorf("create scratch dir: %w", err)
-		}
-		dir = fallback
-	}
-
-	PruneScratchAttachments(dir, AttachmentTTL)
-
-	safeName := SanitizeAttachmentFilename(filename)
-	var rnd [4]byte
-	_, _ = rand.Read(rnd[:])
-	prefix := fmt.Sprintf("%d-%s", time.Now().UTC().Unix(), hex.EncodeToString(rnd[:]))
-	if sid := SanitizeAttachmentFilename(sessionID); sid != "" && sid != "attachment.bin" {
-		if len(sid) > 12 {
-			sid = sid[:12]
-		}
-		prefix = sid + "-" + prefix
-	}
-
-	destPath := filepath.Join(dir, prefix+"-"+safeName)
-	if err := os.WriteFile(destPath, data, 0o600); err != nil {
-		return "", fmt.Errorf("write scratch attachment: %w", err)
-	}
-	absPath, err := filepath.Abs(destPath)
-	if err == nil {
-		return absPath, nil
-	}
-	return destPath, nil
+	savedPath, _, _, err := SaveScratchAttachmentStream(baseDir, sessionID, filename, bytes.NewReader(data))
+	return savedPath, err
 }
 
 // SaveScratchAttachmentStream streams r into an OS-specific scratch directory (0700 dir /
@@ -132,6 +92,8 @@ func SaveScratchAttachmentStream(baseDir, sessionID, filename string, r io.Reade
 		dir = attachmentsDir()
 	}
 	if err := ensurePrivateDir(dir); err != nil {
+		// Fallback to os.TempDir() if /private/var/tmp or /var/tmp is read-only (e.g. restricted
+		// container) or the directory there is not ours.
 		fallback := filepath.Join(os.TempDir(), scratchDirName())
 		if fErr := ensurePrivateDir(fallback); fErr != nil {
 			return "", "", 0, fmt.Errorf("create scratch dir: %w", err)
