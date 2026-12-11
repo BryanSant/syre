@@ -152,13 +152,13 @@ export function DecisionsDialog() {
         }
         return;
       case 'ask':
-        if (q && isPending(q) && !(q.observed && !q.chat_id)) {
+        if (q && isPending(q) && !q.observed) {
           ev.preventDefault();
           app.questions.threadOpen.set(true);
         }
         return;
       case 'delegate':
-        if (q && q.status === 'open' && !(q.observed && !q.chat_id)) {
+        if (q && q.status === 'open' && !q.observed) {
           ev.preventDefault();
           void app.questions.delegate(q);
         }

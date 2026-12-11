@@ -131,6 +131,38 @@ describe('QuestionCard (observed external sessions)', () => {
     app.dispose();
   });
 
+  it('reports an Adopt & reply the hub refused without a live conflict, and offers no Stop CLI', async () => {
+    const app = createAppContainer({ hostWindow: null });
+    const q = observedQuestion();
+    app.questions.apply(q);
+    flush();
+    // A 409 with only an error: the question closed meanwhile, or its machine is offline.
+    const adoptSpy = vi
+      .spyOn(app.api, 'adoptReplyQuestion')
+      .mockResolvedValueOnce({ error: 'bocabox is not connected' });
+
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <QuestionCard question={q} />
+      </AppContext>
+    ));
+
+    const input = screen.getByTestId('question-adopt-input') as HTMLInputElement;
+    await fireEvent.input(input, { target: { value: 'Go ahead' } });
+    await fireEvent.click(screen.getByTestId('question-adopt-reply'));
+
+    await waitFor(() => {
+      expect(adoptSpy).toHaveBeenCalledTimes(1);
+      expect(app.questions.error()).toBe('bocabox is not connected');
+    });
+    expect(screen.queryByTestId('question-adopt-conflict')).not.toBeInTheDocument();
+    expect(input.value).toBe('Go ahead');
+    expect(screen.getByTestId('question-adopt-reply')).not.toBeDisabled();
+
+    unmount();
+    app.dispose();
+  });
+
   it('shows read-only hint and Dismiss for non-adoptable observed prompt', () => {
     const app = createAppContainer({ hostWindow: null });
     const q = observedQuestion({

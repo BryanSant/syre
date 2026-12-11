@@ -14,6 +14,7 @@ import {
   hasProposalReview,
   isAutoPermissionDelegation,
   isOrchestratorEscalated,
+  isQuestionDismissible,
   isSnoozed,
   orchestratorEscalationReason,
   proposalChoiceLabel,
@@ -91,7 +92,7 @@ export function QuestionCard(props: QuestionCardProps) {
   } | null>(null);
 
   const pending = createMemo(() => isPending(props.question));
-  const isObserved = createMemo(() => !!props.question.observed && !props.question.chat_id);
+  const isObserved = createMemo(() => !!props.question.observed);
   const adoptEligible = createMemo(() => isObserved() && !!props.question.adopt_eligible);
   const observedClient = createMemo(() => observedClientLabel(props.question.observed_client));
   const sessionTitle = createMemo(() => props.question.chat_title || props.question.task_title || '');
@@ -1101,14 +1102,7 @@ export function QuestionCard(props: QuestionCardProps) {
               </For>
             </Popover>
           </Show>
-          <Show
-            when={
-              (props.question.source === 'prose' ||
-                props.question.source === 'observed' ||
-                (props.question.source === 'ask_user' && props.question.abandoned)) &&
-              pending()
-            }
-          >
+          <Show when={isQuestionDismissible(props.question)}>
             <Tooltip text="Clear this from Decisions without sending a message to the agent">
               <button
                 type="button"

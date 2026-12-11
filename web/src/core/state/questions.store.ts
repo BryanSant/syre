@@ -325,8 +325,10 @@ export class QuestionsStore {
 
   /**
    * Adopts an observed session into a managed chat and sends `text` as the user's answer.
-   * Returns the server result (including `adopt` conflict details on 409 when the external
-   * CLI is busy or cannot be stopped).
+   * Returns the server result: the answered `question`, or the `adopt` conflict of a 409
+   * when the external CLI is busy or cannot be stopped. Null when it failed otherwise (the
+   * question closed meanwhile, its machine is offline, another adoption is running), with
+   * the reason in `error`.
    */
   async adoptReply(q: QuestionView, text: string, forceStop = false): Promise<QuestionAdoptReplyResult | null> {
     const trimmed = text.trim();
@@ -343,8 +345,11 @@ export class QuestionsStore {
         this.apply(res.question);
         this.recent.update((s) => new Set(s).add(q.id));
         this.acted.set({ id: q.id, at: Date.now() });
+        return res;
       }
-      return res;
+      if (res.adopt) return res;
+      this.error.set(res.error || 'Could not adopt session and send reply');
+      return null;
     } catch (err) {
       this.error.set(errText(err, 'Could not adopt session and send reply'));
       return null;
@@ -380,7 +385,7 @@ export class QuestionsStore {
 
   /** Whether the user can (still) answer directly: pending managed question, or an auto/orchestrator answer to override. */
   canAnswer(q: QuestionView): boolean {
-    if (q.observed && !q.chat_id) return false;
+    if (q.observed) return false;
     if (isPending(q)) return true;
     if (q.status !== 'answered' || !q.answer) return false;
     const actor = q.answer.by?.actor;
