@@ -181,7 +181,7 @@ func (m *guestMgr) serveBinaryStream(ctx context.Context, peer bulkstream.Peer, 
 	if rem := binSize - int64(len(head)); rem > 0 {
 		src = io.MultiReader(bytes.NewReader(head), io.LimitReader(f, rem))
 	}
-	_ = m.h.streams.ServePull(ctx, peer, open.ID, protocol.StreamReady{
+	m.h.servePullStream(ctx, peer, open, protocol.StreamReady{
 		Encoding: enc,
 		Size:     binSize,
 		SHA256:   binSHA,

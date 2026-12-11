@@ -147,11 +147,13 @@ func (d *Daemon) handleFSReadStream(ctx context.Context, peer bulkstream.Peer, o
 	if rem := want - int64(len(head)); rem > 0 {
 		src = io.MultiReader(bytes.NewReader(head), &exactLenReader{r: fh, left: rem})
 	}
-	_ = d.streams.ServePull(ctx, peer, open.ID, protocol.StreamReady{
+	if err := d.streams.ServePull(ctx, peer, open.ID, protocol.StreamReady{
 		Encoding: enc,
 		Size:     want,
 		Version:  version,
-	}, src)
+	}, src); err != nil && !errors.Is(err, context.Canceled) {
+		d.logger.Warn("stream failed", "kind", open.Kind, "path", resolved, "err", err)
+	}
 }
 
 // exactLenReader reads exactly left bytes from r, returning an error if r ends early

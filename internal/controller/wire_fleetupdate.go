@@ -60,7 +60,7 @@ func (p *updatePart) init(h *Hub) {
 		if rem := size - int64(len(head)); rem > 0 {
 			src = io.MultiReader(bytes.NewReader(head), io.LimitReader(f, rem))
 		}
-		_ = h.streams.ServePull(ctx, peer, open.ID, protocol.StreamReady{
+		h.servePullStream(ctx, peer, open, protocol.StreamReady{
 			Encoding: enc,
 			Size:     size,
 		}, src)
