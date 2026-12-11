@@ -693,7 +693,7 @@ type ExternalSessionPayload struct {
 	// detection on it (bounded by MaxObservedReplyTailRunes).
 	LastReplyTail string         `json:"last_reply_tail,omitempty"`
 	ChangedFiles  []string       `json:"changed_files,omitempty"`
-	Source       ObservedSource `json:"source"`
+	Source        ObservedSource `json:"source"`
 	// Account is the agent account whose session store holds a transcript-observed
 	// session ("claude2"); "" when unknown.
 	Account string `json:"account,omitempty"`

@@ -31,8 +31,8 @@ type HookEvent struct {
 	Event     string `json:"event"` // "PreToolUse" | "PostToolUse" | "Notification" | "Stop" | "working" | "awaiting_decision" | "done" | "fail"
 	Cwd       string `json:"cwd,omitempty"`
 	FilePath  string `json:"file_path,omitempty"`
-	Model   string `json:"model,omitempty"`
-	Message string `json:"message,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Message   string `json:"message,omitempty"`
 	// NotificationType is Claude Code's notification_type on Notification hooks
 	// ("permission_prompt", "elicitation_dialog", "idle_prompt", "auth_success").
 	NotificationType string `json:"notification_type,omitempty"`

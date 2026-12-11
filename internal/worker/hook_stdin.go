@@ -19,16 +19,16 @@ const hookStdinWait = 500 * time.Millisecond
 
 // hookInput is the JSON Claude Code (and compatible agents) pass to hook commands on stdin.
 type hookInput struct {
-	SessionID      string `json:"session_id"`
-	TranscriptPath string `json:"transcript_path"`
-	AgentID        string `json:"agent_id"`
-	AgentType      string `json:"agent_type"`
-	Cwd            string `json:"cwd"`
+	SessionID        string `json:"session_id"`
+	TranscriptPath   string `json:"transcript_path"`
+	AgentID          string `json:"agent_id"`
+	AgentType        string `json:"agent_type"`
+	Cwd              string `json:"cwd"`
 	Event            string `json:"hook_event_name"`
 	NotificationType string `json:"notification_type"`
 	ToolName         string `json:"tool_name"`
-	Message        string `json:"message"`
-	ToolInput      struct {
+	Message          string `json:"message"`
+	ToolInput        struct {
 		Command     string `json:"command"`
 		FilePath    string `json:"file_path"`
 		Description string `json:"description"`

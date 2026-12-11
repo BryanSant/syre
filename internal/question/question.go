@@ -1864,9 +1864,9 @@ type View struct {
 	ChatTitle      string                  `json:"chat_title,omitempty"`
 	TaskSID        string                  `json:"task_sid,omitempty"`
 	TaskTitle      string                  `json:"task_title,omitempty"`
-	Observed       bool                    `json:"observed,omitzero"`        // true when attached to an unadopted observed external session
+	Observed       bool                    `json:"observed,omitzero"`         // true when attached to an unadopted observed external session
 	ObservedClient string                  `json:"observed_client,omitempty"` // client app for observed sessions (e.g. "vscode-agent-host")
-	AdoptEligible  bool                    `json:"adopt_eligible,omitzero"`  // true when the observed session's agent can be adopted into Syre
+	AdoptEligible  bool                    `json:"adopt_eligible,omitzero"`   // true when the observed session's agent can be adopted into Syre
 	IssueID        string                  `json:"issue_id,omitempty"`
 	IssueSID       string                  `json:"issue_sid,omitempty"`
 	ProjectID      string                  `json:"project_id,omitempty"`
