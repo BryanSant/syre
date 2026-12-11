@@ -51,10 +51,26 @@ const (
 	AdoptWhenIdle AdoptMode = "when_idle"
 )
 
-// AdoptObservedResult describes the outcome (or live conflict) of an Adopt call.
+// AdoptState is how an adoption stands (AdoptObservedResult.State).
+type AdoptState string
+
+const (
+	// AdoptStateAdopted: the session is now a managed chat.
+	AdoptStateAdopted AdoptState = "adopted"
+	// AdoptStateWaiting: an "Adopt when idle" watch is armed.
+	AdoptStateWaiting AdoptState = "waiting"
+	// AdoptStateConflict: the session is live; stopping its CLI would let it be adopted.
+	AdoptStateConflict AdoptState = "conflict"
+	// AdoptStateCannotStop: the session is live in a host Syre cannot stop (an IDE, an
+	// unknown process), or its agent cannot be adopted.
+	AdoptStateCannotStop AdoptState = "cannot_stop"
+)
+
+// AdoptObservedResult describes the outcome (or live conflict) of an Adopt call. State
+// is "" when the call failed before the session's state was known.
 type AdoptObservedResult struct {
 	OK         bool                `json:"ok"`
-	State      string              `json:"state"` // "adopted" | "waiting" | "conflict" | "cannot_stop"
+	State      AdoptState          `json:"state"`
 	TaskID     string              `json:"task_id,omitempty"`
 	ChatID     string              `json:"chat_id,omitempty"`
 	ChatSID    string              `json:"chat_sid,omitempty"`
@@ -179,7 +195,7 @@ func (s *Service) adoptableTask(ctx context.Context, taskID string) (store.Task,
 		return t, AdoptObservedResult{}, http.StatusBadRequest, fmt.Errorf("task %s is not an observed external session", t.SID)
 	}
 	if ok, why := protocol.AdoptEligibleAgent(t.Agent); !ok {
-		return t, AdoptObservedResult{TaskID: t.ID, State: "cannot_stop", Reason: why}, http.StatusBadRequest, errors.New(why)
+		return t, AdoptObservedResult{TaskID: t.ID, State: AdoptStateCannotStop, Reason: why}, http.StatusBadRequest, errors.New(why)
 	}
 	if !s.d.Links.Linked(t.WorkerID) {
 		return t, AdoptObservedResult{}, http.StatusConflict, fmt.Errorf("%s is not connected", s.d.Links.Label(ctx, t.WorkerID))
@@ -261,23 +277,23 @@ func (s *Service) adoptWhenIdle(ctx context.Context, t store.Task) (AdoptObserve
 		return AdoptObservedResult{}, http.StatusServiceUnavailable, errShuttingDown
 	}
 	return AdoptObservedResult{
-		OK: true, State: "waiting", TaskID: t.ID, Live: res.Live, PID: res.PID, Status: res.Status, ActiveJobs: res.ActiveJobs, CanStop: res.CanStop,
+		OK: true, State: AdoptStateWaiting, TaskID: t.ID, Live: res.Live, PID: res.PID, Status: res.Status, ActiveJobs: res.ActiveJobs, CanStop: res.CanStop,
 	}, http.StatusAccepted, nil
 }
 
 // adoptedResult is the result of a done adoption of taskID into cs.
 func adoptedResult(taskID string, cs store.ChatSession, stoppedPID int) AdoptObservedResult {
 	return AdoptObservedResult{
-		OK: true, State: "adopted", TaskID: taskID, ChatID: cs.ID, ChatSID: cs.SID, StoppedPID: stoppedPID,
+		OK: true, State: AdoptStateAdopted, TaskID: taskID, ChatID: cs.ID, ChatSID: cs.SID, StoppedPID: stoppedPID,
 	}
 }
 
 // adoptConflictResult is the result of an adoption the machine refused: a live
 // conflict, or cannot_stop when the session is live and cannot be stopped.
 func adoptConflictResult(taskID string, res protocol.ObservedAdoptResult) AdoptObservedResult {
-	state := "conflict"
+	state := AdoptStateConflict
 	if (res.Live || res.LockHeld) && !res.CanStop {
-		state = "cannot_stop"
+		state = AdoptStateCannotStop
 	}
 	return AdoptObservedResult{
 		OK:         false,

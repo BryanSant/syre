@@ -165,7 +165,7 @@ func (o questionObserved) AdoptForReply(ctx context.Context, taskID string, forc
 	res, code, err := o.h.observed.AdoptForReply(ctx, taskID, forceStop)
 	return question.ObservedAdoptResult{
 		OK:         res.OK,
-		State:      res.State,
+		State:      question.ObservedAdoptState(res.State), // the same wire values
 		TaskID:     res.TaskID,
 		ChatID:     res.ChatID,
 		ChatSID:    res.ChatSID,

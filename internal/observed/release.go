@@ -223,7 +223,7 @@ func (s *Service) Readopt(ctx context.Context, chatID string, mode AdoptMode) (A
 		return AdoptObservedResult{}, http.StatusBadRequest, errors.New("chat has no agent session to re-adopt")
 	}
 	if cs.Status != protocol.ChatStatusReleased {
-		return AdoptObservedResult{OK: true, State: "adopted", ChatID: cs.ID, ChatSID: cs.SID}, http.StatusOK, nil
+		return AdoptObservedResult{OK: true, State: AdoptStateAdopted, ChatID: cs.ID, ChatSID: cs.SID}, http.StatusOK, nil
 	}
 	if !s.d.Links.Linked(cs.WorkerID) {
 		return AdoptObservedResult{}, http.StatusConflict, fmt.Errorf("%s is not connected", s.d.Links.Label(ctx, cs.WorkerID))
@@ -238,7 +238,7 @@ func (s *Service) Readopt(ctx context.Context, chatID string, mode AdoptMode) (A
 		return out, http.StatusConflict, nil
 	}
 	s.markReadopted(ctx, cs)
-	return AdoptObservedResult{OK: true, State: "adopted", ChatID: cs.ID, ChatSID: cs.SID, StoppedPID: res.StoppedPID}, http.StatusOK, nil
+	return AdoptObservedResult{OK: true, State: AdoptStateAdopted, ChatID: cs.ID, ChatSID: cs.SID, StoppedPID: res.StoppedPID}, http.StatusOK, nil
 }
 
 // markReadopted tells the re-adopted chat it is back (its status becomes idle), opens

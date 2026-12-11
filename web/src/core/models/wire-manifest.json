@@ -8764,7 +8764,7 @@
         "optional": true
       },
       "state": {
-        "type": "string"
+        "type": "observed.AdoptState"
       },
       "status": {
         "type": "protocol.ChatStatus",
@@ -9856,6 +9856,42 @@
       },
       "workdir": {
         "type": "string",
+        "optional": true
+      }
+    },
+    "protocol.AgentChatHistoryRequest": {
+      "chat_id": {
+        "type": "string"
+      },
+      "request_id": {
+        "type": "string"
+      },
+      "turn_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "protocol.AgentChatHistoryResult": {
+      "chat_id": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "omitted": {
+        "type": "int",
+        "optional": true
+      },
+      "request_id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string",
+        "optional": true
+      },
+      "turns": {
+        "type": "int",
         "optional": true
       }
     },
@@ -17025,7 +17061,7 @@
         "optional": true
       },
       "state": {
-        "type": "string"
+        "type": "question.ObservedAdoptState"
       },
       "status": {
         "type": "protocol.ChatStatus",
@@ -23551,6 +23587,12 @@
       "interrupt",
       "when_idle"
     ],
+    "observed.AdoptState": [
+      "adopted",
+      "cannot_stop",
+      "conflict",
+      "waiting"
+    ],
     "protocol.ActivitySource": [
       "hook",
       "hub",
@@ -24185,6 +24227,11 @@
       "shutdown",
       "superseded",
       "timeout"
+    ],
+    "question.ObservedAdoptState": [
+      "adopted",
+      "cannot_stop",
+      "conflict"
     ],
     "registry.Action": [
       "delete",

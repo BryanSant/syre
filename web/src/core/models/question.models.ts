@@ -4,8 +4,7 @@
  * internal/store/questions.go and question.View.
  */
 
-import type { OptionKind, PermissionAction } from './agent-chat.models';
-import type { AdoptObservedResult } from './control.models';
+import type { ChatStatus, OptionKind, PermissionAction } from './agent-chat.models';
 
 export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'canceled' | 'dismissed';
 
@@ -198,9 +197,29 @@ export interface QuestionAdoptReplyRequest {
   force_stop?: boolean;
 }
 
+/** How the adoption "Adopt & reply" asked for stands (question.ObservedAdoptState). */
+export type ObservedAdoptState = 'adopted' | 'conflict' | 'cannot_stop';
+
+/** The adoption outcome, or live conflict, of "Adopt & reply" (question.ObservedAdoptResult). */
+export interface QuestionAdoptResult {
+  ok: boolean;
+  state: ObservedAdoptState;
+  task_id?: string;
+  chat_id?: string;
+  chat_sid?: string;
+  live?: boolean;
+  pid?: number;
+  status?: ChatStatus;
+  active_jobs?: number;
+  lock_held?: boolean;
+  can_stop?: boolean;
+  stopped_pid?: number;
+  reason?: string;
+}
+
 export interface QuestionAdoptReplyResult {
   question?: QuestionView;
-  adopt?: AdoptObservedResult;
+  adopt?: QuestionAdoptResult;
   error?: string;
 }
 

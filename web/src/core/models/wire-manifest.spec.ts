@@ -92,6 +92,7 @@ const GO_NAME: Record<string, string | null> = {
   PolicyDirective: 'store.Directive',
   QuestionAdoptReplyRequest: 'question.AdoptReplyInput',
   QuestionAdoptReplyResult: 'question.AdoptReplyResult',
+  QuestionAdoptResult: 'question.ObservedAdoptResult',
   QuestionMetrics: 'question.Metrics',
   QuestionSettings: 'question.Settings',
   QuestionSettingsUpdate: 'question/questionhttp.settingsPutRequest',

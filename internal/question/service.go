@@ -155,11 +155,26 @@ type Background interface {
 	Go(fn func(ctx context.Context)) bool
 }
 
-// ObservedAdoptResult mirrors the adoption outcome (or live conflict) of an observed
-// session when "Adopt & reply" runs from a Decisions card.
+// ObservedAdoptState is how the adoption "Adopt & reply" asked for stands
+// (ObservedAdoptResult.State): the states of observed.AdoptState an immediate adoption
+// ends in, with the same wire values.
+type ObservedAdoptState string
+
+const (
+	// ObservedAdopted: the session is now a managed chat.
+	ObservedAdopted ObservedAdoptState = "adopted"
+	// ObservedAdoptConflict: the session is live; stopping its CLI would let it be adopted.
+	ObservedAdoptConflict ObservedAdoptState = "conflict"
+	// ObservedAdoptCannotStop: the session is live in a host Syre cannot stop.
+	ObservedAdoptCannotStop ObservedAdoptState = "cannot_stop"
+)
+
+// ObservedAdoptResult is the adoption outcome (or live conflict) of an observed session
+// when "Adopt & reply" runs from a Decisions card: observed.AdoptObservedResult as this
+// package's contract (a core package imports no other; the controller adapts).
 type ObservedAdoptResult struct {
 	OK         bool                `json:"ok"`
-	State      string              `json:"state"` // "adopted" | "conflict" | "cannot_stop"
+	State      ObservedAdoptState  `json:"state"`
 	TaskID     string              `json:"task_id,omitempty"`
 	ChatID     string              `json:"chat_id,omitempty"`
 	ChatSID    string              `json:"chat_sid,omitempty"`

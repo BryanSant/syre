@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import type { AdoptObservedResult } from '../../core/models/control.models';
 import {
+  type QuestionAdoptResult,
   type QuestionOption,
   type QuestionRef,
   type QuestionView,
@@ -86,7 +86,7 @@ export function QuestionCard(props: QuestionCardProps) {
   const [snoozeOpen, setSnoozeOpen] = createSignal(false);
   const [adoptConflict, setAdoptConflict] = createSignal<{
     questionId: string;
-    adopt: AdoptObservedResult;
+    adopt: QuestionAdoptResult;
     error?: string;
   } | null>(null);
 
