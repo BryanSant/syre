@@ -306,34 +306,30 @@ func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *st
 	fleetPaused := h.fleetPaused(ctx)
 	projectPlaying := isProjectAutopilotPlaying(proj, globalOn, fleetPaused, h.directives.ProjectPaused(ctx, proj.ID))
 
+	// An item of a dispatch batch (batch_barrier.go): its routine review waits for the
+	// batch; a failure, a question and followups to triage are told now.
+	ref := batchItemRef{TaskID: taskID, IssueID: tk.ID}
+	var batchTold *batchCompletion
+	switch tk.Status {
+	case store.IssueStatusReview, store.IssueStatusDone:
+		var member bool
+		if member, batchTold = h.batches.Settle(ref, batchDone, batchLine(tk.SID, tk.Title)); member && kind == protocol.PulseTriggerReview && followups == 0 {
+			kind = ""
+			h.markIssuePulsedTask(taskID)
+		}
+	case store.IssueStatusFailed:
+		_, batchTold = h.batches.Settle(ref, batchFailed, batchLine(tk.SID, tk.Title))
+	case store.IssueStatusCanceled, store.IssueStatusBacklog:
+		// Canceled, or taken off the board: nothing more comes from it.
+		_, batchTold = h.batches.Settle(ref, batchGone, batchLine(tk.SID, tk.Title))
+	case store.IssueStatusReady, store.IssueStatusRunning, store.IssueStatusAwaitingDecision:
+	}
 	if kind != "" {
 		if taskID != "" {
 			h.markIssuePulsedTask(taskID)
 		}
-		if kind == protocol.PulseTriggerReview {
-			digSummary := ""
-			if dig != nil {
-				digSummary = dig.Summary
-			}
-			if suppressed, comp := h.batches.OnItemDone(taskID, tk.ID, tk.SID, digSummary); suppressed {
-				if comp != nil {
-					h.recordPulseTrigger(ctx, pulseTriggerMeta{
-						Kind:        protocol.PulseTriggerBatchCompleted,
-						ProjectID:   tk.ProjectID,
-						ProjectName: proj.Name,
-						Summary:     comp.Summary,
-					}, workerID, "", comp.ParentChatID)
-				}
-				return
-			}
-		} else if kind == protocol.PulseTriggerFailed || kind == protocol.PulseTriggerAwaitingDecision {
-			if note := h.batches.OnItemAttention(taskID, tk.ID, kind == protocol.PulseTriggerFailed); note != "" {
-				if summary != "" {
-					summary += " · " + note
-				} else {
-					summary = note
-				}
-			}
+		if note := h.batches.Progress(ref); note != "" {
+			summary = strings.TrimPrefix(summary+" · "+note, " · ")
 		}
 		h.recordPulseTrigger(ctx, pulseTriggerMeta{
 			Kind:          kind,
@@ -348,6 +344,7 @@ func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *st
 			Autopilot:     projectPlaying,
 		}, workerID, taskID, "")
 	}
+	h.pulseBatchSettled(ctx, batchTold, tk.ProjectID, proj.Name, workerID)
 
 	if projectPlaying && tk.Status != store.IssueStatusRunning && tk.Status != store.IssueStatusAwaitingDecision {
 		h.checkProjectBoardIdle(ctx, tk.ProjectID)
@@ -459,6 +456,64 @@ func (h *Hub) finishOrchestratorIssueTask(ctx context.Context, t store.Task) boo
 	return ok
 }
 
+// batchLine names a batch's item in the batch's summary: "SYR-AB12 (title)".
+func batchLine(label, title string) string {
+	if title = textutil.Clip(title, 40); title != "" {
+		return label + " (" + title + ")"
+	}
+	return label
+}
+
+// registerDispatchBatch starts a dispatch batch (batch_barrier.go) of what a manage_work
+// dispatch started, for the chat that asked, and returns its id ("" with nothing to wait
+// for). An item that ended before the batch existed (it failed at once) has been told
+// on its own already and is settled here, so the batch does not wait for it.
+func (h *Hub) registerDispatchBatch(ctx context.Context, results []any) string {
+	var refs []batchItemRef
+	for _, r := range results {
+		if dr, ok := r.(fleetapi.DispatchResult); ok && (dr.TaskID != "" || dr.IssueID != "") {
+			refs = append(refs, batchItemRef{TaskID: dr.TaskID, IssueID: dr.IssueID})
+		}
+	}
+	origin, _ := cause.ChatOriginFrom(ctx)
+	id := h.batches.Register(origin.ID, refs)
+	if id == "" {
+		return ""
+	}
+	for _, ref := range refs {
+		if ref.TaskID == "" {
+			continue
+		}
+		t, err := h.store.GetTask(ctx, ref.TaskID)
+		if err != nil || !protocol.IsTerminalTaskStatus(t.Status) {
+			continue
+		}
+		outcome := batchGone
+		switch t.Status {
+		case protocol.TaskStatusCompleted:
+			outcome = batchDone
+		case protocol.TaskStatusFailed:
+			outcome = batchFailed
+		case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle,
+			protocol.TaskStatusSuspended, protocol.TaskStatusCanceled, protocol.TaskStatusWaitingInput:
+		}
+		_, told := h.batches.Settle(ref, outcome, batchLine(cmp.Or(t.SID, t.ID), t.Title))
+		h.pulseBatchSettled(ctx, told, t.ProjectID, "", t.WorkerID)
+	}
+	return id
+}
+
+// pulseBatchSettled tells the chat that dispatched a batch that every item of it has
+// settled (told nil: nothing to tell).
+func (h *Hub) pulseBatchSettled(ctx context.Context, told *batchCompletion, projectID, projectName, workerID string) {
+	if told == nil {
+		return
+	}
+	h.recordPulseTrigger(ctx, pulseTriggerMeta{
+		Kind: protocol.PulseTriggerBatchCompleted, ProjectID: projectID, ProjectName: projectName, Summary: told.Summary,
+	}, workerID, "", told.ParentChatID)
+}
+
 // pulseTaskTransition emits a board pulse when an Orchestrator-dispatched task (with or
 // without a linked issue, PTY or agent chat) reaches completed, failed, or waiting_input,
 // targeted to its spawning ParentChatID (or the designated Orchestrator if none). It skips
@@ -483,7 +538,12 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 		kind, stateLabel = protocol.PulseTriggerTaskFailed, "failed"
 	case protocol.TaskStatusWaitingInput:
 		kind, stateLabel = protocol.PulseTriggerTaskWaitingInput, "waiting_input"
-	case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle, protocol.TaskStatusSuspended, protocol.TaskStatusCanceled:
+	case protocol.TaskStatusCanceled:
+		// Nothing to tell about the task, but a dispatch batch waiting for it moves on.
+		_, told := h.batches.Settle(batchItemRef{TaskID: t.ID, IssueID: t.IssueID}, batchGone, batchLine(cmp.Or(t.SID, t.ID), t.Title))
+		h.pulseBatchSettled(ctx, told, t.ProjectID, "", t.WorkerID)
+		return
+	case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle, protocol.TaskStatusSuspended:
 		fallthrough
 	default:
 		return
@@ -507,22 +567,24 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 	if title := textutil.Clip(t.Title, 40); title != "" {
 		summary += " (" + title + ")"
 	}
-	if t.Status == protocol.TaskStatusCompleted {
-		if suppressed, comp := h.batches.OnItemDone(t.ID, t.IssueID, label, t.Title); suppressed {
-			if comp != nil {
-				h.recordPulseTrigger(ctx, pulseTriggerMeta{
-					Kind:      protocol.PulseTriggerBatchCompleted,
-					ProjectID: t.ProjectID,
-					Summary:   comp.Summary,
-				}, t.WorkerID, "", comp.ParentChatID)
-			}
+	ref := batchItemRef{TaskID: t.ID, IssueID: t.IssueID}
+	var batchTold *batchCompletion
+	switch t.Status {
+	case protocol.TaskStatusCompleted:
+		var member bool
+		if member, batchTold = h.batches.Settle(ref, batchDone, batchLine(label, t.Title)); member {
+			h.pulseBatchSettled(ctx, batchTold, t.ProjectID, "", t.WorkerID)
 			return
 		}
-	} else if t.Status == protocol.TaskStatusFailed || t.Status == protocol.TaskStatusWaitingInput {
-		if note := h.batches.OnItemAttention(t.ID, t.IssueID, t.Status == protocol.TaskStatusFailed); note != "" {
-			summary += " · " + note
-		}
+	case protocol.TaskStatusFailed:
+		_, batchTold = h.batches.Settle(ref, batchFailed, batchLine(label, t.Title))
+	case protocol.TaskStatusQueued, protocol.TaskStatusAssigned, protocol.TaskStatusRunning, protocol.TaskStatusIdle,
+		protocol.TaskStatusSuspended, protocol.TaskStatusCanceled, protocol.TaskStatusWaitingInput:
 	}
+	if note := h.batches.Progress(ref); note != "" {
+		summary += " · " + note
+	}
+	defer func() { h.pulseBatchSettled(ctx, batchTold, t.ProjectID, "", t.WorkerID) }()
 	var projName string
 	if t.ProjectID != "" {
 		if p, err := h.store.GetProject(ctx, t.ProjectID); err == nil {

@@ -129,16 +129,16 @@ const (
 	WorkActionAddRepo       WorkAction = "add_repo"
 )
 
-// BatchNotifyMode controls how completion pulses are delivered for a manage_work
-// action=dispatch batch.
+// BatchNotifyMode is how the Orchestrator is told about the items of one manage_work
+// action=dispatch call.
 type BatchNotifyMode string
 
 const (
-	// BatchNotifyEach wakes the Orchestrator on every individual item transition (default).
+	// BatchNotifyEach: each item's end is told on its own (default).
 	BatchNotifyEach BatchNotifyMode = "each"
-	// BatchNotifyOnAllDoneOrFailure suppresses routine per-item completion pulses until
-	// every dispatched item in the batch settles, emitting one coalesced summary pulse
-	// (failures and awaiting_decision still wake immediately).
+	// BatchNotifyOnAllDoneOrFailure: an item's routine completion waits for the rest,
+	// and one summary is told when every item has settled. A failure, a question and
+	// followups are told at once.
 	BatchNotifyOnAllDoneOrFailure BatchNotifyMode = "on_all_done_or_failure"
 )
 

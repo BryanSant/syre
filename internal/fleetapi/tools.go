@@ -183,7 +183,7 @@ var (
 				"type": "string",
 				"enum": []any{"create", "update", "cancel", "requeue", "dispatch", "explain", "migrate", "switch_machine", "create_project", "add_repo", "label", "unlabel", "group", "ungroup", "promote", "rollback", "apply_runbook"},
 			},
-			"batch_notify": map[string]any{"type": "string", "enum": anySlice(BatchNotifyModes)},
+			"batch_notify": map[string]any{"type": "string", "enum": anySlice(BatchNotifyModes), "description": "dispatch: on_all_done_or_failure = one pulse when all settle; failures and questions at once"},
 			"items": map[string]any{
 				"type": "array",
 				"items": map[string]any{

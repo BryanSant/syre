@@ -520,6 +520,15 @@ func (s *FleetService) ManageWork(ctx context.Context, in fleetapi.ManageWorkInp
 		return fleetapi.ManageWorkResult{}, errors.New("items must be non-empty")
 	}
 	out := fleetapi.ManageWorkResult{Action: action, Results: make([]any, 0, len(in.Items))}
+	switch in.BatchNotify {
+	case "", fleetapi.BatchNotifyEach:
+	case fleetapi.BatchNotifyOnAllDoneOrFailure:
+		if action != fleetapi.WorkActionDispatch {
+			return out, errors.New("batch_notify applies to action=dispatch only")
+		}
+	default:
+		return out, fmt.Errorf("unknown batch_notify %q (each, on_all_done_or_failure)", in.BatchNotify)
+	}
 	if err := checkWorkItemFields(action, in.Items); err != nil {
 		return out, err
 	}
@@ -535,18 +544,8 @@ func (s *FleetService) ManageWork(ctx context.Context, in fleetapi.ManageWorkInp
 		}
 		out.Results = append(out.Results, res)
 	}
-	if action == fleetapi.WorkActionDispatch && in.BatchNotify == fleetapi.BatchNotifyOnAllDoneOrFailure && s.hub != nil {
-		refs := make([]batchItemRef, 0, len(out.Results))
-		for _, r := range out.Results {
-			if dr, ok := r.(fleetapi.DispatchResult); ok && (dr.TaskID != "" || dr.IssueID != "") {
-				refs = append(refs, batchItemRef{TaskID: dr.TaskID, IssueID: dr.IssueID})
-			}
-		}
-		parentChatID := ""
-		if origin, ok := cause.ChatOriginFrom(ctx); ok {
-			parentChatID = origin.ID
-		}
-		out.BatchID = s.hub.batches.Register(parentChatID, refs)
+	if in.BatchNotify == fleetapi.BatchNotifyOnAllDoneOrFailure && s.hub != nil {
+		out.BatchID = s.hub.registerDispatchBatch(ctx, out.Results)
 	}
 	return out, nil
 }
