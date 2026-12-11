@@ -113,6 +113,14 @@ const (
 // UUID returns a new UUIDv7 string.
 func UUID() string { return uuid.Must(uuid.NewV7()).String() }
 
+// Token is 8 random hex digits, for a short id that is not stored (a fleet command's, a
+// dispatch batch's). Never the front of a UUID: a v7's leading digits are its time, the
+// same for every id of the same minute.
+func Token() string {
+	u := UUID()
+	return u[len(u)-8:]
+}
+
 // IsUUIDv7 reports whether s is a canonical UUIDv7 string.
 func IsUUIDv7(s string) bool {
 	u, err := uuid.Parse(s)

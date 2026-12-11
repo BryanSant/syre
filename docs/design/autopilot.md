@@ -387,7 +387,7 @@ agent to write rules: they are written by the user and learned by Syre (SYR-KX2Y
 ## Token budgets as tests
 
 Like ka's scenario budgets, CI asserts token counts (a fixed tokenizer approximation) for:
-packet ≤ 300, digest ≤ 250, pulse ≤ 120, the full Orchestrator tool schema ≤ 2,500, and
+packet ≤ 300, digest ≤ 250, pulse ≤ 120, the full Orchestrator tool schema ≤ 2,700, and
 `fleet_status` summary for a 20-machine fleet ≤ 400. Regressions fail the build.
 
 ## Deferred

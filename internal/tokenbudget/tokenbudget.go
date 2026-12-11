@@ -7,7 +7,7 @@ const (
 	Packet        = 300
 	Digest        = 250
 	Pulse         = 120
-	ToolSchemas   = 2500
+	ToolSchemas   = 2700 // fleet_exec (about 420) joined at 2230
 	FleetStatus20 = 400
 )
 

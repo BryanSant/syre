@@ -7,103 +7,104 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ExecBackend is implemented by MCP backends that support Tier 1 deterministic remote
-// command execution across fleet machines via syred.
+// ExecBackend runs fleet commands: shell commands syred runs itself on the machines
+// that match, with no agent and no model tokens on the machine.
 type ExecBackend interface {
 	FleetExec(ctx context.Context, in FleetExecInput) (FleetExecResult, error)
 }
 
-// ExecAction is the action for the fleet_exec tool.
+// ExecAction is what a fleet_exec call does.
 type ExecAction string
 
 const (
-	ExecActionRun       ExecAction = "run"
-	ExecActionStatus    ExecAction = "status"
-	ExecActionKeepalive ExecAction = "keepalive"
-	ExecActionCancel    ExecAction = "cancel"
+	ExecActionRun    ExecAction = "run"
+	ExecActionStatus ExecAction = "status"
+	ExecActionCancel ExecAction = "cancel"
 )
 
 // ExecActions lists every valid ExecAction.
-var ExecActions = []ExecAction{
-	ExecActionRun, ExecActionStatus, ExecActionKeepalive, ExecActionCancel,
-}
+var ExecActions = []ExecAction{ExecActionRun, ExecActionStatus, ExecActionCancel}
 
-// FleetExecInput is the input to the fleet_exec MCP tool.
+// FleetExecInput is the fleet_exec tool's input.
 type FleetExecInput struct {
 	Action ExecAction `json:"action,omitempty"`
-	// Command is the shell command to run (required for action=run).
+
+	// action=run: the command, where and how it runs.
 	Command string   `json:"command,omitempty"`
 	Dir     string   `json:"dir,omitempty"`
 	Shell   string   `json:"shell,omitempty"`
 	Env     []string `json:"env,omitempty"`
-	// ReadOnly marks read-only inspection commands (audit metadata).
-	ReadOnly bool `json:"read_only,omitzero"`
 
-	// Target selectors (for action=run): specify Machines, All=true, or fact filters.
+	// action=run: the machines. Machines names them; All takes every machine; the rest
+	// narrow either (or select on their own).
 	Machines       []string `json:"machines,omitempty"`
 	All            bool     `json:"all,omitzero"`
+	Group          string   `json:"group,omitempty"`
 	OS             string   `json:"os,omitempty"`
 	Arch           string   `json:"arch,omitempty"`
 	Virtualization string   `json:"virtualization,omitempty"`
 	Tools          []string `json:"tools,omitempty"`
 	GPU            bool     `json:"gpu,omitzero"`
 
-	// Strict timeout / supervision guard (action=run MUST set TimeoutSeconds or CheckIntervalSeconds).
-	TimeoutSeconds       int                    `json:"timeout_seconds,omitzero"`
-	CheckIntervalSeconds int                    `json:"check_interval_seconds,omitzero"`
-	MaxSilentIntervals   int                    `json:"max_silent_intervals,omitzero"`
-	CheckMode            protocol.ExecCheckMode `json:"check_mode,omitempty"`
-	CheckinGraceSeconds  int                    `json:"checkin_grace_seconds,omitzero"`
+	// action=run: the limits. TimeoutSeconds is required.
+	TimeoutSeconds     int `json:"timeout_seconds,omitzero"`
+	IdleTimeoutSeconds int `json:"idle_timeout_seconds,omitzero"`
 
-	// For action=status|keepalive|cancel: the exec IDs to inspect, extend, or kill.
-	ExecIDs       []string `json:"exec_ids,omitempty"`
-	ExtendSeconds int      `json:"extend_seconds,omitzero"`
+	// MaxOutputBytes bounds the tail of stdout and of stderr returned per machine.
+	MaxOutputBytes int `json:"max_output_bytes,omitzero"`
+
+	// action=status|cancel: the commands.
+	ExecIDs []string `json:"exec_ids,omitempty"`
 }
 
-// FleetExecMachineResult is one machine's outcome from fleet_exec.
+// FleetExecMachineResult is a command's outcome on one machine.
 type FleetExecMachineResult struct {
-	Machine              string              `json:"machine"`
-	MachineSID           string              `json:"machine_sid,omitempty"`
-	ExecID               string              `json:"exec_id"`
-	Status               protocol.ExecStatus `json:"status"`
-	ExitCode             *int                `json:"exit_code,omitzero"`
-	DurationMS           int64               `json:"duration_ms,omitzero"`
-	LastOutputAgeSeconds int64               `json:"last_output_age_seconds,omitzero"`
-	StdoutTail           string              `json:"stdout_tail,omitempty"`
-	StderrTail           string              `json:"stderr_tail,omitempty"`
-	Truncated            bool                `json:"truncated,omitzero"`
-	Error                string              `json:"error,omitempty"`
+	Machine     string              `json:"machine"`
+	ExecID      string              `json:"exec_id,omitempty"`
+	Status      protocol.ExecStatus `json:"status"`
+	ExitCode    *int                `json:"exit_code,omitzero"`
+	DurationMS  int64               `json:"duration_ms,omitzero"`
+	IdleSeconds int64               `json:"idle_seconds,omitzero"`
+	Stdout      string              `json:"stdout,omitempty"`
+	Stderr      string              `json:"stderr,omitempty"`
+	Truncated   bool                `json:"truncated,omitzero"`
+	Error       string              `json:"error,omitempty"`
 }
 
-// FleetExecResult is the response of fleet_exec.
+// FleetExecResult is the fleet_exec tool's result.
 type FleetExecResult struct {
 	Action  ExecAction               `json:"action"`
 	Results []FleetExecMachineResult `json:"results"`
+	// Note says what happens next when a command is still running.
+	Note string `json:"note,omitempty"`
 }
 
-const FleetExecDesc = "Run shell commands on fleet machines via syred (0 remote LLM tokens). " +
-	"action=run requires timeout_seconds (1-3600) or check_interval_seconds (30-86400; check_mode: local|orchestrator)."
+const FleetExecDesc = "Run a shell command on fleet machines through syred: no agent, no model tokens there. " +
+	"run: command, machines (or all=true, or filters) and timeout_seconds; the process tree is killed at that limit. " +
+	"Ends within ~45s: the result is returned. Longer: status=running with an exec_id, and Syre pulses you when it ends (do not poll). " +
+	"Output is the tail of stdout and stderr; send long output to a file on the machine. " +
+	"status reads a command so far, cancel kills it (exec_ids)."
 
 var FleetExecSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		"action":                 map[string]any{"type": "string", "enum": anySlice(ExecActions)},
-		"command":                map[string]any{"type": "string"},
-		"dir":                    map[string]any{"type": "string"},
-		"shell":                  map[string]any{"type": "string"},
-		"machines":               map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"all":                    map[string]any{"type": "boolean"},
-		"os":                     map[string]any{"type": "string"},
-		"arch":                   map[string]any{"type": "string"},
-		"virtualization":         map[string]any{"type": "string"},
-		"tools":                  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-		"gpu":                    map[string]any{"type": "boolean"},
-		"timeout_seconds":        map[string]any{"type": "integer"},
-		"check_interval_seconds": map[string]any{"type": "integer"},
-		"max_silent_intervals":   map[string]any{"type": "integer"},
-		"check_mode":             map[string]any{"type": "string", "enum": anySlice(protocol.ExecCheckModes)},
-		"checkin_grace_seconds":  map[string]any{"type": "integer"},
-		"exec_ids":               map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"action":               map[string]any{"type": "string", "enum": anySlice(ExecActions)},
+		"command":              map[string]any{"type": "string"},
+		"dir":                  map[string]any{"type": "string"},
+		"shell":                map[string]any{"type": "string", "description": "sh, bash, zsh, fish; Windows: bash, pwsh, cmd"},
+		"env":                  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "KEY=VALUE"},
+		"machines":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"all":                  map[string]any{"type": "boolean"},
+		"group":                map[string]any{"type": "string"},
+		"os":                   map[string]any{"type": "string"},
+		"arch":                 map[string]any{"type": "string"},
+		"virtualization":       map[string]any{"type": "string", "enum": anySlice(protocol.Virtualizations)},
+		"tools":                map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"gpu":                  map[string]any{"type": "boolean"},
+		"timeout_seconds":      map[string]any{"type": "integer", "description": "1-86400, required for run"},
+		"idle_timeout_seconds": map[string]any{"type": "integer", "description": "kill when silent this long"},
+		"max_output_bytes":     map[string]any{"type": "integer", "description": "default 4096, max 32768"},
+		"exec_ids":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 	},
 }
 

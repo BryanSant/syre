@@ -65,7 +65,7 @@ func spoolClass(msgType string, payload any) (spool.Class, string, bool) {
 			return spool.ClassFinalStatus, "", true
 		}
 		return spool.ClassStatus, "", true
-	case protocol.MsgExternalSession, protocol.MsgOperatorCommand:
+	case protocol.MsgExternalSession, protocol.MsgOperatorCommand, protocol.MsgExecEvent:
 		return spool.ClassReport, "", true
 	case protocol.MsgSessionActivity:
 		key := ""

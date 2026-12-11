@@ -13,440 +13,326 @@ import (
 	"github.com/BryanSant/syre/internal/fleetapi"
 	"github.com/BryanSant/syre/internal/ids"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/routing"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
+// Fleet commands (docs/design/fleet-exec.md): the Orchestrator's fleet_exec tool runs a
+// shell command on the machines that match, through syred, with no agent on the machine.
+// The hub keeps no record of a command: its id names its machine, and syred returns the
+// asking chat with the command's end, so a hub restart loses nothing.
 const (
-	fleetExecMinTimeoutSeconds = 1
-	fleetExecMaxTimeoutSeconds = 3600
-	fleetExecMinCheckSeconds   = 30
-	fleetExecMaxCheckSeconds   = 86400
-	fleetExecRPCMargin         = 15 * time.Second
+	// fleetExecInlineWait is how long a fleet_exec call waits for a command. One that
+	// ends in that time returns its result in the call; a longer one returns as running
+	// and its end comes as a pulse. Short of the tool-call timeout agents are given.
+	fleetExecInlineWait = 45 * time.Second
+	// fleetExecRPCMargin is the hub's allowance over syred's own wait for the reply.
+	fleetExecRPCMargin = 15 * time.Second
+	// fleetExecControlTimeout bounds a status or cancel request.
+	fleetExecControlTimeout = 20 * time.Second
+	// fleetExecMaxIDs bounds the commands one status or cancel call names.
+	fleetExecMaxIDs = 64
+
+	execIDPrefix = "x-"
 )
 
-// execRegistry tracks active supervised fleet_exec commands so status/keepalive/cancel
-// and async exec.event check-ins route to the right worker and spawning chat.
-type execRegistry struct {
-	mu   sync.RWMutex
-	runs map[string]execTrack
-}
+// newExecID names a command on the machine with short id sid: "x-<sid>-<8 hex>".
+func newExecID(sid string) string { return execIDPrefix + sid + "-" + ids.Token() }
 
-type execTrack struct {
-	ExecID       string
-	WorkerID     string
-	WorkerName   string
-	WorkerSID    string
-	ParentChatID string
-	Command      string
-}
-
-func (r *execRegistry) Put(t execTrack) {
-	r.mu.Lock()
-	if r.runs == nil {
-		r.runs = make(map[string]execTrack)
+// execIDMachine is the short id of the machine an exec id names ("" when it is not one).
+func execIDMachine(id string) string {
+	rest, ok := strings.CutPrefix(id, execIDPrefix)
+	if !ok {
+		return ""
 	}
-	r.runs[t.ExecID] = t
-	r.mu.Unlock()
+	sid, tail, ok := strings.Cut(rest, "-")
+	if !ok || sid == "" || tail == "" {
+		return ""
+	}
+	return sid
 }
 
-func (r *execRegistry) Get(execID string) (execTrack, bool) {
-	r.mu.RLock()
-	t, ok := r.runs[execID]
-	r.mu.RUnlock()
-	return t, ok
-}
-
-func (r *execRegistry) Delete(execID string) {
-	r.mu.Lock()
-	delete(r.runs, execID)
-	r.mu.Unlock()
-}
-
-// FleetExec implements fleetapi.ExecBackend: Tier 1 deterministic remote execution on
-// matched fleet machines via syred with mandatory timeout or liveness supervision.
+// FleetExec implements fleetapi.ExecBackend.
 func (s *FleetService) FleetExec(ctx context.Context, in fleetapi.FleetExecInput) (fleetapi.FleetExecResult, error) {
 	if s == nil || s.hub == nil {
 		return fleetapi.FleetExecResult{}, errors.New("hub is not available")
 	}
-	action := in.Action
-	if action == "" {
-		action = fleetapi.ExecActionRun
-	}
-	switch action {
-	case fleetapi.ExecActionRun:
+	switch in.Action {
+	case "", fleetapi.ExecActionRun:
 		return s.fleetExecRun(ctx, in)
-	case fleetapi.ExecActionStatus:
-		return s.fleetExecControl(ctx, action, in.ExecIDs, in.ExtendSeconds)
-	case fleetapi.ExecActionKeepalive:
-		return s.fleetExecControl(ctx, action, in.ExecIDs, in.ExtendSeconds)
-	case fleetapi.ExecActionCancel:
-		return s.fleetExecControl(ctx, action, in.ExecIDs, in.ExtendSeconds)
+	case fleetapi.ExecActionStatus, fleetapi.ExecActionCancel:
+		return s.fleetExecControl(ctx, in)
 	default:
-		return fleetapi.FleetExecResult{}, fmt.Errorf("unknown fleet_exec action %q", action)
+		return fleetapi.FleetExecResult{}, fmt.Errorf("unknown fleet_exec action %q (run, status, cancel)", in.Action)
 	}
 }
 
 func (s *FleetService) fleetExecRun(ctx context.Context, in fleetapi.FleetExecInput) (fleetapi.FleetExecResult, error) {
+	out := fleetapi.FleetExecResult{Action: fleetapi.ExecActionRun}
 	cmd := strings.TrimSpace(in.Command)
-	if cmd == "" {
-		return fleetapi.FleetExecResult{}, errors.New("command is required for fleet_exec action=run")
+	if err := validateFleetExecRun(cmd, in); err != nil {
+		return out, err
 	}
-	if err := validateFleetExecGuard(in); err != nil {
-		return fleetapi.FleetExecResult{}, err
+	// A paused fleet starts nothing automatic; the user's own request still runs.
+	automatic := cause.IsAutomatic(cause.From(ctx))
+	if automatic && s.hub.fleetPaused(ctx) {
+		return out, errFleetPaused
 	}
-
-	fs, err := s.FleetStatus(ctx)
+	workers, err := s.store.ListWorkers(ctx)
 	if err != nil {
-		return fleetapi.FleetExecResult{}, err
+		return out, err
 	}
-	targets, err := selectExecTargets(fs.Workers, in)
+	targets, skipped, err := s.fleetExecTargets(ctx, workers, in, cmd, automatic)
 	if err != nil {
-		return fleetapi.FleetExecResult{}, err
+		return out, err
+	}
+	if len(targets) == 0 && len(skipped) == 0 {
+		return out, errors.New("no connected machine matches: check fleet_status detail=machines")
 	}
 
-	parentChatID := ""
-	if origin, ok := cause.ChatOriginFrom(ctx); ok {
-		parentChatID = origin.ID
-	}
-
-	rpcTimeout := 30 * time.Second
-	if in.CheckIntervalSeconds == 0 {
-		rpcTimeout = time.Duration(in.TimeoutSeconds)*time.Second + fleetExecRPCMargin
-	}
-
+	origin, _ := cause.ChatOriginFrom(ctx)
+	wait := min(time.Duration(in.TimeoutSeconds)*time.Second, fleetExecInlineWait)
 	results := make([]fleetapi.FleetExecMachineResult, len(targets))
 	var wg sync.WaitGroup
 	for i, w := range targets {
 		wg.Add(1)
-		go func(idx int, worker fleetapi.WorkerStatusView) {
+		go func() {
 			defer wg.Done()
-			execID := "ex-" + ids.UUID()[:8]
-			payload := protocol.ExecRunPayload{
-				ExecID:               execID,
-				Command:              cmd,
-				Dir:                  strings.TrimSpace(in.Dir),
-				Shell:                strings.TrimSpace(in.Shell),
-				Env:                  in.Env,
-				TimeoutSeconds:       in.TimeoutSeconds,
-				CheckIntervalSeconds: in.CheckIntervalSeconds,
-				MaxSilentIntervals:   in.MaxSilentIntervals,
-				CheckMode:            in.CheckMode,
-				CheckinGraceSeconds:  in.CheckinGraceSeconds,
+			p := protocol.ExecRunPayload{
+				ExecID: newExecID(w.SID), Command: cmd, Dir: strings.TrimSpace(in.Dir), Shell: strings.TrimSpace(in.Shell), Env: in.Env,
+				TimeoutSeconds: in.TimeoutSeconds, IdleTimeoutSeconds: in.IdleTimeoutSeconds,
+				WaitSeconds: int(wait / time.Second), OutputBytes: in.MaxOutputBytes, OriginChatID: origin.ID,
 			}
-
-			if in.CheckIntervalSeconds > 0 {
-				s.hub.execRuns.Put(execTrack{
-					ExecID:       execID,
-					WorkerID:     worker.ID,
-					WorkerName:   worker.Name,
-					WorkerSID:    worker.SID,
-					ParentChatID: parentChatID,
-					Command:      cmd,
-				})
-			}
-
-			rctx, cancel := context.WithTimeout(ctx, rpcTimeout)
+			rctx, cancel := context.WithTimeout(ctx, wait+fleetExecRPCMargin)
 			defer cancel()
-			env, reqErr := s.hub.RequestWorker(rctx, worker.ID, protocol.MsgExecRun, payload)
-			if reqErr != nil {
-				if in.CheckIntervalSeconds > 0 {
-					s.hub.execRuns.Delete(execID)
-				}
-				results[idx] = fleetapi.FleetExecMachineResult{
-					Machine:    worker.Name,
-					MachineSID: worker.SID,
-					ExecID:     execID,
-					Status:     protocol.ExecStatusFailed,
-					Error:      reqErr.Error(),
-				}
-				return
-			}
-			res, decErr := protocol.DecodePayload[protocol.ExecRunResult](env)
-			if decErr != nil {
-				if in.CheckIntervalSeconds > 0 {
-					s.hub.execRuns.Delete(execID)
-				}
-				results[idx] = fleetapi.FleetExecMachineResult{
-					Machine:    worker.Name,
-					MachineSID: worker.SID,
-					ExecID:     execID,
-					Status:     protocol.ExecStatusFailed,
-					Error:      decErr.Error(),
-				}
-				return
-			}
-			if res.Status != protocol.ExecStatusRunning && in.CheckIntervalSeconds > 0 {
-				s.hub.execRuns.Delete(execID)
-			}
-			results[idx] = fleetapi.FleetExecMachineResult{
-				Machine:              worker.Name,
-				MachineSID:           worker.SID,
-				ExecID:               res.ExecID,
-				Status:               res.Status,
-				ExitCode:             res.ExitCode,
-				DurationMS:           res.DurationMS,
-				LastOutputAgeSeconds: res.LastOutputAgeSeconds,
-				StdoutTail:           res.StdoutTail,
-				StderrTail:           res.StderrTail,
-				Truncated:            res.Truncated,
-				Error:                res.Error,
-			}
-		}(i, w)
+			results[i] = s.execRequest(rctx, w.ID, w.Name, protocol.MsgExecRun, p.ExecID, p)
+		}()
 	}
 	wg.Wait()
 
-	// Record a concise audit/fleet event for observability.
 	names := make([]string, 0, len(targets))
-	for _, w := range targets {
+	running := 0
+	for i, w := range targets {
 		names = append(names, w.Name)
-	}
-	s.hub.recordFleetEvent(ctx, store.FleetEvent{
-		Kind:    store.EventKindAction,
-		Action:  "fleet_exec",
-		ChatID:  parentChatID,
-		Summary: fmt.Sprintf("fleet_exec on [%s]: %s", strings.Join(names, ", "), textutil.EllipsizeRunes(cmd, 80)),
-	})
-
-	return fleetapi.FleetExecResult{
-		Action:  fleetapi.ExecActionRun,
-		Results: results,
-	}, nil
-}
-
-func (s *FleetService) fleetExecControl(ctx context.Context, action fleetapi.ExecAction, execIDs []string, extendSeconds int) (fleetapi.FleetExecResult, error) {
-	if len(execIDs) == 0 {
-		return fleetapi.FleetExecResult{}, fmt.Errorf("exec_ids is required for fleet_exec action=%s", action)
-	}
-
-	results := make([]fleetapi.FleetExecMachineResult, len(execIDs))
-	var wg sync.WaitGroup
-	for i, rawID := range execIDs {
-		execID := strings.TrimSpace(rawID)
-		wg.Add(1)
-		go func(idx int, id string) {
-			defer wg.Done()
-			track, ok := s.hub.execRuns.Get(id)
-			if !ok {
-				results[idx] = fleetapi.FleetExecMachineResult{
-					ExecID: id,
-					Status: protocol.ExecStatusRejected,
-					Error:  "exec_id not found among active supervised executions",
-				}
-				return
-			}
-			rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			defer cancel()
-
-			payload := protocol.ExecControlPayload{ExecID: id, ExtendSeconds: extendSeconds}
-			switch action {
-			case fleetapi.ExecActionStatus:
-				env, err := s.hub.RequestWorker(rctx, track.WorkerID, protocol.MsgExecStatus, payload)
-				if err != nil {
-					results[idx] = fleetapi.FleetExecMachineResult{Machine: track.WorkerName, MachineSID: track.WorkerSID, ExecID: id, Status: protocol.ExecStatusFailed, Error: err.Error()}
-					return
-				}
-				res, err := protocol.DecodePayload[protocol.ExecRunResult](env)
-				if err != nil {
-					results[idx] = fleetapi.FleetExecMachineResult{Machine: track.WorkerName, MachineSID: track.WorkerSID, ExecID: id, Status: protocol.ExecStatusFailed, Error: err.Error()}
-					return
-				}
-				results[idx] = fleetapi.FleetExecMachineResult{
-					Machine:              track.WorkerName,
-					MachineSID:           track.WorkerSID,
-					ExecID:               res.ExecID,
-					Status:               res.Status,
-					ExitCode:             res.ExitCode,
-					DurationMS:           res.DurationMS,
-					LastOutputAgeSeconds: res.LastOutputAgeSeconds,
-					StdoutTail:           res.StdoutTail,
-					StderrTail:           res.StderrTail,
-					Truncated:            res.Truncated,
-					Error:                res.Error,
-				}
-			case fleetapi.ExecActionKeepalive, fleetapi.ExecActionCancel:
-				msgType := protocol.MsgExecKeepalive
-				if action == fleetapi.ExecActionCancel {
-					msgType = protocol.MsgExecCancel
-				}
-				env, err := s.hub.RequestWorker(rctx, track.WorkerID, msgType, payload)
-				if err != nil {
-					results[idx] = fleetapi.FleetExecMachineResult{Machine: track.WorkerName, MachineSID: track.WorkerSID, ExecID: id, Status: protocol.ExecStatusFailed, Error: err.Error()}
-					return
-				}
-				res, err := protocol.DecodePayload[protocol.ExecControlResult](env)
-				if err != nil {
-					results[idx] = fleetapi.FleetExecMachineResult{Machine: track.WorkerName, MachineSID: track.WorkerSID, ExecID: id, Status: protocol.ExecStatusFailed, Error: err.Error()}
-					return
-				}
-				if action == fleetapi.ExecActionCancel && res.OK {
-					s.hub.execRuns.Delete(id)
-				}
-				results[idx] = fleetapi.FleetExecMachineResult{
-					Machine:    track.WorkerName,
-					MachineSID: track.WorkerSID,
-					ExecID:     res.ExecID,
-					Status:     res.Status,
-					Error:      res.Error,
-				}
-			case fleetapi.ExecActionRun:
-				// unreachable
-			}
-		}(i, execID)
-	}
-	wg.Wait()
-
-	return fleetapi.FleetExecResult{Action: action, Results: results}, nil
-}
-
-// validateFleetExecGuard enforces the strict timeout / supervision contract.
-func validateFleetExecGuard(in fleetapi.FleetExecInput) error {
-	if in.TimeoutSeconds <= 0 && in.CheckIntervalSeconds <= 0 {
-		return errors.New("fleet_exec requires either timeout_seconds (1..3600) or check_interval_seconds (30..86400) to prevent dangling commands")
-	}
-	if in.TimeoutSeconds < 0 || (in.TimeoutSeconds > 0 && in.CheckIntervalSeconds == 0 && (in.TimeoutSeconds < fleetExecMinTimeoutSeconds || in.TimeoutSeconds > fleetExecMaxTimeoutSeconds)) {
-		return fmt.Errorf("timeout_seconds must be between %d and %d (for longer commands, use check_interval_seconds)", fleetExecMinTimeoutSeconds, fleetExecMaxTimeoutSeconds)
-	}
-	if in.CheckIntervalSeconds != 0 && (in.CheckIntervalSeconds < fleetExecMinCheckSeconds || in.CheckIntervalSeconds > fleetExecMaxCheckSeconds) {
-		return fmt.Errorf("check_interval_seconds must be between %d and %d", fleetExecMinCheckSeconds, fleetExecMaxCheckSeconds)
-	}
-	if in.CheckMode != "" {
-		switch in.CheckMode {
-		case protocol.ExecCheckLocal, protocol.ExecCheckOrchestrator:
-		default:
-			return fmt.Errorf("invalid check_mode %q: must be local or orchestrator", in.CheckMode)
+		if results[i].Status == protocol.ExecStatusRunning {
+			running++
 		}
+	}
+	out.Results = append(results, skipped...)
+	if running > 0 {
+		out.Note = fmt.Sprintf("%d still running: Syre pulses you when each ends (exec finished). Do not poll; action=status reads output so far, action=cancel kills.", running)
+	}
+	if len(targets) > 0 {
+		s.hub.recordFleetEvent(ctx, store.FleetEvent{
+			Kind: store.EventKindAction, Action: "fleet_exec", ChatID: origin.ID,
+			Summary: fmt.Sprintf("Ran a command on %s: %s", strings.Join(names, ", "), textutil.EllipsizeRunes(textutil.FirstLine(cmd), 120)),
+		})
+	}
+	return out, nil
+}
+
+// validateFleetExecRun checks a run's command, machines and limits.
+func validateFleetExecRun(cmd string, in fleetapi.FleetExecInput) error {
+	switch {
+	case cmd == "":
+		return errors.New("command is required for fleet_exec action=run")
+	case in.TimeoutSeconds < 1 || in.TimeoutSeconds > protocol.ExecMaxTimeoutSeconds:
+		return fmt.Errorf("timeout_seconds is required (1..%d): the command is killed at that limit, so it can never be left running", protocol.ExecMaxTimeoutSeconds)
+	case in.IdleTimeoutSeconds < 0:
+		return errors.New("idle_timeout_seconds must not be negative")
+	case in.MaxOutputBytes < 0 || in.MaxOutputBytes > protocol.ExecMaxOutputBytes:
+		return fmt.Errorf("max_output_bytes must be 0..%d; redirect longer output to a file on the machine", protocol.ExecMaxOutputBytes)
+	}
+	sel := fleetExecSelector(in)
+	if !in.All && len(cleanRefs(in.Machines)) == 0 && !routing.HasSelectorConstraints(sel) {
+		return errors.New("name the machines: machines=[...], all=true, or a filter (group, os, arch, virtualization, tools, gpu)")
 	}
 	return nil
 }
 
-func selectExecTargets(workers []fleetapi.WorkerStatusView, in fleetapi.FleetExecInput) ([]fleetapi.WorkerStatusView, error) {
-	hasSelector := in.All || len(in.Machines) > 0 ||
-		strings.TrimSpace(in.OS) != "" ||
-		strings.TrimSpace(in.Arch) != "" ||
-		strings.TrimSpace(in.Virtualization) != "" ||
-		len(in.Tools) > 0 ||
-		in.GPU
-	if !hasSelector {
-		return nil, errors.New("fleet_exec requires at least one target selector (machines, all=true, os, arch, virtualization, tools, or gpu)")
+// fleetExecSelector is the machine filter of a run.
+func fleetExecSelector(in fleetapi.FleetExecInput) fleetapi.WorkerSelector {
+	sel := fleetapi.WorkerSelector{
+		HostGroup: strings.TrimSpace(in.Group), OS: strings.TrimSpace(in.OS), Arch: strings.TrimSpace(in.Arch),
+		Virtualization: protocol.Virtualization(strings.ToLower(strings.TrimSpace(in.Virtualization))), GPU: in.GPU,
 	}
-
-	var matched []fleetapi.WorkerStatusView
-	for _, w := range workers {
-		if w.Status != store.WorkerOnline {
-			continue
+	for _, t := range cleanRefs(in.Tools) {
+		if sel.RequiredTools == nil {
+			sel.RequiredTools = map[string]string{}
 		}
-		if !matchesExecSelector(w, in) {
-			continue
-		}
-		matched = append(matched, w)
+		sel.RequiredTools[t] = ""
 	}
-	if len(matched) == 0 {
-		return nil, errors.New("no connected machines match the fleet_exec selector")
-	}
-	sort.Slice(matched, func(i, j int) bool { return matched[i].Name < matched[j].Name })
-	return matched, nil
+	return sel
 }
 
-func matchesExecSelector(w fleetapi.WorkerStatusView, in fleetapi.FleetExecInput) bool {
-	if len(in.Machines) > 0 {
+func cleanRefs(refs []string) []string {
+	var out []string
+	for _, r := range refs {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// fleetExecTargets returns the machines a run goes to, by name, and an entry for each
+// machine it names but does not reach, saying why: unknown, offline, outside the chat's
+// machines, sandboxed, not matching the filter, or on hold. A machine the filters alone
+// leave out is not listed.
+func (s *FleetService) fleetExecTargets(ctx context.Context, workers []store.Worker, in fleetapi.FleetExecInput, cmd string, automatic bool) ([]store.Worker, []fleetapi.FleetExecMachineResult, error) {
+	sel := fleetExecSelector(in)
+	sc := s.hub.chatScope(ctx)
+	var skipped []fleetapi.FleetExecMachineResult
+	skip := func(name, why string) {
+		skipped = append(skipped, fleetapi.FleetExecMachineResult{Machine: name, Status: protocol.ExecStatusSkipped, Error: why})
+	}
+	named := map[string]bool{}
+	for _, ref := range cleanRefs(in.Machines) {
 		found := false
-		for _, m := range in.Machines {
-			m = strings.TrimSpace(m)
-			if m != "" && (w.ID == m || w.SID == m || strings.EqualFold(w.Name, m)) {
-				found = true
-				break
+		for _, w := range workers {
+			if w.ID == ref || strings.EqualFold(w.SID, ref) || strings.EqualFold(w.Name, ref) {
+				named[w.ID], found = true, true
 			}
 		}
 		if !found {
-			return false
+			skip(ref, "no machine has this name or id")
 		}
 	}
-	if osWant := strings.ToLower(strings.TrimSpace(in.OS)); osWant != "" {
-		if !strings.EqualFold(w.OS, osWant) {
-			return false
-		}
-	}
-	if archWant := strings.ToLower(strings.TrimSpace(in.Arch)); archWant != "" {
-		if !strings.EqualFold(w.Arch, archWant) {
-			return false
-		}
-	}
-	if virtWant := strings.ToLower(strings.TrimSpace(in.Virtualization)); virtWant != "" {
-		if !matchesVirtualization(w.Facts, virtWant) {
-			return false
-		}
-	}
-	if in.GPU && (w.Facts == nil || len(w.Facts.GPUs) == 0) {
-		return false
-	}
-	for _, tool := range in.Tools {
-		tool = strings.TrimSpace(tool)
-		if tool == "" {
+	var targets []store.Worker
+	for _, w := range workers {
+		explicit := named[w.ID]
+		if len(named) > 0 && !explicit {
 			continue
 		}
-		if w.Facts == nil {
-			return false
+		// Running a command as syred's user is full access: a sandboxed machine refuses it.
+		why := routing.SelectorMismatch(w, sel, "", protocol.PermissionFullAccess)
+		switch {
+		case why == "" && !s.hub.IsWorkerConnected(w.ID):
+			why = "offline"
+		case why == "" && !sc.in(w.ID):
+			why = (&errOutOfScope{machine: w.Name, sc: sc}).Error()
 		}
-		if _, ok := w.Facts.Tools[tool]; !ok {
-			return false
+		if why == "" && automatic {
+			if hold, held := s.hub.holdBlocking(ctx, holdCheck{workerID: w.ID, text: cmd}); held {
+				why = holdError(hold, w.Name).Error()
+				explicit = true // a hold is always said: the user put it there
+			}
 		}
+		if why != "" {
+			if explicit {
+				skip(w.Name, why)
+			}
+			continue
+		}
+		targets = append(targets, w)
 	}
-	return true
+	sort.Slice(targets, func(i, j int) bool { return targets[i].Name < targets[j].Name })
+	sort.SliceStable(skipped, func(i, j int) bool { return skipped[i].Machine < skipped[j].Machine })
+	return targets, skipped, nil
 }
 
-func matchesVirtualization(f *protocol.MachineFacts, want string) bool {
-	if f == nil {
-		return false
+// fleetExecControl reads (status) or kills (cancel) commands by id.
+func (s *FleetService) fleetExecControl(ctx context.Context, in fleetapi.FleetExecInput) (fleetapi.FleetExecResult, error) {
+	out := fleetapi.FleetExecResult{Action: in.Action}
+	execIDs := cleanRefs(in.ExecIDs)
+	switch {
+	case len(execIDs) == 0:
+		return out, fmt.Errorf("exec_ids is required for fleet_exec action=%s", in.Action)
+	case len(execIDs) > fleetExecMaxIDs:
+		return out, fmt.Errorf("at most %d exec_ids per call", fleetExecMaxIDs)
+	case in.MaxOutputBytes < 0 || in.MaxOutputBytes > protocol.ExecMaxOutputBytes:
+		return out, fmt.Errorf("max_output_bytes must be 0..%d", protocol.ExecMaxOutputBytes)
 	}
-	if strings.EqualFold(string(f.Virtualization), want) {
-		return true
+	msgType := protocol.MsgExecStatus
+	if in.Action == fleetapi.ExecActionCancel {
+		msgType = protocol.MsgExecCancel
 	}
-	switch want {
-	case "wsl":
-		return f.IsWSL
-	case "container", "docker":
-		return f.IsContainer || f.IsMacContainer
-	case "vm":
-		return f.IsVM
-	default:
-		return false
+	sc := s.hub.chatScope(ctx)
+	out.Results = make([]fleetapi.FleetExecMachineResult, len(execIDs))
+	var wg sync.WaitGroup
+	for i, id := range execIDs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res := fleetapi.FleetExecMachineResult{ExecID: id, Status: protocol.ExecStatusUnknown}
+			w, err := s.store.GetWorker(ctx, ids.Resolve(ctx, s.store, ids.Machine, execIDMachine(id)))
+			switch {
+			case execIDMachine(id) == "" || err != nil:
+				res.Error = "not a fleet_exec id of a machine in this fleet"
+			case !sc.in(w.ID):
+				res.Machine, res.Error = w.Name, (&errOutOfScope{machine: w.Name, sc: sc}).Error()
+			case !s.hub.IsWorkerConnected(w.ID):
+				res.Machine, res.Error = w.Name, "the machine is offline: its commands keep running under their limits, and each end reaches you as a pulse when it reconnects"
+			default:
+				rctx, cancel := context.WithTimeout(ctx, fleetExecControlTimeout)
+				defer cancel()
+				res = s.execRequest(rctx, w.ID, w.Name, msgType, id, protocol.ExecControlPayload{ExecID: id, OutputBytes: in.MaxOutputBytes})
+			}
+			out.Results[i] = res
+		}()
 	}
+	wg.Wait()
+	return out, nil
 }
 
-// handleExecEvent processes asynchronous check-in and terminal notifications from syred
-// for long-running supervised fleet_exec commands, routing a pulse to the spawning chat.
+// execRequest sends one exec request to a machine and returns its answer as a result
+// entry; a request that got no answer is an unknown outcome, never a guessed one.
+func (s *FleetService) execRequest(ctx context.Context, workerID, machine, msgType, execID string, payload any) fleetapi.FleetExecMachineResult {
+	res := fleetapi.FleetExecMachineResult{Machine: machine, ExecID: execID}
+	env, err := s.hub.RequestWorker(ctx, workerID, msgType, payload)
+	if err == nil {
+		var r protocol.ExecRunResult
+		if r, err = protocol.DecodePayload[protocol.ExecRunResult](env); err == nil {
+			res.Status, res.ExitCode, res.DurationMS, res.IdleSeconds = r.Status, r.ExitCode, r.DurationMS, r.IdleSeconds
+			res.Stdout, res.Stderr, res.Truncated, res.Error = r.Stdout, r.Stderr, r.Truncated, r.Error
+			return res
+		}
+	}
+	res.Status = protocol.ExecStatusUnknown
+	res.Error = "no answer from the machine (" + err.Error() + "): the command may be running; read it with action=status"
+	return res
+}
+
+// handleExecEvent turns the end of a command that outlived its fleet_exec call into a
+// pulse for the chat that ran it (the designated Orchestrator when it names none).
 func (h *Hub) handleExecEvent(workerID string, ev protocol.ExecEventPayload) {
-	track, ok := h.execRuns.Get(ev.ExecID)
-	machineName := workerID
-	parentChatID := ""
-	if ok {
-		machineName = track.WorkerName
-		parentChatID = track.ParentChatID
-	}
-
-	var kind, summary string
-	switch ev.Kind {
-	case protocol.ExecEventCheckin:
-		kind = protocol.PulseTriggerExecCheckin
-		summary = fmt.Sprintf("%s on %s running %ds (silent %ds, %d interval(s)): send fleet_exec action=keepalive or cancel",
-			ev.ExecID, machineName, ev.ElapsedSeconds, ev.LastOutputAgeSeconds, ev.SilentIntervals)
-	case protocol.ExecEventFinished:
-		h.execRuns.Delete(ev.ExecID)
-		kind = protocol.PulseTriggerExecFinished
-		summary = fmt.Sprintf("%s on %s → %s (%ds)", ev.ExecID, machineName, ev.Status, ev.ElapsedSeconds)
-		if ev.ExitCode != nil {
-			summary += fmt.Sprintf(" exit=%d", *ev.ExitCode)
-		}
-		if ev.Error != "" {
-			summary += ": " + textutil.EllipsizeRunes(ev.Error, 80)
-		}
-	default:
+	if !ev.Status.Ended() {
 		return
 	}
-
 	h.recordPulseTrigger(h.ctx, pulseTriggerMeta{
-		Kind:    kind,
-		Summary: summary,
-	}, workerID, "", parentChatID)
+		Kind:    protocol.PulseTriggerExecFinished,
+		Summary: execEventSummary(h.workerLabel(h.ctx, workerID), ev),
+	}, workerID, "", ev.OriginChatID)
+}
+
+// execEventSummary is the pulse line of an ended command: which, where, how it ended,
+// and the last line it wrote when it did not complete.
+func execEventSummary(machine string, ev protocol.ExecEventPayload) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s on %s → %s", ev.ExecID, machine, ev.Status)
+	if ev.ExitCode != nil && *ev.ExitCode != 0 {
+		fmt.Fprintf(&b, " (exit %d)", *ev.ExitCode)
+	}
+	fmt.Fprintf(&b, " after %s", (time.Duration(ev.DurationMS) * time.Millisecond).Round(time.Second))
+	if ev.Command != "" {
+		fmt.Fprintf(&b, ": %s", ev.Command)
+	}
+	if ev.Status != protocol.ExecStatusCompleted {
+		detail := ev.Error
+		if last := lastLine(ev.OutputTail); last != "" {
+			detail = strings.TrimSpace(detail + " · " + last)
+			detail = strings.TrimPrefix(detail, "· ")
+		}
+		if detail != "" {
+			b.WriteString(" — " + textutil.EllipsizeRunes(detail, 160))
+		}
+	}
+	return b.String()
+}
+
+// lastLine is the last non-blank line of s.
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimRight(s, "\r\n \t"), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }

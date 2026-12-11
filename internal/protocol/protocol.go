@@ -320,6 +320,9 @@ const (
 	VirtVM           Virtualization = "vm"
 )
 
+// Virtualizations lists every valid Virtualization.
+var Virtualizations = []Virtualization{VirtBareMetal, VirtWSL, VirtContainer, VirtMacContainer, VirtVM}
+
 // StartMode is how a Windows syred was started (MachineFacts.StartMode, SYR-224K5).
 type StartMode string
 

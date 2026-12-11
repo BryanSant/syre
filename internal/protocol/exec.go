@@ -1,124 +1,138 @@
 package protocol
 
-// Tier 1 deterministic remote execution (fleet_exec) protocol messages between the hub
-// and syred. Every command MUST declare either a strict hard timeout (TimeoutSeconds) or
-// a liveness/check-in supervision interval (CheckIntervalSeconds) so dangling shells can
-// never survive unattended across the fleet.
+import "time"
+
+// A fleet command (the Orchestrator's fleet_exec tool) is a shell command syred runs
+// itself: no agent, no model tokens. The hub sends exec.run to each machine. Every
+// command has a wall-clock limit and may have an idle limit (no output for that long);
+// syred kills the command's whole process tree at either. A command that ends within the
+// request's wait is answered with its result; one that does not is answered as running,
+// and syred reports its end with exec.event.
 const (
-	MsgExecRun             = "exec.run"
-	MsgExecRunResult       = "exec.run.result"
-	MsgExecCancel          = "exec.cancel"
-	MsgExecCancelResult    = "exec.cancel.result"
-	MsgExecKeepalive       = "exec.keepalive"
-	MsgExecKeepaliveResult = "exec.keepalive.result"
-	MsgExecStatus          = "exec.status"
-	MsgExecStatusResult    = "exec.status.result"
-	MsgExecEvent           = "exec.event"
+	MsgExecRun          = "exec.run"
+	MsgExecRunResult    = "exec.run.result"
+	MsgExecCancel       = "exec.cancel"
+	MsgExecCancelResult = "exec.cancel.result"
+	MsgExecStatus       = "exec.status"
+	MsgExecStatusResult = "exec.status.result"
+	MsgExecEvent        = "exec.event"
 )
 
-// ExecStatus is the lifecycle state of a fleet_exec command on a worker.
+// ExecStatus is the state of a fleet command on one machine.
 type ExecStatus string
 
 const (
-	ExecStatusRunning    ExecStatus = "running"
-	ExecStatusCompleted  ExecStatus = "completed"
-	ExecStatusFailed     ExecStatus = "failed"
-	ExecStatusTimedOut   ExecStatus = "timed_out"
-	ExecStatusHungKilled ExecStatus = "hung_killed"
-	ExecStatusCanceled   ExecStatus = "canceled"
-	ExecStatusRejected   ExecStatus = "rejected"
+	// ExecStatusRunning: started and not yet ended.
+	ExecStatusRunning ExecStatus = "running"
+	// ExecStatusCompleted: exited 0.
+	ExecStatusCompleted ExecStatus = "completed"
+	// ExecStatusFailed: exited non-zero, or could not start.
+	ExecStatusFailed ExecStatus = "failed"
+	// ExecStatusTimedOut: killed at its wall-clock limit.
+	ExecStatusTimedOut ExecStatus = "timed_out"
+	// ExecStatusStalled: killed at its idle limit (no output for that long).
+	ExecStatusStalled ExecStatus = "stalled"
+	// ExecStatusCanceled: killed on request, or because syred stopped.
+	ExecStatusCanceled ExecStatus = "canceled"
+	// ExecStatusRejected: syred refused the request (no command, no limit, too many running).
+	ExecStatusRejected ExecStatus = "rejected"
+	// ExecStatusSkipped: the hub did not send it to this machine (held, drained, out of
+	// the chat's machines). Set by the hub only.
+	ExecStatusSkipped ExecStatus = "skipped"
+	// ExecStatusUnknown: the machine has no record of the command (syred restarted, or
+	// the record aged out). Set for a status or cancel request only.
+	ExecStatusUnknown ExecStatus = "unknown"
 )
 
 // ExecStatuses lists every valid ExecStatus.
 var ExecStatuses = []ExecStatus{
-	ExecStatusRunning, ExecStatusCompleted, ExecStatusFailed,
-	ExecStatusTimedOut, ExecStatusHungKilled, ExecStatusCanceled, ExecStatusRejected,
+	ExecStatusRunning, ExecStatusCompleted, ExecStatusFailed, ExecStatusTimedOut, ExecStatusStalled,
+	ExecStatusCanceled, ExecStatusRejected, ExecStatusSkipped, ExecStatusUnknown,
 }
 
-// ExecCheckMode selects how a long-running supervised command is checked on each interval.
-type ExecCheckMode string
-
-const (
-	// ExecCheckLocal checks output progress locally on syred every CheckIntervalSeconds
-	// and kills the entire process tree after MaxSilentIntervals consecutive silent intervals.
-	ExecCheckLocal ExecCheckMode = "local"
-	// ExecCheckOrchestrator sends an exec.event check-in to the hub every CheckIntervalSeconds
-	// and arms a dead-man's switch (CheckinGraceSeconds): if the Orchestrator does not send
-	// exec.keepalive before the grace expires, syred kills the entire process tree.
-	ExecCheckOrchestrator ExecCheckMode = "orchestrator"
-)
-
-// ExecCheckModes lists every valid ExecCheckMode.
-var ExecCheckModes = []ExecCheckMode{
-	ExecCheckLocal, ExecCheckOrchestrator,
+// Ended reports that the command ran and is over.
+func (s ExecStatus) Ended() bool {
+	switch s {
+	case ExecStatusCompleted, ExecStatusFailed, ExecStatusTimedOut, ExecStatusStalled, ExecStatusCanceled:
+		return true
+	case ExecStatusRunning, ExecStatusRejected, ExecStatusSkipped, ExecStatusUnknown:
+	}
+	return false
 }
 
-// ExecEventKind classifies an asynchronous exec.event notification from syred to the hub.
-type ExecEventKind string
-
+// Limits of a fleet command, enforced by the hub (the tool's contract) and again by
+// syred (a command never runs without a wall-clock limit).
 const (
-	ExecEventCheckin  ExecEventKind = "checkin"
-	ExecEventFinished ExecEventKind = "finished"
+	ExecMaxTimeoutSeconds = 24 * 60 * 60
+	// ExecDefaultOutputBytes and ExecMaxOutputBytes bound the tail of each of stdout and
+	// stderr that a result carries: the Orchestrator reads it, so it costs tokens.
+	ExecDefaultOutputBytes = 4 << 10
+	ExecMaxOutputBytes     = 32 << 10
+	// ExecEventOutputBytes bounds the output tail an exec.event carries.
+	ExecEventOutputBytes = 1 << 10
 )
 
-// ExecRunPayload asks syred to execute a shell command with mandatory timeout or
-// interval supervision.
+// ExecRunPayload asks syred to run Command.
 type ExecRunPayload struct {
-	ExecID  string   `json:"exec_id"`
-	Command string   `json:"command"`
-	Dir     string   `json:"dir,omitempty"`
-	Shell   string   `json:"shell,omitempty"`
-	Env     []string `json:"env,omitempty"`
-	// TimeoutSeconds is a strict wall-clock ceiling. Required unless CheckIntervalSeconds > 0.
-	TimeoutSeconds int `json:"timeout_seconds,omitzero"`
-	// CheckIntervalSeconds enables long-running supervised mode (async). Required unless
-	// TimeoutSeconds > 0. May be combined with TimeoutSeconds as an overall ceiling.
-	CheckIntervalSeconds int           `json:"check_interval_seconds,omitzero"`
-	MaxSilentIntervals   int           `json:"max_silent_intervals,omitzero"`
-	CheckMode            ExecCheckMode `json:"check_mode,omitempty"`
-	// CheckinGraceSeconds is the dead-man's switch window for ExecCheckOrchestrator after
-	// each check-in is emitted. If no keepalive arrives in time, syred kills the process tree.
-	CheckinGraceSeconds int `json:"checkin_grace_seconds,omitzero"`
+	// ExecID names the command on this machine; the hub makes it.
+	ExecID  string `json:"exec_id"`
+	Command string `json:"command"`
+	// Dir is where it runs; the home folder when empty.
+	Dir string `json:"dir,omitempty"`
+	// Shell names the shell (sh, bash, zsh, fish; on Windows pwsh, cmd, bash); the
+	// machine's default when empty.
+	Shell string `json:"shell,omitempty"`
+	// Env is laid over syred's environment (KEY=VALUE; KEY= removes the variable).
+	Env []string `json:"env,omitempty"`
+	// TimeoutSeconds is the wall-clock limit. Required.
+	TimeoutSeconds int `json:"timeout_seconds"`
+	// IdleTimeoutSeconds kills the command when it writes nothing for that long; 0 = no
+	// idle limit.
+	IdleTimeoutSeconds int `json:"idle_timeout_seconds,omitzero"`
+	// WaitSeconds is how long syred holds the reply for the command to end. One still
+	// running then is answered as running and reported later with exec.event.
+	WaitSeconds int `json:"wait_seconds,omitzero"`
+	// OutputBytes bounds the tail of each stream in the reply (ExecDefaultOutputBytes
+	// when 0, at most ExecMaxOutputBytes).
+	OutputBytes int `json:"output_bytes,omitzero"`
+	// OriginChatID is the chat that asked; syred returns it in exec.event so the hub
+	// needs no record of the command to tell that chat.
+	OriginChatID string `json:"origin_chat_id,omitempty"`
 }
 
-// ExecRunResult is syred's reply to MsgExecRun (or MsgExecStatus).
+// ExecRunResult is syred's reply to exec.run and exec.status.
 type ExecRunResult struct {
-	ExecID               string     `json:"exec_id"`
-	Status               ExecStatus `json:"status"`
-	ExitCode             *int       `json:"exit_code,omitzero"`
-	DurationMS           int64      `json:"duration_ms,omitzero"`
-	LastOutputAgeSeconds int64      `json:"last_output_age_seconds,omitzero"`
-	StdoutTail           string     `json:"stdout_tail,omitempty"`
-	StderrTail           string     `json:"stderr_tail,omitempty"`
-	Truncated            bool       `json:"truncated,omitzero"`
-	Error                string     `json:"error,omitempty"`
+	ExecID     string     `json:"exec_id"`
+	Status     ExecStatus `json:"status"`
+	ExitCode   *int       `json:"exit_code,omitzero"`
+	DurationMS int64      `json:"duration_ms,omitzero"`
+	// IdleSeconds is how long a running command has written nothing.
+	IdleSeconds int64  `json:"idle_seconds,omitzero"`
+	Stdout      string `json:"stdout,omitempty"`
+	Stderr      string `json:"stderr,omitempty"`
+	// Truncated: a stream was longer than the tail returned.
+	Truncated bool   `json:"truncated,omitzero"`
+	Error     string `json:"error,omitempty"`
 }
 
-// ExecControlPayload targets an active supervised exec by ExecID (cancel, keepalive, status).
+// ExecControlPayload names a command for exec.status and exec.cancel.
 type ExecControlPayload struct {
-	ExecID string `json:"exec_id"`
-	// ExtendSeconds optionally overrides the next check-in grace window on keepalive.
-	ExtendSeconds int `json:"extend_seconds,omitzero"`
+	ExecID      string `json:"exec_id"`
+	OutputBytes int    `json:"output_bytes,omitzero"`
 }
 
-// ExecControlResult is syred's reply to cancel / keepalive.
-type ExecControlResult struct {
-	ExecID string     `json:"exec_id"`
-	OK     bool       `json:"ok"`
-	Status ExecStatus `json:"status,omitempty"`
-	Error  string     `json:"error,omitempty"`
-}
-
-// ExecEventPayload is sent from syred to the hub for supervised long-running executions
-// (periodic check-ins and terminal completion/kill notifications).
+// ExecEventPayload reports the end of a command whose exec.run was answered as running.
+// syred spools it: it reaches the hub after a reconnect too.
 type ExecEventPayload struct {
-	ExecID               string        `json:"exec_id"`
-	Kind                 ExecEventKind `json:"kind"`
-	Status               ExecStatus    `json:"status"`
-	ExitCode             *int          `json:"exit_code,omitzero"`
-	ElapsedSeconds       int64         `json:"elapsed_seconds,omitzero"`
-	LastOutputAgeSeconds int64         `json:"last_output_age_seconds,omitzero"`
-	SilentIntervals      int           `json:"silent_intervals,omitzero"`
-	OutputTail           string        `json:"output_tail,omitempty"`
-	Error                string        `json:"error,omitempty"`
+	ExecID       string     `json:"exec_id"`
+	OriginChatID string     `json:"origin_chat_id,omitempty"`
+	Command      string     `json:"command,omitempty"` // clipped, to name it in the pulse
+	Status       ExecStatus `json:"status"`
+	ExitCode     *int       `json:"exit_code,omitzero"`
+	DurationMS   int64      `json:"duration_ms,omitzero"`
+	// OutputTail is the end of the command's output (stderr when it failed and wrote
+	// any, else stdout), at most ExecEventOutputBytes.
+	OutputTail string    `json:"output_tail,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	EndedAt    time.Time `json:"ended_at,omitzero"`
 }

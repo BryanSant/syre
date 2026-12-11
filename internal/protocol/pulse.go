@@ -46,13 +46,11 @@ const (
 	// fail threshold (docs/design/maintenance.md); Summary says what it measured and what
 	// happened to its issue.
 	PulseTriggerMaintenanceTripped = "maintenance_tripped"
-	// PulseTriggerExecCheckin: a long-running supervised fleet_exec command checked in and
-	// awaits keepalive or cancel before its dead-man's switch fires.
-	PulseTriggerExecCheckin = "exec_checkin"
-	// PulseTriggerExecFinished: a supervised fleet_exec command exited, timed out, or was
-	// killed by its watchdog.
+	// PulseTriggerExecFinished: a fleet_exec command that outlived its call ended (it
+	// exited, or was killed at a limit or on cancel); Summary says which, where and how.
 	PulseTriggerExecFinished = "exec_finished"
-	// PulseTriggerBatchCompleted: a coalesced manage_work dispatch batch finished all items.
+	// PulseTriggerBatchCompleted: every item of a manage_work dispatch batch
+	// (batch_notify=on_all_done_or_failure) has settled; Summary counts and names them.
 	PulseTriggerBatchCompleted = "batch_completed"
 )
 
@@ -351,12 +349,10 @@ func formatPulseTrigger(tr PulseTrigger) string {
 		return "incident resolved: " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerMaintenanceTripped:
 		return "maintenance check " + strings.TrimSpace(tr.Summary)
-	case PulseTriggerExecCheckin:
-		return "exec check-in: " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerExecFinished:
 		return "exec finished: " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerBatchCompleted:
-		return "batch completed: " + strings.TrimSpace(tr.Summary)
+		return "batch " + strings.TrimSpace(tr.Summary)
 	case PulseTriggerBoardIdle:
 		if p := strings.TrimSpace(tr.Project); p != "" {
 			return p + " board idle"

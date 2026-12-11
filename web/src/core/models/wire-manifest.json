@@ -3367,6 +3367,31 @@
         "type": "forge.Kind"
       }
     },
+    "controller.forgeStatusInput": {
+      "limit": {
+        "type": "int",
+        "optional": true
+      },
+      "repo": {
+        "type": "string",
+        "optional": true
+      },
+      "run_id": {
+        "type": "string",
+        "optional": true
+      },
+      "sha": {
+        "type": "string",
+        "optional": true
+      },
+      "step": {
+        "type": "*int",
+        "optional": true
+      },
+      "view": {
+        "type": "controller.ForgeStatusView"
+      }
+    },
     "controller.issueCheckInput": {
       "index": {
         "type": "*int",
@@ -5128,6 +5153,10 @@
         "type": "string",
         "optional": true
       },
+      "priority": {
+        "type": "string",
+        "optional": true
+      },
       "project": {
         "type": "string",
         "optional": true
@@ -5551,6 +5580,128 @@
         "type": "int"
       }
     },
+    "fleetapi.FleetExecInput": {
+      "action": {
+        "type": "fleetapi.ExecAction",
+        "optional": true
+      },
+      "all": {
+        "type": "bool",
+        "optional": true
+      },
+      "arch": {
+        "type": "string",
+        "optional": true
+      },
+      "command": {
+        "type": "string",
+        "optional": true
+      },
+      "dir": {
+        "type": "string",
+        "optional": true
+      },
+      "env": {
+        "type": "[]string",
+        "optional": true
+      },
+      "exec_ids": {
+        "type": "[]string",
+        "optional": true
+      },
+      "gpu": {
+        "type": "bool",
+        "optional": true
+      },
+      "group": {
+        "type": "string",
+        "optional": true
+      },
+      "idle_timeout_seconds": {
+        "type": "int",
+        "optional": true
+      },
+      "machines": {
+        "type": "[]string",
+        "optional": true
+      },
+      "max_output_bytes": {
+        "type": "int",
+        "optional": true
+      },
+      "os": {
+        "type": "string",
+        "optional": true
+      },
+      "shell": {
+        "type": "string",
+        "optional": true
+      },
+      "timeout_seconds": {
+        "type": "int",
+        "optional": true
+      },
+      "tools": {
+        "type": "[]string",
+        "optional": true
+      },
+      "virtualization": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "fleetapi.FleetExecMachineResult": {
+      "duration_ms": {
+        "type": "int64",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "exec_id": {
+        "type": "string",
+        "optional": true
+      },
+      "exit_code": {
+        "type": "*int",
+        "optional": true
+      },
+      "idle_seconds": {
+        "type": "int64",
+        "optional": true
+      },
+      "machine": {
+        "type": "string"
+      },
+      "status": {
+        "type": "protocol.ExecStatus"
+      },
+      "stderr": {
+        "type": "string",
+        "optional": true
+      },
+      "stdout": {
+        "type": "string",
+        "optional": true
+      },
+      "truncated": {
+        "type": "bool",
+        "optional": true
+      }
+    },
+    "fleetapi.FleetExecResult": {
+      "action": {
+        "type": "fleetapi.ExecAction"
+      },
+      "note": {
+        "type": "string",
+        "optional": true
+      },
+      "results": {
+        "type": "[]fleetapi.FleetExecMachineResult"
+      }
+    },
     "fleetapi.FleetLoad": {
       "cause": {
         "type": "capacity.LoadCause",
@@ -5871,6 +6022,10 @@
       "action": {
         "type": "fleetapi.WorkAction"
       },
+      "batch_notify": {
+        "type": "fleetapi.BatchNotifyMode",
+        "optional": true
+      },
       "items": {
         "type": "[]fleetapi.WorkItemInput"
       }
@@ -5878,6 +6033,10 @@
     "fleetapi.ManageWorkResult": {
       "action": {
         "type": "fleetapi.WorkAction"
+      },
+      "batch_id": {
+        "type": "string",
+        "optional": true
       },
       "results": {
         "type": "[]any"
@@ -11739,6 +11898,126 @@
         "type": "string"
       }
     },
+    "protocol.ExecControlPayload": {
+      "exec_id": {
+        "type": "string"
+      },
+      "output_bytes": {
+        "type": "int",
+        "optional": true
+      }
+    },
+    "protocol.ExecEventPayload": {
+      "command": {
+        "type": "string",
+        "optional": true
+      },
+      "duration_ms": {
+        "type": "int64",
+        "optional": true
+      },
+      "ended_at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "exec_id": {
+        "type": "string"
+      },
+      "exit_code": {
+        "type": "*int",
+        "optional": true
+      },
+      "origin_chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "output_tail": {
+        "type": "string",
+        "optional": true
+      },
+      "status": {
+        "type": "protocol.ExecStatus"
+      }
+    },
+    "protocol.ExecRunPayload": {
+      "command": {
+        "type": "string"
+      },
+      "dir": {
+        "type": "string",
+        "optional": true
+      },
+      "env": {
+        "type": "[]string",
+        "optional": true
+      },
+      "exec_id": {
+        "type": "string"
+      },
+      "idle_timeout_seconds": {
+        "type": "int",
+        "optional": true
+      },
+      "origin_chat_id": {
+        "type": "string",
+        "optional": true
+      },
+      "output_bytes": {
+        "type": "int",
+        "optional": true
+      },
+      "shell": {
+        "type": "string",
+        "optional": true
+      },
+      "timeout_seconds": {
+        "type": "int"
+      },
+      "wait_seconds": {
+        "type": "int",
+        "optional": true
+      }
+    },
+    "protocol.ExecRunResult": {
+      "duration_ms": {
+        "type": "int64",
+        "optional": true
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "exec_id": {
+        "type": "string"
+      },
+      "exit_code": {
+        "type": "*int",
+        "optional": true
+      },
+      "idle_seconds": {
+        "type": "int64",
+        "optional": true
+      },
+      "status": {
+        "type": "protocol.ExecStatus"
+      },
+      "stderr": {
+        "type": "string",
+        "optional": true
+      },
+      "stdout": {
+        "type": "string",
+        "optional": true
+      },
+      "truncated": {
+        "type": "bool",
+        "optional": true
+      }
+    },
     "protocol.ExternalSessionNodes": {
       "external_id": {
         "type": "string"
@@ -11785,6 +12064,10 @@
       },
       "external_id": {
         "type": "string"
+      },
+      "last_write": {
+        "type": "time.Time",
+        "optional": true
       },
       "model": {
         "type": "string",
@@ -22828,6 +23111,11 @@
       "no_op",
       "skipped"
     ],
+    "controller.ForgeStatusView": [
+      "checks",
+      "pipelines",
+      "pr"
+    ],
     "controller.IssueErrorCode": [
       "claim_lost",
       "cycle",
@@ -22862,6 +23150,11 @@
       "dismissed",
       "escalated",
       "sent"
+    ],
+    "controller.batchOutcome": [
+      "done",
+      "failed",
+      "gone"
     ],
     "controller.hubPart": [
       "agent update",
@@ -22934,6 +23227,10 @@
       "paused",
       "playing"
     ],
+    "fleetapi.BatchNotifyMode": [
+      "each",
+      "on_all_done_or_failure"
+    ],
     "fleetapi.CapacityBottleneck": [
       "concurrency_cap",
       "cooldown",
@@ -22945,6 +23242,11 @@
       "paused",
       "provider_quota",
       "ram"
+    ],
+    "fleetapi.ExecAction": [
+      "cancel",
+      "run",
+      "status"
     ],
     "fleetapi.MeterRule": [
       "disk_reserve",
@@ -23294,6 +23596,17 @@
       "timeout",
       "usage_limit",
       "verify"
+    ],
+    "protocol.ExecStatus": [
+      "canceled",
+      "completed",
+      "failed",
+      "rejected",
+      "running",
+      "skipped",
+      "stalled",
+      "timed_out",
+      "unknown"
     ],
     "protocol.FleetKind": [
       "activity",

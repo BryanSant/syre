@@ -7,45 +7,54 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/drivers"
 	"github.com/BryanSant/syre/internal/worker/launch"
 	"github.com/BryanSant/syre/internal/worker/redact"
 	"github.com/BryanSant/syre/internal/worker/shellenv"
 )
 
+// Fleet commands (protocol/exec.go): shell commands the hub asks syred to run itself.
+// Each runs in its own process group under a wall-clock limit and an optional idle limit,
+// and its whole process tree is killed at either, on cancel, and when syred stops.
 const (
-	execOutputCap          = 32 << 10 // 32 KiB per stream
-	execKillGrace          = 2 * time.Second
-	execMinCheckInterval   = 1 * time.Second // daemon lower bound; hub enforces 30s for user calls
-	execDefaultMaxSilent   = 1
-	execDefaultGraceMin    = 60 * time.Second
-	execDefaultGraceMax    = 1 * time.Hour
-	execCheckinTailMaxByte = 2048
+	// execKillGrace is how long a command gets to exit after the polite kill before the
+	// hard one.
+	execKillGrace = 2 * time.Second
+	// execMaxRunning bounds the commands running at once on this machine.
+	execMaxRunning = 32
+	// execKeepEnded and execKeepFor bound the ended commands kept for exec.status.
+	execKeepEnded = 200
+	execKeepFor   = time.Hour
+	// execIdleTick bounds how late the idle limit is noticed.
+	execIdleTick = 5 * time.Second
+	// execEventCommandRunes clips the command an exec.event names.
+	execEventCommandRunes = 80
 )
 
-// attachExecHandlers registers Tier 1 fleet_exec handlers on the daemon.
+// attachExecHandlers registers the fleet command requests.
 func (d *Daemon) attachExecHandlers() {
 	d.handlers.Handle(protocol.MsgExecRun, d.recvExecRun)
 	d.handlers.Handle(protocol.MsgExecCancel, d.recvExecCancel)
-	d.handlers.Handle(protocol.MsgExecKeepalive, d.recvExecKeepalive)
 	d.handlers.Handle(protocol.MsgExecStatus, d.recvExecStatus)
 }
 
-func (d *Daemon) recvExecRun(ctx context.Context, env protocol.Envelope) {
+func (d *Daemon) recvExecRun(_ context.Context, env protocol.Envelope) {
 	p, err := protocol.DecodePayload[protocol.ExecRunPayload](env)
 	if err != nil {
 		return
 	}
-	go func(reqID string, req protocol.ExecRunPayload) {
-		res := d.execs.Run(ctx, req, d.sendExecEvent)
-		d.sendJSONWithID(protocol.MsgExecRunResult, reqID, res)
-	}(env.ID, p)
+	// The reply waits for the command (WaitSeconds): never on the read loop.
+	go func() {
+		d.sendJSONWithID(protocol.MsgExecRunResult, env.ID, d.execs.Run(p, d.sendExecEvent))
+	}()
 }
 
 func (d *Daemon) recvExecCancel(_ context.Context, env protocol.Envelope) {
@@ -53,19 +62,9 @@ func (d *Daemon) recvExecCancel(_ context.Context, env protocol.Envelope) {
 	if err != nil {
 		return
 	}
-	go func(reqID string, req protocol.ExecControlPayload) {
-		d.sendJSONWithID(protocol.MsgExecCancelResult, reqID, d.execs.Cancel(req.ExecID))
-	}(env.ID, p)
-}
-
-func (d *Daemon) recvExecKeepalive(_ context.Context, env protocol.Envelope) {
-	p, err := protocol.DecodePayload[protocol.ExecControlPayload](env)
-	if err != nil {
-		return
-	}
-	go func(reqID string, req protocol.ExecControlPayload) {
-		d.sendJSONWithID(protocol.MsgExecKeepaliveResult, reqID, d.execs.Keepalive(req.ExecID, req.ExtendSeconds))
-	}(env.ID, p)
+	go func() {
+		d.sendJSONWithID(protocol.MsgExecCancelResult, env.ID, d.execs.Cancel(p))
+	}()
 }
 
 func (d *Daemon) recvExecStatus(_ context.Context, env protocol.Envelope) {
@@ -73,592 +72,454 @@ func (d *Daemon) recvExecStatus(_ context.Context, env protocol.Envelope) {
 	if err != nil {
 		return
 	}
-	go func(reqID string, req protocol.ExecControlPayload) {
-		d.sendJSONWithID(protocol.MsgExecStatusResult, reqID, d.execs.Status(req.ExecID))
-	}(env.ID, p)
+	d.sendJSONWithID(protocol.MsgExecStatusResult, env.ID, d.execs.Status(p))
 }
 
+// sendExecEvent reports a command's end; the message is spooled (daemon_spool.go), so it
+// reaches the hub after a reconnect too.
 func (d *Daemon) sendExecEvent(ev protocol.ExecEventPayload) {
 	d.sendJSON(protocol.MsgExecEvent, ev)
 }
 
-// execSupervisor owns all active fleet_exec processes on this daemon and guarantees
-// every process tree is bounded by either a strict timeout or an interval watchdog,
-// and torn down cleanly on shutdown.
+// execEnd is why a command was killed ("" when it exited by itself).
+type execEnd string
+
+const (
+	execEndNone     execEnd = ""
+	execEndTimeout  execEnd = "timeout"
+	execEndIdle     execEnd = "idle"
+	execEndCanceled execEnd = "canceled"
+	execEndShutdown execEnd = "shutdown"
+)
+
+// execSupervisor owns this machine's fleet commands. The zero value is ready.
 type execSupervisor struct {
-	mu     sync.Mutex
-	active map[string]*supervisedExec
+	mu   sync.Mutex
+	runs map[string]*execRun
 }
 
-type supervisedExec struct {
-	id        string
-	startedAt time.Time
-	stdout    *activityTailWriter
-	stderr    *activityTailWriter
-	cancel    context.CancelFunc
-	keepalive chan time.Duration // signals orchestrator keepalive with optional grace override
+// execRun is one command: running, or ended and kept for exec.status.
+type execRun struct {
+	id      string
+	req     protocol.ExecRunPayload
+	started time.Time
+	stdout  *execOutput
+	stderr  *execOutput
+	kill    chan execEnd // buffered: a kill request never blocks
+	done    chan struct{}
 
-	mu        sync.Mutex
-	status    protocol.ExecStatus
-	exitCode  *int
-	errText   string
-	finished  bool
-	doneCh    chan struct{}
-	termCause atomic.Value // string reason when killed by watchdog/cancel
+	mu       sync.Mutex
+	ended    bool
+	endedAt  time.Time
+	status   protocol.ExecStatus
+	exitCode *int
+	errText  string
+	duration time.Duration
+	// detached: exec.run was answered as running, so the end is reported by exec.event.
+	detached bool
 }
 
-func (s *execSupervisor) ensureInit() {
-	if s.active == nil {
-		s.active = make(map[string]*supervisedExec)
+// Run starts req's command and waits up to req.WaitSeconds for it. One that ended is
+// answered with its result; one still running is answered as running, and emit gets its
+// end.
+func (s *execSupervisor) Run(req protocol.ExecRunPayload, emit func(protocol.ExecEventPayload)) protocol.ExecRunResult {
+	reject := func(why string) protocol.ExecRunResult {
+		return protocol.ExecRunResult{ExecID: req.ExecID, Status: protocol.ExecStatusRejected, Error: why}
 	}
-}
+	switch {
+	case req.ExecID == "":
+		return reject("exec_id is required")
+	case strings.TrimSpace(req.Command) == "":
+		return reject("command is required")
+	case req.TimeoutSeconds <= 0 || req.TimeoutSeconds > protocol.ExecMaxTimeoutSeconds:
+		return reject(fmt.Sprintf("timeout_seconds must be 1..%d: a command never runs without a limit", protocol.ExecMaxTimeoutSeconds))
+	case req.IdleTimeoutSeconds < 0:
+		return reject("idle_timeout_seconds must not be negative")
+	}
 
-// CloseAll cancels and kills every active fleet_exec process tree on daemon shutdown.
-func (s *execSupervisor) CloseAll() {
 	s.mu.Lock()
-	list := make([]*supervisedExec, 0, len(s.active))
-	for _, ex := range s.active {
-		list = append(list, ex)
+	s.pruneLocked(time.Now())
+	if _, dup := s.runs[req.ExecID]; dup {
+		s.mu.Unlock()
+		return reject("exec_id is already in use")
 	}
+	if s.runningLocked() >= execMaxRunning {
+		s.mu.Unlock()
+		return reject(fmt.Sprintf("%d commands are already running on this machine", execMaxRunning))
+	}
+	cmd, stdout, stderr, err := buildExecCmd(req)
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		s.mu.Unlock()
+		return protocol.ExecRunResult{ExecID: req.ExecID, Status: protocol.ExecStatusFailed, Error: "start command: " + err.Error()}
+	}
+	r := &execRun{
+		id: req.ExecID, req: req, started: time.Now(), stdout: stdout, stderr: stderr,
+		kill: make(chan execEnd, 4), done: make(chan struct{}), status: protocol.ExecStatusRunning,
+	}
+	if s.runs == nil {
+		s.runs = map[string]*execRun{}
+	}
+	s.runs[r.id] = r
 	s.mu.Unlock()
 
-	for _, ex := range list {
-		ex.termCause.CompareAndSwap(nil, string(protocol.ExecStatusCanceled))
-		ex.cancel()
+	go r.supervise(cmd, emit)
+
+	wait := time.NewTimer(time.Duration(max(req.WaitSeconds, 0)) * time.Second)
+	defer wait.Stop()
+	select {
+	case <-r.done:
+	case <-wait.C:
 	}
-	deadline := time.After(execKillGrace + time.Second)
-	for _, ex := range list {
+	r.mu.Lock()
+	if !r.ended {
+		r.detached = true
+	}
+	r.mu.Unlock()
+	return r.result(req.OutputBytes)
+}
+
+// supervise waits for the command, kills its tree at a limit or on request, records the
+// end, and reports it when the run request was already answered.
+func (r *execRun) supervise(cmd *exec.Cmd, emit func(protocol.ExecEventPayload)) {
+	waitDone := make(chan error, 1)
+	reaped := make(chan struct{})
+	go func() { waitDone <- cmd.Wait(); close(reaped) }()
+
+	limit := time.NewTimer(time.Duration(r.req.TimeoutSeconds) * time.Second)
+	defer limit.Stop()
+	var idleC <-chan time.Time
+	idle := time.Duration(r.req.IdleTimeoutSeconds) * time.Second
+	if idle > 0 {
+		t := time.NewTicker(min(execIdleTick, max(idle/4, 50*time.Millisecond)))
+		defer t.Stop()
+		idleC = t.C
+	}
+
+	var waitErr error
+	end := execEndNone
+loop:
+	for {
 		select {
-		case <-ex.doneCh:
+		case waitErr = <-waitDone:
+			break loop
+		case <-limit.C:
+			end = execEndTimeout
+		case end = <-r.kill:
+		case <-idleC:
+			if r.idleFor() < idle {
+				continue
+			}
+			end = execEndIdle
+		}
+		killExecTree(cmd, reaped)
+		break loop
+	}
+
+	r.mu.Lock()
+	r.ended, r.endedAt, r.duration = true, time.Now(), time.Since(r.started)
+	r.status, r.exitCode, r.errText = execOutcome(end, waitErr, r.req)
+	detached := r.detached
+	r.mu.Unlock()
+	close(r.done)
+
+	if detached && emit != nil {
+		emit(r.event())
+	}
+}
+
+// execOutcome is the status, exit code and reason of a command that ended with waitErr,
+// killed for end.
+func execOutcome(end execEnd, waitErr error, req protocol.ExecRunPayload) (protocol.ExecStatus, *int, string) {
+	switch end {
+	case execEndTimeout:
+		return protocol.ExecStatusTimedOut, nil, fmt.Sprintf("killed at its %ds limit", req.TimeoutSeconds)
+	case execEndIdle:
+		return protocol.ExecStatusStalled, nil, fmt.Sprintf("killed: no output for %ds", req.IdleTimeoutSeconds)
+	case execEndCanceled:
+		return protocol.ExecStatusCanceled, nil, "canceled"
+	case execEndShutdown:
+		return protocol.ExecStatusCanceled, nil, "killed: syred stopped on this machine"
+	case execEndNone:
+	}
+	if waitErr == nil {
+		code := 0
+		return protocol.ExecStatusCompleted, &code, ""
+	}
+	var exitErr *exec.ExitError
+	if errors.As(waitErr, &exitErr) {
+		code := exitErr.ExitCode()
+		return protocol.ExecStatusFailed, &code, ""
+	}
+	return protocol.ExecStatusFailed, nil, waitErr.Error()
+}
+
+// idleFor is how long the command has written nothing.
+func (r *execRun) idleFor() time.Duration {
+	last := max(r.stdout.lastWrite.Load(), r.stderr.lastWrite.Load())
+	if last == 0 {
+		return time.Since(r.started)
+	}
+	return time.Since(time.Unix(0, last))
+}
+
+// result is the command's state now, with at most outputBytes of each stream's tail.
+func (r *execRun) result(outputBytes int) protocol.ExecRunResult {
+	if outputBytes <= 0 {
+		outputBytes = protocol.ExecDefaultOutputBytes
+	}
+	outputBytes = min(outputBytes, protocol.ExecMaxOutputBytes)
+	stdout, cutOut := r.stdout.tail(outputBytes)
+	stderr, cutErr := r.stderr.tail(outputBytes)
+	res := protocol.ExecRunResult{ExecID: r.id, Stdout: stdout, Stderr: stderr, Truncated: cutOut || cutErr}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	res.Status, res.ExitCode, res.Error = r.status, r.exitCode, r.errText
+	if r.ended {
+		res.DurationMS = r.duration.Milliseconds()
+	} else {
+		res.DurationMS = time.Since(r.started).Milliseconds()
+		res.IdleSeconds = int64(r.idleFor().Seconds())
+	}
+	return res
+}
+
+// event reports the ended command: what it was, how it ended, and the end of what it
+// wrote (stderr when it did not complete and wrote any, else stdout).
+func (r *execRun) event() protocol.ExecEventPayload {
+	r.mu.Lock()
+	ev := protocol.ExecEventPayload{
+		ExecID: r.id, OriginChatID: r.req.OriginChatID, Status: r.status, ExitCode: r.exitCode,
+		DurationMS: r.duration.Milliseconds(), Error: r.errText, EndedAt: r.endedAt.UTC(),
+		Command: textutil.EllipsizeRunes(textutil.FirstLine(strings.TrimSpace(r.req.Command)), execEventCommandRunes),
+	}
+	failed := r.status != protocol.ExecStatusCompleted
+	r.mu.Unlock()
+	if failed {
+		ev.OutputTail, _ = r.stderr.tail(protocol.ExecEventOutputBytes)
+	}
+	if ev.OutputTail == "" {
+		ev.OutputTail, _ = r.stdout.tail(protocol.ExecEventOutputBytes)
+	}
+	return ev
+}
+
+// Status answers exec.status: the command's state and output so far.
+func (s *execSupervisor) Status(p protocol.ExecControlPayload) protocol.ExecRunResult {
+	r := s.get(p.ExecID)
+	if r == nil {
+		return execUnknown(p.ExecID)
+	}
+	return r.result(p.OutputBytes)
+}
+
+// Cancel answers exec.cancel: kills a running command's tree and returns how it ended; an
+// ended one is returned as it ended.
+func (s *execSupervisor) Cancel(p protocol.ExecControlPayload) protocol.ExecRunResult {
+	r := s.get(p.ExecID)
+	if r == nil {
+		return execUnknown(p.ExecID)
+	}
+	r.requestKill(execEndCanceled)
+	select {
+	case <-r.done:
+	case <-time.After(3*execKillGrace + time.Second):
+	}
+	return r.result(p.OutputBytes)
+}
+
+// CloseAll kills every running command's tree: syred is stopping. Their ends are
+// reported (and spooled) like any other.
+func (s *execSupervisor) CloseAll() {
+	s.mu.Lock()
+	var running []*execRun
+	for _, r := range s.runs {
+		running = append(running, r)
+	}
+	s.mu.Unlock()
+	for _, r := range running {
+		// Its end is reported whether or not the run request was answered yet.
+		r.mu.Lock()
+		if !r.ended {
+			r.detached = true
+		}
+		r.mu.Unlock()
+		r.requestKill(execEndShutdown)
+	}
+	deadline := time.After(3*execKillGrace + time.Second)
+	for _, r := range running {
+		select {
+		case <-r.done:
 		case <-deadline:
 			return
 		}
 	}
 }
 
-// Run validates and executes req.
-//   - Bounded sync mode (CheckIntervalSeconds == 0): runs under strict TimeoutSeconds and
-//     returns the terminal ExecRunResult.
-//   - Supervised async mode (CheckIntervalSeconds > 0): starts the command under a
-//     local or orchestrator-check-in watchdog and returns Status=running immediately.
-func (s *execSupervisor) Run(ctx context.Context, req protocol.ExecRunPayload, emit func(protocol.ExecEventPayload)) protocol.ExecRunResult {
-	if strings.TrimSpace(req.Command) == "" {
-		return protocol.ExecRunResult{
-			ExecID: req.ExecID,
-			Status: protocol.ExecStatusRejected,
-			Error:  "command is required",
-		}
-	}
-	if req.TimeoutSeconds <= 0 && req.CheckIntervalSeconds <= 0 {
-		return protocol.ExecRunResult{
-			ExecID: req.ExecID,
-			Status: protocol.ExecStatusRejected,
-			Error:  "strict guard required: set timeout_seconds or check_interval_seconds",
-		}
-	}
-	if req.CheckIntervalSeconds > 0 {
-		return s.startSupervised(ctx, req, emit)
-	}
-	return s.runBoundedSync(ctx, req)
-}
-
-func (s *execSupervisor) runBoundedSync(ctx context.Context, req protocol.ExecRunPayload) protocol.ExecRunResult {
-	started := time.Now()
-	timeout := time.Duration(req.TimeoutSeconds) * time.Second
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	cmd, stdout, stderr, err := buildExecCmd(req)
-	if err != nil {
-		return protocol.ExecRunResult{
-			ExecID: req.ExecID,
-			Status: protocol.ExecStatusFailed,
-			Error:  err.Error(),
-		}
-	}
-	if err := cmd.Start(); err != nil {
-		return protocol.ExecRunResult{
-			ExecID: req.ExecID,
-			Status: protocol.ExecStatusFailed,
-			Error:  fmt.Sprintf("start command: %v", err),
-		}
-	}
-
-	waitDone := make(chan error, 1)
-	go func() { waitDone <- cmd.Wait() }()
-
-	var waitErr error
-	var timedOut, canceled bool
+func (r *execRun) requestKill(why execEnd) {
 	select {
-	case waitErr = <-waitDone:
-	case <-runCtx.Done():
-		timedOut = errors.Is(runCtx.Err(), context.DeadlineExceeded)
-		canceled = !timedOut
-		killExecTree(cmd, waitDone)
-		waitErr = runCtx.Err()
+	case r.kill <- why:
+	default: // a kill is already asked for
 	}
-
-	res := buildExecResult(req.ExecID, started, stdout, stderr, waitErr, timedOut, canceled, false)
-	return res
 }
 
-func (s *execSupervisor) startSupervised(ctx context.Context, req protocol.ExecRunPayload, emit func(protocol.ExecEventPayload)) protocol.ExecRunResult {
-	interval := time.Duration(req.CheckIntervalSeconds) * time.Second
-	if interval < execMinCheckInterval {
-		interval = execMinCheckInterval
-	}
-	mode := req.CheckMode
-	if mode == "" {
-		mode = protocol.ExecCheckLocal
-	}
-	switch mode {
-	case protocol.ExecCheckLocal, protocol.ExecCheckOrchestrator:
-	default:
-		return protocol.ExecRunResult{
-			ExecID: req.ExecID,
-			Status: protocol.ExecStatusRejected,
-			Error:  fmt.Sprintf("unknown check_mode %q", mode),
-		}
-	}
-	maxSilent := req.MaxSilentIntervals
-	if maxSilent <= 0 {
-		maxSilent = execDefaultMaxSilent
-	}
-	grace := time.Duration(req.CheckinGraceSeconds) * time.Second
-	if grace <= 0 {
-		grace = max(interval, execDefaultGraceMin)
-		if grace > execDefaultGraceMax {
-			grace = execDefaultGraceMax
-		}
-	}
-
-	cmd, stdout, stderr, err := buildExecCmd(req)
-	if err != nil {
-		return protocol.ExecRunResult{
-			ExecID: req.ExecID,
-			Status: protocol.ExecStatusFailed,
-			Error:  err.Error(),
-		}
-	}
-	if err := cmd.Start(); err != nil {
-		return protocol.ExecRunResult{
-			ExecID: req.ExecID,
-			Status: protocol.ExecStatusFailed,
-			Error:  fmt.Sprintf("start command: %v", err),
-		}
-	}
-
-	var runCtx context.Context
-	var cancel context.CancelFunc
-	if req.TimeoutSeconds > 0 {
-		runCtx, cancel = context.WithTimeout(ctx, time.Duration(req.TimeoutSeconds)*time.Second)
-	} else {
-		runCtx, cancel = context.WithCancel(ctx)
-	}
-
-	ex := &supervisedExec{
-		id:        req.ExecID,
-		startedAt: time.Now(),
-		stdout:    stdout,
-		stderr:    stderr,
-		cancel:    cancel,
-		keepalive: make(chan time.Duration, 4),
-		status:    protocol.ExecStatusRunning,
-		doneCh:    make(chan struct{}),
-	}
-
+func (s *execSupervisor) get(id string) *execRun {
 	s.mu.Lock()
-	s.ensureInit()
-	s.active[req.ExecID] = ex
-	s.mu.Unlock()
-
-	go s.supervise(runCtx, ex, cmd, mode, interval, maxSilent, grace, emit)
-
-	return protocol.ExecRunResult{
-		ExecID: req.ExecID,
-		Status: protocol.ExecStatusRunning,
-	}
+	defer s.mu.Unlock()
+	return s.runs[id]
 }
 
-func (s *execSupervisor) supervise(
-	runCtx context.Context,
-	ex *supervisedExec,
-	cmd *exec.Cmd,
-	mode protocol.ExecCheckMode,
-	interval time.Duration,
-	maxSilent int,
-	grace time.Duration,
-	emit func(protocol.ExecEventPayload),
-) {
-	defer close(ex.doneCh)
-	defer ex.cancel()
+func (s *execSupervisor) runningLocked() int {
+	n := 0
+	for _, r := range s.runs {
+		r.mu.Lock()
+		if !r.ended {
+			n++
+		}
+		r.mu.Unlock()
+	}
+	return n
+}
 
-	waitDone := make(chan error, 1)
-	go func() { waitDone <- cmd.Wait() }()
-
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	var deadman *time.Timer
-	var deadmanCh <-chan time.Time
-	stopDeadman := func() {
-		if deadman != nil {
-			deadman.Stop()
-			deadman = nil
-			deadmanCh = nil
+// pruneLocked forgets commands that ended more than execKeepFor ago, and the oldest
+// ended ones beyond execKeepEnded.
+func (s *execSupervisor) pruneLocked(now time.Time) {
+	type ended struct {
+		id string
+		at time.Time
+	}
+	var done []ended
+	for id, r := range s.runs {
+		r.mu.Lock()
+		if r.ended {
+			done = append(done, ended{id, r.endedAt})
+		}
+		r.mu.Unlock()
+	}
+	sort.Slice(done, func(i, j int) bool { return done[i].at.After(done[j].at) })
+	for i, e := range done {
+		if i >= execKeepEnded || now.Sub(e.at) > execKeepFor {
+			delete(s.runs, e.id)
 		}
 	}
-	defer stopDeadman()
-
-	lastBytes := ex.totalBytes()
-	silentCount := 0
-
-	var waitErr error
-	var timedOut, canceled, hungKilled bool
-	var killReason string
-
-loop:
-	for {
-		select {
-		case waitErr = <-waitDone:
-			break loop
-
-		case <-runCtx.Done():
-			if cause, _ := ex.termCause.Load().(string); cause == string(protocol.ExecStatusCanceled) {
-				canceled = true
-			} else if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-				timedOut = true
-				killReason = "overall timeout exceeded"
-			} else {
-				canceled = true
-			}
-			killExecTree(cmd, waitDone)
-			waitErr = runCtx.Err()
-			break loop
-
-		case ext := <-ex.keepalive:
-			// Orchestrator explicitly confirmed the command should keep running.
-			stopDeadman()
-			silentCount = 0
-			lastBytes = ex.totalBytes()
-			if ext > 0 {
-				grace = ext
-			}
-
-		case <-deadmanCh:
-			// Dead-man's switch fired: Orchestrator did not keepalive in time.
-			timedOut = true
-			killReason = "orchestrator check-in deadline expired without keepalive"
-			killExecTree(cmd, waitDone)
-			break loop
-
-		case <-ticker.C:
-			curBytes := ex.totalBytes()
-			if curBytes > lastBytes {
-				lastBytes = curBytes
-				silentCount = 0
-			} else {
-				silentCount++
-			}
-
-			switch mode {
-			case protocol.ExecCheckLocal:
-				if silentCount >= maxSilent {
-					hungKilled = true
-					killReason = fmt.Sprintf("no output for %d check interval(s) (%s)", silentCount, interval*time.Duration(silentCount))
-					killExecTree(cmd, waitDone)
-					break loop
-				}
-			case protocol.ExecCheckOrchestrator:
-				if emit != nil {
-					emit(protocol.ExecEventPayload{
-						ExecID:               ex.id,
-						Kind:                 protocol.ExecEventCheckin,
-						Status:               protocol.ExecStatusRunning,
-						ElapsedSeconds:       int64(time.Since(ex.startedAt).Seconds()),
-						LastOutputAgeSeconds: ex.lastOutputAgeSeconds(),
-						SilentIntervals:      silentCount,
-						OutputTail:           ex.combinedTail(execCheckinTailMaxByte),
-					})
-				}
-				if deadman == nil {
-					deadman = time.NewTimer(grace)
-					deadmanCh = deadman.C
-				}
-			}
-		}
-	}
-
-	res := buildExecResult(ex.id, ex.startedAt, ex.stdout, ex.stderr, waitErr, timedOut, canceled, hungKilled)
-	if killReason != "" && res.Error == "" {
-		res.Error = killReason
-	}
-
-	ex.mu.Lock()
-	ex.status = res.Status
-	ex.exitCode = res.ExitCode
-	ex.errText = res.Error
-	ex.finished = true
-	ex.mu.Unlock()
-
-	if emit != nil {
-		emit(protocol.ExecEventPayload{
-			ExecID:               ex.id,
-			Kind:                 protocol.ExecEventFinished,
-			Status:               res.Status,
-			ExitCode:             res.ExitCode,
-			ElapsedSeconds:       int64(time.Since(ex.startedAt).Seconds()),
-			LastOutputAgeSeconds: ex.lastOutputAgeSeconds(),
-			SilentIntervals:      silentCount,
-			OutputTail:           ex.combinedTail(execCheckinTailMaxByte),
-			Error:                res.Error,
-		})
-	}
 }
 
-// Cancel terminates an active supervised execution and its entire process tree.
-func (s *execSupervisor) Cancel(execID string) protocol.ExecControlResult {
-	s.mu.Lock()
-	ex := s.active[execID]
-	s.mu.Unlock()
-	if ex == nil {
-		return protocol.ExecControlResult{ExecID: execID, OK: false, Error: "exec not found"}
-	}
-	ex.termCause.CompareAndSwap(nil, string(protocol.ExecStatusCanceled))
-	ex.cancel()
-	select {
-	case <-ex.doneCh:
-	case <-time.After(execKillGrace + time.Second):
-	}
-	ex.mu.Lock()
-	st := ex.status
-	ex.mu.Unlock()
-	return protocol.ExecControlResult{ExecID: execID, OK: true, Status: st}
+func execUnknown(id string) protocol.ExecRunResult {
+	return protocol.ExecRunResult{ExecID: id, Status: protocol.ExecStatusUnknown,
+		Error: "this machine has no record of the command: syred restarted since, or it ended over an hour ago"}
 }
 
-// Keepalive disarms the orchestrator dead-man's switch for an active supervised exec.
-func (s *execSupervisor) Keepalive(execID string, extendSeconds int) protocol.ExecControlResult {
-	s.mu.Lock()
-	ex := s.active[execID]
-	s.mu.Unlock()
-	if ex == nil {
-		return protocol.ExecControlResult{ExecID: execID, OK: false, Error: "exec not found"}
-	}
-	ex.mu.Lock()
-	done := ex.finished
-	st := ex.status
-	ex.mu.Unlock()
-	if done {
-		return protocol.ExecControlResult{ExecID: execID, OK: false, Status: st, Error: "exec already finished"}
-	}
-	var ext time.Duration
-	if extendSeconds > 0 {
-		ext = time.Duration(extendSeconds) * time.Second
-	}
-	select {
-	case ex.keepalive <- ext:
-	default:
-	}
-	return protocol.ExecControlResult{ExecID: execID, OK: true, Status: protocol.ExecStatusRunning}
-}
-
-// Status returns the live or terminal snapshot of a supervised execution.
-func (s *execSupervisor) Status(execID string) protocol.ExecRunResult {
-	s.mu.Lock()
-	ex := s.active[execID]
-	s.mu.Unlock()
-	if ex == nil {
-		return protocol.ExecRunResult{ExecID: execID, Status: protocol.ExecStatusRejected, Error: "exec not found"}
-	}
-	ex.mu.Lock()
-	st := ex.status
-	exitCode := ex.exitCode
-	errText := ex.errText
-	ex.mu.Unlock()
-	return protocol.ExecRunResult{
-		ExecID:               ex.id,
-		Status:               st,
-		ExitCode:             exitCode,
-		DurationMS:           time.Since(ex.startedAt).Milliseconds(),
-		LastOutputAgeSeconds: ex.lastOutputAgeSeconds(),
-		StdoutTail:           redact.Secrets(string(ex.stdout.Bytes())),
-		StderrTail:           redact.Secrets(string(ex.stderr.Bytes())),
-		Truncated:            ex.stdout.Truncated() || ex.stderr.Truncated(),
-		Error:                errText,
-	}
-}
-
-func (ex *supervisedExec) totalBytes() int64 {
-	return ex.stdout.TotalBytes() + ex.stderr.TotalBytes()
-}
-
-func (ex *supervisedExec) lastOutputAgeSeconds() int64 {
-	t := max(ex.stdout.LastWriteNano(), ex.stderr.LastWriteNano())
-	if t == 0 {
-		return int64(time.Since(ex.startedAt).Seconds())
-	}
-	return int64(time.Since(time.Unix(0, t)).Seconds())
-}
-
-func (ex *supervisedExec) combinedTail(maxBytes int) string {
-	out := redact.Secrets(string(ex.stdout.Bytes()))
-	errOut := redact.Secrets(string(ex.stderr.Bytes()))
-	combined := out
-	if errOut != "" {
-		if combined != "" && !strings.HasSuffix(combined, "\n") {
-			combined += "\n"
-		}
-		combined += "[stderr] " + errOut
-	}
-	if len(combined) > maxBytes {
-		combined = combined[len(combined)-maxBytes:]
-	}
-	return strings.TrimSpace(combined)
-}
-
-func buildExecCmd(req protocol.ExecRunPayload) (*exec.Cmd, *activityTailWriter, *activityTailWriter, error) {
+// buildExecCmd prepares req's command in its own process group: in req.Dir (the home
+// folder when empty), with req.Env laid over syred's environment.
+func buildExecCmd(req protocol.ExecRunPayload) (*exec.Cmd, *execOutput, *execOutput, error) {
 	dir := strings.TrimSpace(req.Dir)
 	if dir == "" {
-		if home, err := os.UserHomeDir(); err == nil && home != "" {
-			dir = home
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("no home folder to run in: %w", err)
 		}
+		dir = home
 	}
-	binary, args := execShellCommand(req.Shell, req.Command)
-	env := shellenv.Environ()
-	if len(req.Env) > 0 {
-		env = append(append([]string(nil), env...), req.Env...)
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return nil, nil, nil, fmt.Errorf("dir %q is not a folder on this machine", dir)
 	}
-	cmd, _, err := launch.Command(nil, binary, args, dir, env)
+	binary, args, err := execShellCommand(req.Shell, req.Command)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cmd, _, err := launch.Command(nil, binary, args, dir, nil)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	cmd.Dir = dir
-	cmd.Env = env
+	cmd.Env = shellenv.Overlay(shellenv.Environ(), req.Env)
 	launch.SetGroup(cmd)
 	cmd.WaitDelay = execKillGrace
-	stdout := newActivityTailWriter(execOutputCap)
-	stderr := newActivityTailWriter(execOutputCap)
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	stdout, stderr := newExecOutput(), newExecOutput()
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	return cmd, stdout, stderr, nil
 }
 
-func execShellCommand(requestedShell, command string) (string, []string) {
-	sh := strings.ToLower(strings.TrimSpace(requestedShell))
+// execShellCommand is the shell invocation for command: the shell asked for, else the
+// machine's default (sh; on Windows Git Bash when installed, else PowerShell). A shell
+// asked for by name that this machine lacks is an error, not a silent substitute: the
+// command was written for that shell.
+func execShellCommand(requested, command string) (string, []string, error) {
+	sh := strings.ToLower(strings.TrimSpace(requested))
 	if runtime.GOOS == "windows" {
 		switch sh {
 		case "pwsh", "powershell":
-			return windowsPowerShell(), []string{"-NoProfile", "-NonInteractive", "-Command", command}
+			return windowsPowerShell(), []string{"-NoProfile", "-NonInteractive", "-Command", command}, nil
 		case "cmd":
-			return "cmd.exe", []string{"/C", command}
-		case "git-bash", "bash", "sh":
+			return "cmd.exe", []string{"/C", command}, nil
+		case "", "bash", "sh", "git-bash":
 			if p, ok := drivers.DetectGitBash(); ok && p != "" {
-				return p, []string{"-c", command}
+				return p, []string{"-c", command}, nil
 			}
+			if sh != "" {
+				return "", nil, errors.New("this Windows machine has no Git Bash; use shell=pwsh or shell=cmd")
+			}
+			return windowsPowerShell(), []string{"-NoProfile", "-NonInteractive", "-Command", command}, nil
 		}
-		if p, ok := drivers.DetectGitBash(); ok && p != "" {
-			return p, []string{"-c", command}
-		}
-		return windowsPowerShell(), []string{"-NoProfile", "-NonInteractive", "-Command", command}
+		return "", nil, fmt.Errorf("unknown shell %q for Windows (pwsh, cmd, bash)", requested)
 	}
 	switch sh {
+	case "", "sh":
+		return "sh", []string{"-c", command}, nil
 	case "bash", "zsh", "fish":
-		if p, err := exec.LookPath(sh); err == nil && p != "" {
-			return p, []string{"-c", command}
+		p, err := exec.LookPath(sh)
+		if err != nil {
+			return "", nil, fmt.Errorf("this machine has no %s", sh)
 		}
+		return p, []string{"-c", command}, nil
 	}
-	return "sh", []string{"-c", command}
+	return "", nil, fmt.Errorf("unknown shell %q (sh, bash, zsh, fish)", requested)
 }
 
 func windowsPowerShell() string {
-	if p, err := exec.LookPath("pwsh.exe"); err == nil && p != "" {
-		return p
-	}
-	if p, err := exec.LookPath("powershell.exe"); err == nil && p != "" {
-		return p
+	for _, name := range []string{"pwsh.exe", "powershell.exe"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
 	}
 	return "powershell.exe"
 }
 
-func killExecTree(cmd *exec.Cmd, waitDone <-chan error) {
+// killExecTree kills cmd's process group, politely and then hard, and what is left of its
+// tree, and waits for cmd to be reaped.
+func killExecTree(cmd *exec.Cmd, reaped <-chan struct{}) {
 	tree := launch.TreeOf(cmd)
 	launch.KillGroup(cmd, false)
 	select {
-	case err := <-waitDone:
-		_ = err
+	case <-reaped:
 	case <-time.After(execKillGrace):
 		launch.KillGroup(cmd, true)
 		tree.Kill()
 		select {
-		case err := <-waitDone:
-			_ = err
+		case <-reaped:
 		case <-time.After(execKillGrace):
 		}
 	}
-	// Ensure no orphaned grandchildren survived in the process tree.
+	// A grandchild that left the group must not outlive the command.
 	tree.Kill()
 	_ = tree.Wait(500 * time.Millisecond)
 }
 
-func buildExecResult(
-	execID string,
-	started time.Time,
-	stdout, stderr *activityTailWriter,
-	waitErr error,
-	timedOut, canceled, hungKilled bool,
-) protocol.ExecRunResult {
-	res := protocol.ExecRunResult{
-		ExecID:               execID,
-		DurationMS:           time.Since(started).Milliseconds(),
-		StdoutTail:           redact.Secrets(string(stdout.Bytes())),
-		StderrTail:           redact.Secrets(string(stderr.Bytes())),
-		Truncated:            stdout.Truncated() || stderr.Truncated(),
-		LastOutputAgeSeconds: 0,
-	}
-	switch {
-	case hungKilled:
-		res.Status = protocol.ExecStatusHungKilled
-		res.Error = "killed by watchdog: no output progress"
-	case timedOut:
-		res.Status = protocol.ExecStatusTimedOut
-		res.Error = "command timed out and process tree was killed"
-	case canceled:
-		res.Status = protocol.ExecStatusCanceled
-		res.Error = "command canceled"
-	case waitErr == nil:
-		code := 0
-		res.Status = protocol.ExecStatusCompleted
-		res.ExitCode = &code
-	default:
-		res.Status = protocol.ExecStatusFailed
-		var exitErr *exec.ExitError
-		if errors.As(waitErr, &exitErr) {
-			code := exitErr.ExitCode()
-			res.ExitCode = &code
-		} else {
-			res.Error = waitErr.Error()
-		}
-	}
-	return res
-}
-
-// activityTailWriter wraps launch.TailBuffer while recording atomic byte count and
-// last-write timestamp so watchdogs can detect output progress without locking.
-type activityTailWriter struct {
+// execOutput keeps the end of one output stream (the last ExecMaxOutputBytes), how much
+// was written in all, and when it was last written.
+type execOutput struct {
 	buf       *launch.TailBuffer
-	capBytes  int64
 	total     atomic.Int64
-	lastWrite atomic.Int64
+	lastWrite atomic.Int64 // unix nanoseconds; 0 = never
 }
 
-func newActivityTailWriter(maxBytes int) *activityTailWriter {
-	return &activityTailWriter{
-		buf:      launch.NewTailBuffer(maxBytes),
-		capBytes: int64(maxBytes),
-	}
+func newExecOutput() *execOutput {
+	return &execOutput{buf: launch.NewTailBuffer(protocol.ExecMaxOutputBytes)}
 }
 
-func (w *activityTailWriter) Write(p []byte) (int, error) {
+func (w *execOutput) Write(p []byte) (int, error) {
 	n, err := w.buf.Write(p)
 	if n > 0 {
 		w.total.Add(int64(n))
@@ -667,7 +528,16 @@ func (w *activityTailWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (w *activityTailWriter) Bytes() []byte        { return []byte(w.buf.String()) }
-func (w *activityTailWriter) TotalBytes() int64    { return w.total.Load() }
-func (w *activityTailWriter) LastWriteNano() int64 { return w.lastWrite.Load() }
-func (w *activityTailWriter) Truncated() bool      { return w.total.Load() > w.capBytes }
+// tail returns the last n bytes written, secrets redacted, cut at a line start when it
+// can be and never inside a character; cut reports that more was written before it.
+func (w *execOutput) tail(n int) (text string, cut bool) {
+	s := w.buf.String()
+	cut = w.total.Load() > int64(len(s))
+	if len(s) > n {
+		s, cut = s[len(s)-n:], true
+		if i := strings.IndexByte(s, '\n'); i >= 0 && i < len(s)-1 && i < n/4 {
+			s = s[i+1:]
+		}
+	}
+	return redact.Secrets(strings.ToValidUTF8(s, "")), cut
+}

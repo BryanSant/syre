@@ -1,8 +1,8 @@
 package worker
 
 import (
-	"context"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -11,167 +11,182 @@ import (
 	"github.com/BryanSant/syre/internal/protocol"
 )
 
-func sleepCmd(seconds int) string {
+// execSleep is a command that prints "start", then sleeps secs seconds.
+func execSleep(secs int) (shell, command string) {
 	if runtime.GOOS == "windows" {
-		// Works in both Git Bash and PowerShell when using sleep/Start-Sleep,
-		// so pick the matching syntax based on whether Git Bash is detected.
-		sh, _ := execShellCommand("", "")
-		if strings.Contains(strings.ToLower(sh), "bash") {
-			return "sleep " + itoa(seconds)
+		return "pwsh", "Write-Output start; Start-Sleep -Seconds " + itoa(secs)
+	}
+	return "sh", "echo start; sleep " + itoa(secs)
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+type execEvents struct {
+	mu  sync.Mutex
+	evs []protocol.ExecEventPayload
+}
+
+func (e *execEvents) emit(ev protocol.ExecEventPayload) {
+	e.mu.Lock()
+	e.evs = append(e.evs, ev)
+	e.mu.Unlock()
+}
+
+func (e *execEvents) wait(t *testing.T, n int) []protocol.ExecEventPayload {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		e.mu.Lock()
+		got := append([]protocol.ExecEventPayload(nil), e.evs...)
+		e.mu.Unlock()
+		if len(got) >= n {
+			return got
 		}
-		return "Start-Sleep -Seconds " + itoa(seconds)
-	}
-	return "sleep " + itoa(seconds)
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
-}
-
-func TestExecSupervisorRejectsMissingGuard(t *testing.T) {
-	var sup execSupervisor
-	res := sup.Run(context.Background(), protocol.ExecRunPayload{
-		ExecID:  "ex-1",
-		Command: "echo hi",
-	}, nil)
-	if res.Status != protocol.ExecStatusRejected {
-		t.Fatalf("status = %q, want %q (err=%q)", res.Status, protocol.ExecStatusRejected, res.Error)
-	}
-}
-
-func TestExecSupervisorBoundedSyncSuccessAndTimeout(t *testing.T) {
-	var sup execSupervisor
-	defer sup.CloseAll()
-
-	okRes := sup.Run(context.Background(), protocol.ExecRunPayload{
-		ExecID:         "ex-ok",
-		Command:        "echo hello-fleet",
-		TimeoutSeconds: 10,
-	}, nil)
-	if okRes.Status != protocol.ExecStatusCompleted {
-		t.Fatalf("ok status = %q, err = %q, stderr = %q", okRes.Status, okRes.Error, okRes.StderrTail)
-	}
-	if !strings.Contains(okRes.StdoutTail, "hello-fleet") {
-		t.Fatalf("stdout = %q, want hello-fleet", okRes.StdoutTail)
-	}
-
-	toRes := sup.Run(context.Background(), protocol.ExecRunPayload{
-		ExecID:         "ex-to",
-		Command:        sleepCmd(15),
-		TimeoutSeconds: 1,
-	}, nil)
-	if toRes.Status != protocol.ExecStatusTimedOut {
-		t.Fatalf("timeout status = %q, want %q (err=%q)", toRes.Status, protocol.ExecStatusTimedOut, toRes.Error)
-	}
-}
-
-func TestExecSupervisorLocalWatchdogKillsSilentProcess(t *testing.T) {
-	var sup execSupervisor
-	defer sup.CloseAll()
-
-	finished := make(chan protocol.ExecEventPayload, 4)
-	res := sup.Run(context.Background(), protocol.ExecRunPayload{
-		ExecID:               "ex-hung",
-		Command:              sleepCmd(20),
-		CheckIntervalSeconds: 1,
-		MaxSilentIntervals:   1,
-		CheckMode:            protocol.ExecCheckLocal,
-	}, func(ev protocol.ExecEventPayload) {
-		if ev.Kind == protocol.ExecEventFinished {
-			finished <- ev
+		if time.Now().After(deadline) {
+			t.Fatalf("got %d exec events, want %d", len(got), n)
 		}
-	})
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestExecRunReturnsTheResultOfACommandThatEndsWithinTheWait(t *testing.T) {
+	var s execSupervisor
+	var evs execEvents
+	res := s.Run(protocol.ExecRunPayload{ExecID: "x1", Command: "echo hello", TimeoutSeconds: 30, WaitSeconds: 20}, evs.emit)
+	if res.Status != protocol.ExecStatusCompleted || res.ExitCode == nil || *res.ExitCode != 0 || !strings.Contains(res.Stdout, "hello") {
+		t.Fatalf("result = %+v", res)
+	}
+	// Answered with its result: no event repeats it.
+	time.Sleep(100 * time.Millisecond)
+	if len(evs.evs) != 0 {
+		t.Fatalf("events for a command answered inline: %+v", evs.evs)
+	}
+	// Kept for exec.status.
+	if st := s.Status(protocol.ExecControlPayload{ExecID: "x1"}); st.Status != protocol.ExecStatusCompleted {
+		t.Fatalf("status = %+v", st)
+	}
+	fail := s.Run(protocol.ExecRunPayload{ExecID: "x2", Command: "exit 3", TimeoutSeconds: 30, WaitSeconds: 20}, evs.emit)
+	if fail.Status != protocol.ExecStatusFailed || fail.ExitCode == nil || *fail.ExitCode != 3 {
+		t.Fatalf("failed result = %+v", fail)
+	}
+}
+
+func TestExecRunRefusesWhatItMustNotRun(t *testing.T) {
+	var s execSupervisor
+	for name, req := range map[string]protocol.ExecRunPayload{
+		"no limit":      {ExecID: "a", Command: "echo x"},
+		"no command":    {ExecID: "b", Command: "  ", TimeoutSeconds: 5},
+		"no id":         {Command: "echo x", TimeoutSeconds: 5},
+		"limit too big": {ExecID: "c", Command: "echo x", TimeoutSeconds: protocol.ExecMaxTimeoutSeconds + 1},
+	} {
+		if res := s.Run(req, nil); res.Status != protocol.ExecStatusRejected || res.Error == "" {
+			t.Fatalf("%s: result = %+v, want rejected with a reason", name, res)
+		}
+	}
+	if res := s.Run(protocol.ExecRunPayload{ExecID: "d", Command: "echo x", TimeoutSeconds: 5, Shell: "tcsh-nope"}, nil); res.Status != protocol.ExecStatusFailed || !strings.Contains(res.Error, "shell") {
+		t.Fatalf("unknown shell: result = %+v", res)
+	}
+	if res := s.Run(protocol.ExecRunPayload{ExecID: "e", Command: "echo x", TimeoutSeconds: 5, Dir: "/no/such/dir/anywhere"}, nil); res.Status != protocol.ExecStatusFailed || !strings.Contains(res.Error, "dir") {
+		t.Fatalf("missing dir: result = %+v", res)
+	}
+	if st := s.Status(protocol.ExecControlPayload{ExecID: "never"}); st.Status != protocol.ExecStatusUnknown {
+		t.Fatalf("status of an unknown command = %+v", st)
+	}
+}
+
+func TestExecRunKillsAtTheWallClockLimit(t *testing.T) {
+	var s execSupervisor
+	shell, cmd := execSleep(30)
+	started := time.Now()
+	res := s.Run(protocol.ExecRunPayload{ExecID: "x1", Shell: shell, Command: cmd, TimeoutSeconds: 1, WaitSeconds: 20}, nil)
+	if res.Status != protocol.ExecStatusTimedOut || !strings.Contains(res.Error, "1s limit") {
+		t.Fatalf("result = %+v", res)
+	}
+	if took := time.Since(started); took > 15*time.Second {
+		t.Fatalf("the kill took %s", took)
+	}
+	if !strings.Contains(res.Stdout, "start") {
+		t.Fatalf("output before the kill is lost: %+v", res)
+	}
+}
+
+func TestExecRunKillsACommandThatGoesQuiet(t *testing.T) {
+	var s execSupervisor
+	shell, cmd := execSleep(30)
+	res := s.Run(protocol.ExecRunPayload{ExecID: "x1", Shell: shell, Command: cmd, TimeoutSeconds: 60, IdleTimeoutSeconds: 1, WaitSeconds: 20}, nil)
+	if res.Status != protocol.ExecStatusStalled || !strings.Contains(res.Error, "no output for 1s") {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestExecRunAnswersRunningAfterTheWaitAndReportsTheEnd(t *testing.T) {
+	var s execSupervisor
+	var evs execEvents
+	shell, cmd := execSleep(2)
+	res := s.Run(protocol.ExecRunPayload{ExecID: "x1", Shell: shell, Command: cmd, TimeoutSeconds: 60, WaitSeconds: 0, OriginChatID: "chat-1"}, evs.emit)
 	if res.Status != protocol.ExecStatusRunning {
-		t.Fatalf("start status = %q, want running (err=%q)", res.Status, res.Error)
+		t.Fatalf("result = %+v, want running", res)
 	}
-
-	select {
-	case ev := <-finished:
-		if ev.Status != protocol.ExecStatusHungKilled {
-			t.Fatalf("finished status = %q, want %q (err=%q)", ev.Status, protocol.ExecStatusHungKilled, ev.Error)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("timed out waiting for local watchdog to kill silent process")
+	got := evs.wait(t, 1)
+	ev := got[0]
+	if ev.ExecID != "x1" || ev.OriginChatID != "chat-1" || ev.Status != protocol.ExecStatusCompleted || ev.ExitCode == nil || *ev.ExitCode != 0 {
+		t.Fatalf("event = %+v", ev)
 	}
-}
-
-func TestExecSupervisorOrchestratorCheckinAndDeadmanKill(t *testing.T) {
-	var sup execSupervisor
-	defer sup.CloseAll()
-
-	var mu sync.Mutex
-	var checkins int
-	finished := make(chan protocol.ExecEventPayload, 4)
-
-	res := sup.Run(context.Background(), protocol.ExecRunPayload{
-		ExecID:               "ex-orch",
-		Command:              sleepCmd(20),
-		CheckIntervalSeconds: 1,
-		CheckMode:            protocol.ExecCheckOrchestrator,
-		CheckinGraceSeconds:  1,
-	}, func(ev protocol.ExecEventPayload) {
-		switch ev.Kind {
-		case protocol.ExecEventCheckin:
-			mu.Lock()
-			checkins++
-			n := checkins
-			mu.Unlock()
-			if n == 1 {
-				// Keep alive once, then stop responding so the dead-man's switch fires.
-				ka := sup.Keepalive("ex-orch", 1)
-				if !ka.OK {
-					t.Errorf("keepalive failed: %+v", ka)
-				}
-			}
-		case protocol.ExecEventFinished:
-			finished <- ev
-		}
-	})
-	if res.Status != protocol.ExecStatusRunning {
-		t.Fatalf("start status = %q, want running", res.Status)
-	}
-
-	select {
-	case ev := <-finished:
-		if ev.Status != protocol.ExecStatusTimedOut {
-			t.Fatalf("finished status = %q, want %q (err=%q)", ev.Status, protocol.ExecStatusTimedOut, ev.Error)
-		}
-		mu.Lock()
-		gotCheckins := checkins
-		mu.Unlock()
-		if gotCheckins < 2 {
-			t.Fatalf("checkins = %d, want >= 2 (one kept alive, second expired)", gotCheckins)
-		}
-	case <-time.After(12 * time.Second):
-		t.Fatal("timed out waiting for dead-man's switch to kill process")
+	if !strings.Contains(ev.OutputTail, "start") || ev.Command == "" || ev.EndedAt.IsZero() {
+		t.Fatalf("event lacks what the pulse needs: %+v", ev)
 	}
 }
 
-func TestExecSupervisorCancel(t *testing.T) {
-	var sup execSupervisor
-	defer sup.CloseAll()
-
-	res := sup.Run(context.Background(), protocol.ExecRunPayload{
-		ExecID:               "ex-cancel",
-		Command:              sleepCmd(20),
-		CheckIntervalSeconds: 10,
-		CheckMode:            protocol.ExecCheckLocal,
-	}, nil)
-	if res.Status != protocol.ExecStatusRunning {
-		t.Fatalf("start status = %q, want running", res.Status)
+func TestExecCancelAndShutdownKillAndReport(t *testing.T) {
+	var s execSupervisor
+	var evs execEvents
+	shell, cmd := execSleep(30)
+	for _, id := range []string{"x1", "x2"} {
+		if res := s.Run(protocol.ExecRunPayload{ExecID: id, Shell: shell, Command: cmd, TimeoutSeconds: 60}, evs.emit); res.Status != protocol.ExecStatusRunning {
+			t.Fatalf("%s: result = %+v", id, res)
+		}
 	}
-	c := sup.Cancel("ex-cancel")
-	if !c.OK || c.Status != protocol.ExecStatusCanceled {
-		t.Fatalf("cancel = %+v, want OK + canceled", c)
+	if res := s.Cancel(protocol.ExecControlPayload{ExecID: "x1"}); res.Status != protocol.ExecStatusCanceled {
+		t.Fatalf("cancel = %+v", res)
+	}
+	// Canceling again returns how it ended.
+	if res := s.Cancel(protocol.ExecControlPayload{ExecID: "x1"}); res.Status != protocol.ExecStatusCanceled {
+		t.Fatalf("second cancel = %+v", res)
+	}
+	s.CloseAll()
+	got := evs.wait(t, 2)
+	by := map[string]protocol.ExecEventPayload{}
+	for _, ev := range got {
+		by[ev.ExecID] = ev
+	}
+	if by["x1"].Status != protocol.ExecStatusCanceled || by["x2"].Status != protocol.ExecStatusCanceled || !strings.Contains(by["x2"].Error, "syred stopped") {
+		t.Fatalf("events = %+v", got)
+	}
+}
+
+func TestExecOutputTailIsBoundedAndSaysWhenCut(t *testing.T) {
+	w := newExecOutput()
+	for i := 0; i < 200; i++ {
+		_, _ = w.Write([]byte("line of output number " + itoa(i%100) + "\n"))
+	}
+	text, cut := w.tail(256)
+	if len(text) > 256 || !cut || !strings.HasPrefix(text, "line of output") {
+		t.Fatalf("tail = %q (cut %v)", text, cut)
+	}
+	if all, cut := w.tail(protocol.ExecMaxOutputBytes); cut || !strings.HasSuffix(all, "number 99\n") {
+		t.Fatalf("whole output reported cut %v", cut)
+	}
+}
+
+func TestExecPruneForgetsOldEndedCommands(t *testing.T) {
+	var s execSupervisor
+	s.Run(protocol.ExecRunPayload{ExecID: "old", Command: "echo x", TimeoutSeconds: 30, WaitSeconds: 20}, nil)
+	s.mu.Lock()
+	s.runs["old"].endedAt = time.Now().Add(-2 * execKeepFor)
+	s.pruneLocked(time.Now())
+	_, kept := s.runs["old"]
+	s.mu.Unlock()
+	if kept {
+		t.Fatal("a command that ended two hours ago is still kept")
 	}
 }
