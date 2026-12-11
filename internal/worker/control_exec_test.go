@@ -154,12 +154,9 @@ func TestExecCancelAndShutdownKillAndReport(t *testing.T) {
 		t.Fatalf("second cancel = %+v", res)
 	}
 	s.CloseAll()
-	got := evs.wait(t, 2)
-	by := map[string]protocol.ExecEventPayload{}
-	for _, ev := range got {
-		by[ev.ExecID] = ev
-	}
-	if by["x1"].Status != protocol.ExecStatusCanceled || by["x2"].Status != protocol.ExecStatusCanceled || !strings.Contains(by["x2"].Error, "syred stopped") {
+	// The shutdown is reported; the cancel was answered to its caller and is not.
+	got := evs.wait(t, 1)
+	if len(got) != 1 || got[0].ExecID != "x2" || got[0].Status != protocol.ExecStatusCanceled || !strings.Contains(got[0].Error, "syred stopped") {
 		t.Fatalf("events = %+v", got)
 	}
 }

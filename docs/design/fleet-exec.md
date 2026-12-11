@@ -55,7 +55,8 @@ answers a pulse in time dies of a rate limit, and costs a turn per interval for 
 ### One call, or one call and one pulse
 
 The hub asks every target at once and waits up to **45 s** (`fleetExecInlineWait`, below the
-tool-call timeout agents get).
+tool-call timeout agents get). A command whose limit is shorter is waited for to its limit and a
+few seconds more, so its `timed_out` comes back in the call.
 
 * A command that ends in that time returns in the call: status, exit code, duration and the
   tail of stdout and of stderr.
@@ -63,6 +64,7 @@ tool-call timeout agents get).
   `exec.event`; the hub records an `exec_finished` pulse for the chat that ran it, with the
   id, machine, outcome, duration, the command's first line and, when it did not complete, its
   last line of output. `action=status` reads the output so far; `action=cancel` kills it.
+  A cancel is answered in its own call and sends no pulse.
 
 `exec.event` is spooled (`spool.ClassReport`, `spool.md`): an end that happens while the hub
 is away is delivered when the link is back.

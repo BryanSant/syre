@@ -118,7 +118,7 @@ func TestFleetExecRunsOnTheMachinesThatMatchAndSaysWhyNotOnTheNamedRest(t *testi
 		t.Fatalf("lin got %d run requests", len(got))
 	}
 	p := got[0]
-	if p.Command != "uptime" || p.TimeoutSeconds != 10 || p.WaitSeconds != 10 || p.OutputBytes != 512 || p.OriginChatID != "chat-1" {
+	if p.Command != "uptime" || p.TimeoutSeconds != 10 || p.WaitSeconds != 15 || p.OutputBytes != 512 || p.OriginChatID != "chat-1" {
 		t.Fatalf("payload = %+v", p)
 	}
 	if by["lin"].ExecID != p.ExecID || execIDMachine(p.ExecID) == "" {

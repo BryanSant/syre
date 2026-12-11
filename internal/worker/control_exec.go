@@ -225,7 +225,8 @@ loop:
 	r.mu.Unlock()
 	close(r.done)
 
-	if detached && emit != nil {
+	// A cancel is answered to whoever asked for it: no event (and so no pulse) repeats it.
+	if detached && end != execEndCanceled && emit != nil {
 		emit(r.event())
 	}
 }

@@ -27,6 +27,9 @@ const (
 	// ends in that time returns its result in the call; a longer one returns as running
 	// and its end comes as a pulse. Short of the tool-call timeout agents are given.
 	fleetExecInlineWait = 45 * time.Second
+	// fleetExecEndMargin is added to a short command's limit for the wait, so a command
+	// killed at its limit returns as timed_out in the call, not as running.
+	fleetExecEndMargin = 5 * time.Second
 	// fleetExecRPCMargin is the hub's allowance over syred's own wait for the reply.
 	fleetExecRPCMargin = 15 * time.Second
 	// fleetExecControlTimeout bounds a status or cancel request.
@@ -92,7 +95,7 @@ func (s *FleetService) fleetExecRun(ctx context.Context, in fleetapi.FleetExecIn
 	}
 
 	origin, _ := cause.ChatOriginFrom(ctx)
-	wait := min(time.Duration(in.TimeoutSeconds)*time.Second, fleetExecInlineWait)
+	wait := min(time.Duration(in.TimeoutSeconds)*time.Second+fleetExecEndMargin, fleetExecInlineWait)
 	results := make([]fleetapi.FleetExecMachineResult, len(targets))
 	var wg sync.WaitGroup
 	for i, w := range targets {
