@@ -175,12 +175,15 @@ func (s *Service) SyncObservedIdle(ctx context.Context, t store.Task, account, r
 
 // SyncObservedPrompt creates or reuses a pending Decisions question when an observed
 // external session reports a genuine awaiting_decision state (e.g. Claude permission
-// prompt, waitingFor, Copilot ask_user). newPrompt says the report follows new work in
-// the session (it was running, or the report carries new activity): without it the
-// report repeats the prompt the session already showed, so one the user dismissed is
-// not raised again. Returns (question, true) when a pending question exists for this
-// prompt.
-func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account, prompt string, newPrompt bool) (store.Question, bool) {
+// prompt, waitingFor, Copilot ask_user). call is the tool call the prompt asks to
+// approve, when the session's machine identified it (nil otherwise): with one that can
+// be told from other calls (observedPermission) the question is a permission with Allow
+// and Deny, showing the call as a managed chat's permission prompt does; without, it is
+// a free-text question. newPrompt says the report follows new work in the session (it
+// was running, or the report carries new activity): without it the report repeats the
+// prompt the session already showed, so one the user dismissed is not raised again.
+// Returns (question, true) when a pending question exists for this prompt.
+func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account, prompt string, call *protocol.ObservedPendingCall, newPrompt bool) (store.Question, bool) {
 	if s == nil || s.store == nil || t.ID == "" || t.Origin != protocol.TaskOriginExternal {
 		return store.Question{}, false
 	}
@@ -189,7 +192,10 @@ func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account,
 		prompt = fmt.Sprintf("Waiting for your input in %s", textutil.FirstNonBlank(t.Agent, "agent"))
 	}
 	prompt = textutil.Clip(prompt, 240)
-	key := observedKey(observedPromptPrefix, normalizedPrompt(prompt, nil))
+	// The call is part of the key: a prompt for another call ("approve Bash" again) is
+	// another question, never the earlier one with the earlier call's detail.
+	perm, callKey := observedPermission(call)
+	key := observedKey(observedPromptPrefix, normalizedPrompt(prompt, nil)+callKey)
 
 	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
@@ -237,6 +243,10 @@ func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account,
 		Prompt:        prompt,
 		AllowText:     true,
 		Category:      "observed",
+	}
+	if perm != nil {
+		q.Kind, q.Permission, q.Options = store.QuestionKindPermission, perm, observedPermissionOptions()
+		q.Prompt = textutil.Clip(textutil.FirstNonBlank(protocol.PermissionHeadline(call.Permission()), prompt), 240)
 	}
 	q.Refs = s.Refs(ctx, q.Prompt, q.Context)
 	q.GroupKey = questionGroupKey(q, store.ChatSession{})
@@ -412,8 +422,10 @@ func bindObservedToChat(q *store.Question, cs store.ChatSession) {
 }
 
 // AdoptAndReply adopts the observed session behind an observed question, marks the
-// question answered with in.Text, and sends in.Text as the user's reply in the newly
-// adopted chat. It returns the HTTP status to answer with: 200 with the question and
+// question answered with in's option and text, and sends the answer as the user's reply
+// in the newly adopted chat (proseReplyText composes an option's sentence). Allow on a
+// native permission prompt also arms the one-time pre-approval of the call it showed
+// (observed_allow.go). It returns the HTTP status to answer with: 200 with the question and
 // the adoption, 409 (no error) with the adoption's live conflict when the external CLI
 // is busy or cannot be stopped, and an error with its status otherwise. One adoption
 // runs per session: a second call while the first is in flight is ErrAdoptInProgress.
@@ -487,6 +499,10 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 		answer.By, answer.At = causedBy, now
 		cur.Answer = answer
 		err = s.store.UpdateQuestion(ctx, cur)
+	}
+	if err == nil {
+		// Before the reply goes out: the resumed agent asks again only after it.
+		s.armObservedAllowLocked(cur, cs)
 	}
 	if err != nil {
 		s.mu.Unlock()

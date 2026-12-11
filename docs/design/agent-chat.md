@@ -372,6 +372,61 @@ tool-call title as a subtitle.
   adopted shows a hint to reply in its own app. Both kinds can be dismissed, which puts
   the task back to idle; adopting with the Adopt button moves an open prose question to
   the new chat and expires a prompt's question (the stopped CLI's prompt is gone).
+
+  **A native tool-permission prompt with Allow and Deny.** Syre cannot press a key in a
+  terminal it does not own, so "allowing" such a prompt means adopting the session and
+  letting the resumed agent run the one call the prompt showed.
+
+  * *The pending call.* When syred can tell with certainty which tool call the prompt asks
+    about, its report carries it (`external.session.pending_call`,
+    `protocol.ObservedPendingCall`: `tool`, `action`, and what applies of `command`,
+    `paths`, `url`, plus the agent's own `summary`). It is read through
+    `NormalizePermission`, as a managed chat's permission prompt is, and never sent with a
+    value that is cut or longer than 4,000 bytes. Per agent:
+
+    | Agent | Pending call | Read from |
+    |---|---|---|
+    | claude | yes | `sessions/<pid>.json` says `waiting` / `approve <Tool>`; the call is the one `tool_use` of that tool with no `tool_result` in the current turn of the transcript (the last 8 MiB). None when two such calls wait, when an Agent (Task) call is running (the prompt may be a sub-agent's, whose call is in its own transcript), or when the turn's start is not in what was read. |
+    | copilot | yes, for `shell`, `write`, `read` and `url` requests | the `permission.requested` record of `events.jsonl`, which names the command, file or URL itself. The tool name is the one Syre's read-only card uses for the kind (`bash`, `edit`, `view`, `web_fetch`). An `mcp`, `memory`, `custom-tool` or `hook` request does not say what would run: none. |
+    | muse | no | its `approval` records give the state only; the repo has no record of what they name |
+    | codex, grok, agy, pi, opencode, kiro | no | their observers report no prompt at all (status comes from the records, which hold none) |
+    | hooks, process scan | no | claude's `Notification` hook carries a message, not the call's input |
+
+  * *The question.* With a pending call that can be told from another one (it has a tool
+    and a command, a path or a URL: `protocol.PermissionCallKey`) the `source = "observed"`
+    question is `kind = "permission"`: its prompt is the call's headline, `permission`
+    holds the call (the card shows it as it shows a managed permission), and its options
+    are `observed_allow` (`allow_once`) and `observed_deny` (`reject_once`); typed text is
+    still taken, alone or as a note. Without one it is the free-text question above. The
+    call is part of the question's key, so a prompt for another call is another question.
+  * *Never answered automatically.* A managed chat's permission questions are governed by
+    its permission mode and the Auto countdown; an observed one is not: `AfterCreated`
+    returns before that branch, `tryAutoPermissionCountdown` and `answerQuestionIf` each
+    refuse an observed question, and it is never in "Go ahead on all N confirms".
+    Answering closes the user's CLI, so only the user does it.
+  * *Allow* (`adopt-reply` with `observed_allow`) adopts as above, sends "Continue with
+    what you were doing … I allow it: `<tool>: <command or paths or URL>` … run it again"
+    and pre-approves that one call for the adopted chat. When the agent then asks
+    permission for the same call, the hub answers that prompt with its `allow_once`
+    option itself (`Service.allowPreapproved`, from `ForElicitation`; cause
+    `system` / `observed_allow`) and records a `preapproved` question event under the
+    observed question's sid. *Same* means equal `protocol.PermissionCallKey`: tool name
+    (case folded), action, command (trimmed, line endings normalised, otherwise byte for
+    byte), paths (slashes forward, cleaned, as a set) and URL; a value that was cut
+    (ends in "…", as a long input does in a managed prompt) matches nothing. The
+    pre-approval is used once, lasts 2 minutes from the answer (`observedAllowWindow`; a
+    later request records `preapproval_expired` and waits for the user), is kept in memory
+    only (a hub restart forgets it), and is never used for a hard stop or a prompt with no
+    `allow_once` option. Any other request, before or after, goes through the chat's
+    permission mode.
+  * *Deny* (`observed_deny`) adopts and sends "I decline the action … Do not run it:
+    `<call>`", then the typed note, or "Wait for my next instruction." when there is none.
+    It pre-approves nothing.
+  * *The card* (`QuestionAdoptNote`) says in one amber line above the buttons that
+    answering closes the CLI session where it runs and continues it in Syre, and for a
+    permission that Allow covers the one action. The primary is "Adopt and allow" (Enter),
+    "Deny" beside it (N); a session at a prompt is live, so the first click answers with
+    the usual conflict and "Stop CLI & reply" sends it again with `force_stop`.
 * **The Decisions dialog and the question card** (`web/src/features/decisions`,
   `web/src/features/questions`). One dialog, opened from every page, at one size whatever
   it shows (1180×740 on a desktop, less only when the window is smaller; long content

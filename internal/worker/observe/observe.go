@@ -60,6 +60,10 @@ type Session struct {
 	// grow.
 	Status  protocol.ChatStatus
 	Waiting string
+	// Pending is the tool call an awaiting_decision session's permission prompt asks
+	// about, when the source reads live status and can tell which call it is with
+	// certainty; nil otherwise. A change is reported as one of Status is.
+	Pending *protocol.ObservedPendingCall
 	// Alive marks a session a running agent process holds although the agent publishes
 	// no status (codex): its status still comes from the records, but it doesn't age out
 	// while the process runs.

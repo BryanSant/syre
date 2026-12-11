@@ -59,11 +59,14 @@ export function DiscussButton(props: { card: QuestionCardState; keys: boolean; c
 }
 
 /**
- * An observed session's one line: answering here adopts the session into Syre, or, where
- * it cannot be adopted, that it can only be answered where it runs.
+ * An observed session's one line, plain to see above the buttons: answering here closes
+ * the CLI session where it runs and continues it in Syre (a permission prompt adds that
+ * Allow covers the one action shown), or, where it cannot be adopted, that it can only be
+ * answered where it runs.
  */
 export function QuestionAdoptNote(props: { card: QuestionCardState }) {
   const client = createMemo(() => observedClientLabel(props.card.question().observed_client));
+  const permission = () => props.card.layout().kind === 'permission';
   return (
       <Show when={props.card.observed() && props.card.pending()}>
         <Show
@@ -75,9 +78,18 @@ export function QuestionAdoptNote(props: { card: QuestionCardState }) {
             </p>
           }
         >
-          <p class="sy-q-note m-0" data-testid="question-adopt-note">
-            This session runs in {client() ?? 'your terminal'}. Answering here moves it into Syre and closes{' '}
-            {client() ? 'its copy there' : 'the terminal copy'}.
+          <p class="sy-q-note m-0" data-tone="amber" data-testid="question-adopt-note" role="note">
+            <Icon name="shell" size={15} class="shrink-0 mt-0.5" />
+            <span>
+              <strong class="font-semibold">
+                Answering here closes this CLI session in {client() ?? 'your terminal'} and continues it in Syre.
+              </strong>
+              <Show when={permission()}>
+                {' '}
+                Allow lets the agent run this one action there; anything else it asks goes through Syre's
+                permissions.
+              </Show>
+            </span>
           </p>
         </Show>
       </Show>

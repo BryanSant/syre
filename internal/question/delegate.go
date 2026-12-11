@@ -997,6 +997,9 @@ func (s *Service) tryAutoPermissionCountdown(ctx context.Context, q store.Questi
 	if q.Kind != store.QuestionKindPermission || q.Status != store.QuestionOpen || q.HardStop {
 		return false
 	}
+	if isObservedQuestion(q) {
+		return false // an observed session's native prompt: only the user answers it (by adopting)
+	}
 	cs, err := s.store.GetChatSession(ctx, q.ChatID)
 	if err != nil {
 		return false

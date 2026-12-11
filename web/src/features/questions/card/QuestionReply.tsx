@@ -19,6 +19,7 @@ export function QuestionReply(props: QuestionReplyProps) {
   const hasButtons = () => !!layout().primary || layout().others.length > 0;
   const leads = () => layout().kind === 'open' || layout().kind === 'prompt';
   const placeholder = () => {
+    if (props.card.adopting() && layout().kind === 'permission') return 'Add a note, or reply instead…';
     if (props.card.adopting()) return hasButtons() ? 'Reply instead…' : 'Type your reply…';
     if (leads()) return 'Type your answer…';
     return layout().list ? 'Or something else…' : 'Or type your own answer…';

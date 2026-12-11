@@ -9799,6 +9799,10 @@
         "type": "string",
         "optional": true
       },
+      "pending_call": {
+        "type": "*protocol.ObservedPendingCall",
+        "optional": true
+      },
       "plan": {
         "type": "[]protocol.AgentPlanItem",
         "optional": true
@@ -12147,6 +12151,10 @@
         "type": "string",
         "optional": true
       },
+      "pending_call": {
+        "type": "*protocol.ObservedPendingCall",
+        "optional": true
+      },
       "reset": {
         "type": "bool",
         "optional": true
@@ -13785,6 +13793,30 @@
         "optional": true
       },
       "task_id": {
+        "type": "string",
+        "optional": true
+      }
+    },
+    "protocol.ObservedPendingCall": {
+      "action": {
+        "type": "protocol.PermissionAction"
+      },
+      "command": {
+        "type": "string",
+        "optional": true
+      },
+      "paths": {
+        "type": "[]string",
+        "optional": true
+      },
+      "summary": {
+        "type": "string",
+        "optional": true
+      },
+      "tool": {
+        "type": "string"
+      },
+      "url": {
         "type": "string",
         "optional": true
       }

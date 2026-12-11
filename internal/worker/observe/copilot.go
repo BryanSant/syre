@@ -423,6 +423,24 @@ func (p *copilotPermission) elicitation(id string) *protocol.AgentElicitation {
 	return el
 }
 
+// pendingCall is the tool call the prompt asks about: a shell command, a file to write or
+// read, or a URL to fetch, as the request itself names it. nil for the kinds whose
+// request does not say what would run (mcp, memory, custom-tool, hook, ...).
+func (p *copilotPermission) pendingCall(id string) *protocol.ObservedPendingCall {
+	switch p.Kind {
+	case "shell", "write", "read", "url":
+	default:
+		return nil
+	}
+	el := p.elicitation(id)
+	perm := el.Permission
+	if perm == nil || perm.Command == "" && len(perm.Paths) == 0 && perm.URL == "" {
+		return nil
+	}
+	// The summary is copilot's own stated intention, never the card's composed title.
+	return protocol.ObservedPendingCallOf(el.ToolCall, chat.Redact(textutil.EllipsizeBytes(p.Intention, 500)))
+}
+
 // copilotPromptTool says what a tool call that blocks on the user waits for (ask_user
 // asks a question, exit_plan_mode asks to approve the plan); "" for other tools.
 func copilotPromptTool(name string, args jsontext.Value) string {
@@ -456,6 +474,8 @@ func copilotWaitingText(s string) string {
 // or a prompting tool call ("tool:" + its call id), and what it waits for.
 type copilotPrompt struct {
 	id, what string
+	// call is the tool call a permission request asks about (nil when it does not say).
+	call *protocol.ObservedPendingCall
 	// perm marks a permission request, which has a card to resolve (not a prompting
 	// tool call, whose own card ends with the call).
 	perm bool
@@ -617,7 +637,7 @@ func (r *copilotReader) line(line []byte) {
 		r.toolStart(d, at)
 	case "permission.requested":
 		if p := d.PermissionRequest; p != nil && d.RequestID != "" {
-			r.prompts = append(r.prompts, copilotPrompt{id: d.RequestID, what: p.waiting(), perm: true})
+			r.prompts = append(r.prompts, copilotPrompt{id: d.RequestID, what: p.waiting(), call: p.pendingCall(d.RequestID), perm: true})
 			r.add(protocol.AgentChatEvent{Kind: protocol.EventElicitation, Elicitation: p.elicitation(d.RequestID)}, at)
 			r.needsYou(at)
 		}
@@ -674,7 +694,8 @@ func (r *copilotReader) set(s protocol.ChatStatus, at time.Time) {
 
 // needsYou emits the awaiting-decision status for the oldest open prompt.
 func (r *copilotReader) needsYou(at time.Time) {
-	r.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusAwaitingDecision, Text: r.prompts[0].what}, at)
+	r.add(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusAwaitingDecision, Text: r.prompts[0].what,
+		PendingCall: r.prompts[0].call}, at)
 }
 
 // drop removes the open prompt id, reporting whether it was open.

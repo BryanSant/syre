@@ -195,3 +195,57 @@ func TestCopilotOpenPromptResolvesOnAbort(t *testing.T) {
 		t.Fatalf("kinds = %v", kinds)
 	}
 }
+
+// copilotPendingCalls lists the pending call of each awaiting_decision status, "-" for none.
+func copilotPendingCalls(evs []protocol.AgentChatEvent) []string {
+	var out []string
+	for _, ev := range evs {
+		if ev.Kind != protocol.EventStatus || ev.Status != protocol.ChatStatusAwaitingDecision {
+			continue
+		}
+		c := ev.PendingCall
+		if c == nil {
+			out = append(out, "-")
+			continue
+		}
+		out = append(out, strings.Join([]string{c.Tool, string(c.Action), c.Command, strings.Join(c.Paths, ","), c.URL, c.Summary}, "|"))
+	}
+	return out
+}
+
+// A permission request names what it asks to run, write, read or fetch: the status that
+// waits on it carries that call. A request that does not say (an MCP tool) and a
+// prompting tool call (ask_user) carry none.
+func TestCopilotPendingCall(t *testing.T) {
+	lines := []byte(`{"type":"assistant.turn_start","data":{},"timestamp":"2026-11-28T17:34:09.000Z"}
+{"type":"permission.requested","data":{"requestId":"r1","permissionRequest":{"kind":"shell","fullCommandText":"make a","intention":"Build a"}},"timestamp":"2026-11-28T17:34:09.100Z"}
+{"type":"permission.completed","data":{"requestId":"r1","result":{"kind":"approved"}},"timestamp":"2026-11-28T17:34:10.000Z"}
+{"type":"permission.requested","data":{"requestId":"r2","permissionRequest":{"kind":"write","fileName":"/work/demo/b.txt","intention":"Write b"}},"timestamp":"2026-11-28T17:34:10.200Z"}
+{"type":"permission.completed","data":{"requestId":"r2","result":{"kind":"approved"}},"timestamp":"2026-11-28T17:34:11.000Z"}
+{"type":"permission.requested","data":{"requestId":"r3","permissionRequest":{"kind":"url","url":"https://example.com/spec"}},"timestamp":"2026-11-28T17:34:11.200Z"}
+{"type":"permission.completed","data":{"requestId":"r3","result":{"kind":"approved"}},"timestamp":"2026-11-28T17:34:12.000Z"}
+{"type":"permission.requested","data":{"requestId":"r4","permissionRequest":{"kind":"mcp","serverName":"github","toolName":"create_issue","toolTitle":"Create issue"}},"timestamp":"2026-11-28T17:34:12.200Z"}
+{"type":"permission.completed","data":{"requestId":"r4","result":{"kind":"approved"}},"timestamp":"2026-11-28T17:34:13.000Z"}
+{"type":"permission.requested","data":{"requestId":"r5","permissionRequest":{"kind":"shell","fullCommandText":""}},"timestamp":"2026-11-28T17:34:13.200Z"}
+`)
+	got := copilotPendingCalls(CopilotEvents("c1", lines))
+	want := []string{
+		"bash|run|make a|||Build a",
+		"edit|edit||/work/demo/b.txt||Write b",
+		"web_fetch|fetch|||https://example.com/spec|",
+		"-",
+		"-",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("pending calls:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	// The recorded session's prompt, and a question the agent asks.
+	if got := copilotPendingCalls(CopilotEvents("c1", copilotSequence(t, "syre-perm-b"))); len(got) != 1 ||
+		got[0] != "bash|run|touch syre-perm-b.txt && echo made-b|||Create the requested file and print confirmation" {
+		t.Fatalf("recorded prompt's call = %q", got)
+	}
+	if got := copilotPendingCalls(CopilotEvents("c1", copilotSequence(t, "which color"))); len(got) != 1 || got[0] != "-" {
+		t.Fatalf("ask_user's call = %q", got)
+	}
+}

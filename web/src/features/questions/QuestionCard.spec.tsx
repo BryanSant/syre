@@ -47,6 +47,25 @@ function managed(overrides: Partial<QuestionView> = {}): QuestionView {
   });
 }
 
+/** An observed session stopped at its own permission prompt, with the call it asks about. */
+function observedPermission(overrides: Partial<QuestionView> = {}): QuestionView {
+  return observedQuestion({
+    id: 'q-obs-perm-1',
+    sid: 'qobsp1',
+    kind: 'permission',
+    source: 'observed',
+    category: 'observed',
+    prompt: 'npm publish --tag next',
+    context: undefined,
+    permission: { action: 'run', tool: 'Bash', command: 'npm publish --tag next', summary: 'Publish the next tag' },
+    options: [
+      { id: 'observed_allow', label: 'Allow', kind: 'allow_once' },
+      { id: 'observed_deny', label: 'Deny', kind: 'reject_once' },
+    ],
+    ...overrides,
+  });
+}
+
 const confirmOptions = [
   { id: 'go_ahead', label: 'Go ahead', consequence: 'I recommend pushing the tag after CI.', recommended: true },
   { id: 'no', label: 'No', consequence: 'Tells the agent not to, and to wait for your next instruction.' },
@@ -86,7 +105,9 @@ describe('QuestionCard (observed external sessions)', () => {
 
     expect(screen.getByTestId('question-asker')).toHaveTextContent('Claude in a terminal');
     expect(screen.getByTestId('question-title')).toHaveTextContent('Should I push the 0.72.0 tag now?');
-    expect(screen.getByTestId('question-adopt-note')).toHaveTextContent('Answering here moves it into Syre');
+    expect(screen.getByTestId('question-adopt-note')).toHaveTextContent(
+      'Answering here closes this CLI session in your terminal and continues it in Syre.',
+    );
     expect(screen.getByTestId('question-reply-input')).toBeInTheDocument();
     expect(screen.getByTestId('question-reply-send')).toHaveTextContent('Adopt and reply');
     expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Not waiting on me');
@@ -234,24 +255,98 @@ describe('QuestionCard (observed external sessions)', () => {
     t.done();
   });
 
-  it("makes an observed permission's buttons Adopt and allow and Deny", () => {
-    const t = mount(
-      observedQuestion({
-        kind: 'permission',
-        source: 'observed',
-        prompt: 'Allow: npm publish --tag next',
-        allow_text: false,
-        options: [
-          { id: 'allow', label: 'Allow', kind: 'allow_once' },
-          { id: 'deny', label: 'Deny', kind: 'reject_once' },
-        ],
+  it("shows an observed permission prompt's call, Adopt and allow, Deny, and that answering closes the CLI", () => {
+    const t = mount(observedPermission());
+
+    expect(screen.getByTestId('question-card')).toHaveAttribute('data-kind', 'permission');
+    expect(screen.getByTestId('question-title')).toHaveTextContent('npm publish --tag next');
+    const detail = screen.getByTestId('permission-detail');
+    expect(detail).toHaveTextContent('npm publish --tag next');
+    expect(detail).toHaveTextContent('Publish the next tag');
+    const note = screen.getByTestId('question-adopt-note');
+    expect(note).toHaveTextContent('Answering here closes this CLI session in your terminal and continues it in Syre.');
+    expect(note).toHaveTextContent('Allow lets the agent run this one action there');
+    expect(note).toHaveAttribute('data-tone', 'amber');
+
+    const allow = screen.getByTestId('question-option-observed_allow');
+    expect(allow).toHaveTextContent('Adopt and allow');
+    expect(allow).toHaveAttribute('data-primary');
+    expect(screen.getByTestId('question-option-observed_deny')).toHaveTextContent('Deny');
+    expect(screen.getByTestId('question-action-row').querySelectorAll('[data-option]')).toHaveLength(2);
+    // A side chat and the orchestrator need a session Syre runs.
+    expect(screen.getByTestId('question-discuss')).toBeDisabled();
+    expect(screen.queryByTestId('question-delegate')).not.toBeInTheDocument();
+    expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Not waiting on me');
+
+    t.done();
+  });
+
+  it('names the app an observed permission prompt runs in', () => {
+    const t = mount(observedPermission({ observed_client: 'vscode-agent-host' }));
+    expect(screen.getByTestId('question-adopt-note')).toHaveTextContent(
+      'Answering here closes this CLI session in VS Code and continues it in Syre.',
+    );
+    t.done();
+  });
+
+  it('sends Adopt and allow through adopt-reply, and again with force_stop after the live conflict', async () => {
+    const q = observedPermission();
+    const t = mount(q);
+    const adoptSpy = vi
+      .spyOn(t.app.api, 'adoptReplyQuestion')
+      .mockResolvedValueOnce({
+        adopt: { ok: false, state: 'conflict', task_id: 'task-ext-1', live: true, pid: 4242, status: 'awaiting_decision', can_stop: true },
+        error: 'This session is currently active (PID 4242).',
+      })
+      .mockResolvedValueOnce({
+        adopt: { ok: true, state: 'adopted', task_id: 'task-ext-1', chat_id: 'chat-new-1', chat_sid: 'cnew01' },
+        question: { ...q, chat_id: 'chat-new-1', observed: false, status: 'answered' },
+      });
+    const toast = vi.spyOn(t.app.toast, 'showInfo');
+
+    await fireEvent.click(screen.getByTestId('question-option-observed_allow'));
+    await waitFor(() => {
+      expect(adoptSpy).toHaveBeenNthCalledWith(1, q.id, { option_id: 'observed_allow', text: undefined, force_stop: undefined });
+      expect(screen.getByTestId('question-adopt-conflict')).toHaveTextContent('PID 4242');
+    });
+    expect(t.answer).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId('question-adopt-force'));
+    await waitFor(() => {
+      expect(adoptSpy).toHaveBeenNthCalledWith(2, q.id, { option_id: 'observed_allow', text: undefined, force_stop: true });
+      expect(t.app.questions.question(q.id)?.status).toBe('answered');
+    });
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('allowed the action'));
+
+    t.done();
+  });
+
+  it('sends Deny through adopt-reply with the typed note', async () => {
+    const q = observedPermission();
+    const t = mount(q);
+    const adoptSpy = vi.spyOn(t.app.api, 'adoptReplyQuestion').mockResolvedValue({
+      adopt: { ok: true, state: 'adopted', task_id: 'task-ext-1', chat_id: 'chat-new-1', chat_sid: 'cnew01' },
+      question: { ...q, chat_id: 'chat-new-1', observed: false, status: 'answered' },
+    });
+
+    await fireEvent.input(screen.getByTestId('question-reply-input'), { target: { value: 'Publish with --dry-run first.' } });
+    await fireEvent.click(screen.getByTestId('question-option-observed_deny'));
+    await waitFor(() =>
+      expect(adoptSpy).toHaveBeenCalledWith(q.id, {
+        option_id: 'observed_deny',
+        text: 'Publish with --dry-run first.',
+        force_stop: undefined,
       }),
     );
+    expect(t.answer).not.toHaveBeenCalled();
 
-    expect(screen.getByTestId('question-option-allow')).toHaveTextContent('Adopt and allow');
-    expect(screen.getByTestId('question-option-allow')).toHaveAttribute('data-primary');
-    expect(screen.getByTestId('question-option-deny')).toHaveTextContent('Deny');
+    t.done();
+  });
 
+  it('leaves Adopt and allow and Deny disabled where the session cannot be adopted', () => {
+    const t = mount(observedPermission({ adopt_eligible: false }));
+    expect(screen.getByTestId('question-option-observed_allow')).toBeDisabled();
+    expect(screen.getByTestId('question-option-observed_deny')).toBeDisabled();
+    expect(screen.getByTestId('question-observed-readonly')).toBeInTheDocument();
     t.done();
   });
 
@@ -408,6 +503,36 @@ describe('QuestionCard (keyboard, in the Decisions dialog)', () => {
     const t2 = mount(q, { layout: 'detail', shortcuts: true });
     key({ key: 'N' });
     await waitFor(() => expect(t2.answer).toHaveBeenCalledWith(q.id, { option_id: 'no' }));
+    t2.done();
+  });
+
+  it('Enter adopts and allows an observed permission prompt, N denies it, and D opens no side chat', async () => {
+    const q = observedPermission();
+    const adopted = {
+      adopt: { ok: true, state: 'adopted' as const, task_id: 'task-ext-1', chat_id: 'chat-new-1', chat_sid: 'cnew01' },
+      question: { ...q, chat_id: 'chat-new-1', observed: false, status: 'answered' as const },
+    };
+    const t = mount(q, { layout: 'detail', shortcuts: true });
+    const allowSpy = vi.spyOn(t.app.api, 'adoptReplyQuestion').mockResolvedValue(adopted);
+
+    key({ key: 'd' });
+    flush();
+    expect(t.app.questions.threadOpen()).toBe(false);
+    key({ key: 'Enter', repeat: true });
+    expect(allowSpy).not.toHaveBeenCalled();
+    key({ key: 'Enter' });
+    await waitFor(() =>
+      expect(allowSpy).toHaveBeenCalledWith(q.id, { option_id: 'observed_allow', text: undefined, force_stop: undefined }),
+    );
+    expect(t.answer).not.toHaveBeenCalled();
+    t.done();
+
+    const t2 = mount(q, { layout: 'detail', shortcuts: true });
+    const denySpy = vi.spyOn(t2.app.api, 'adoptReplyQuestion').mockResolvedValue(adopted);
+    key({ key: 'n' });
+    await waitFor(() =>
+      expect(denySpy).toHaveBeenCalledWith(q.id, { option_id: 'observed_deny', text: undefined, force_stop: undefined }),
+    );
     t2.done();
   });
 

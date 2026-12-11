@@ -293,7 +293,7 @@ func (o *observedSessions) inferIdle(use func(row string) (shells.AgentUse, bool
 		case inferFire:
 		}
 		p := &st.p
-		p.Status, p.Tool, p.Waiting = st.idle.status(p.Status), "", ""
+		p.Status, p.Tool, p.Waiting, p.PendingCall = st.idle.status(p.Status), "", "", nil
 		p.Settlement = protocol.ExtractLastParagraph(st.lastMessage, protocol.MaxSettlementRunes)
 		fires = append(fires, fired{key: key, agent: p.Agent, conv: st.conv, pid: rs.proc.PID, quiet: now.Sub(heard),
 			calm: now.Sub(calm), cpu: f.use.CPU, servers: servers(o.rowJobs[key])})

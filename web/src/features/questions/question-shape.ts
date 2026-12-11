@@ -45,6 +45,14 @@ export const GO_AHEAD_OPTION = 'go_ahead';
 export const NO_OPTION = 'no';
 export const YOU_DECIDE_OPTION = 'you_decide';
 
+/**
+ * The option ids the hub gives an observed session's native permission prompt
+ * (internal/question/observed_allow.go): Allow adopts the session and lets the one call
+ * the prompt showed run; Deny adopts it and tells the agent not to run it.
+ */
+export const OBSERVED_ALLOW_OPTION = 'observed_allow';
+export const OBSERVED_DENY_OPTION = 'observed_deny';
+
 function isReject(o: QuestionOption): boolean {
   return (o.kind ?? '').startsWith('reject') || /^(deny|reject)\b/i.test(o.label);
 }
@@ -171,7 +179,8 @@ export function spokenDuration(ms: number): string {
 /**
  * Whether a question is part of "Go ahead on all N confirms": a confirm with a Go ahead
  * option that is open, not set aside, and answered directly. An observed session's
- * question never is: answering it adopts the session.
+ * question never is, whatever its kind (a confirm, or a native permission prompt with
+ * Allow and Deny): answering it adopts the session and closes its CLI.
  */
 export function inConfirmBatch(q: QuestionView, now = Date.now()): boolean {
   if (q.observed || q.status !== 'open' || isSnoozed(q, now)) return false;

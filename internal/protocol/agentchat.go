@@ -403,6 +403,9 @@ type AgentChatEvent struct {
 	StartsTurn bool `json:"starts_turn,omitzero"`
 	// ContinuedIn is the agent's id of the session an EventContinued's carries on in.
 	ContinuedIn string `json:"continued_in,omitempty"`
+	// PendingCall is the tool call an observed session's awaiting_decision status waits
+	// for approval of (an EventStatus read from the session's records); nil otherwise.
+	PendingCall *ObservedPendingCall `json:"pending_call,omitzero"`
 
 	// StopReason says why a turn ended (on turn_end).
 	StopReason StopReason `json:"stop_reason,omitempty"`

@@ -262,6 +262,12 @@ type Service struct {
 	// adopting: observed task id -> an "Adopt and reply" of its session is in flight (one
 	// at a time: two would make two chats of one session).
 	adopting map[string]bool
+	// preapproved: adopted chat id -> the one tool call the user allowed on the observed
+	// session's own prompt, until it is used or expires (observed_allow.go). In memory
+	// only: a hub restart forgets it and the call is asked about again.
+	preapproved map[string]observedPreapproval
+	// observedAllowWindowOverride replaces observedAllowWindow in tests.
+	observedAllowWindowOverride time.Duration
 	// closed is set by Close so no new delegation timers are armed.
 	closed bool
 	// autoPermTimeoutOverride overrides the Auto-mode permission countdown duration in tests
@@ -283,6 +289,7 @@ func New(d Deps) *Service {
 		timers:         map[string]*time.Timer{},
 		reverting:      map[string]bool{},
 		adopting:       map[string]bool{},
+		preapproved:    map[string]observedPreapproval{},
 		refCache:       map[string]refCacheEntry{},
 	}
 }

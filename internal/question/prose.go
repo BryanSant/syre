@@ -404,8 +404,9 @@ func proseAnswerMessage(q store.Question) string {
 // proseReplyText is the reply a prose question's answer a becomes. Syre writes the
 // sentence for an option, so the agent reads the same words whoever clicked: "Go ahead"
 // agrees, quoting the agent's recommendation when the question kept one; "No" tells it
-// to stop and wait; "You decide" hands an open question back to the agent; a choice's
-// option is named by its label. What the user typed follows the option's sentence, or
+// to stop and wait; "You decide" hands an open question back to the agent; Allow and Deny
+// on an observed session's permission prompt say what was approved or declined
+// (observed_allow.go); a choice's option is named by its label. What the user typed follows the option's sentence, or
 // stands alone.
 func proseReplyText(q store.Question, a store.QuestionAnswer) string {
 	note := strings.TrimSpace(a.Text)
@@ -425,6 +426,10 @@ func proseReplyText(q store.Question, a store.QuestionAnswer) string {
 		}
 	case proseOptionYouDecide:
 		reply = "You decide: use your own judgement and continue."
+	case observedOptionAllow:
+		reply = observedAllowReply(q)
+	case observedOptionDeny:
+		reply = observedDenyReply(q, note)
 	default:
 		reply = "Go with: " + textutil.FirstNonBlank(a.Label, a.OptionID)
 	}

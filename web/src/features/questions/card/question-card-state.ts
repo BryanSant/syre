@@ -18,6 +18,8 @@ import { elapsedSince } from '../../../shared/duration';
 import {
   type AskContext,
   type AskLayout,
+  OBSERVED_ALLOW_OPTION,
+  OBSERVED_DENY_OPTION,
   answersByAdopting,
   askContext,
   askLayout,
@@ -142,7 +144,13 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
         setTyped((cur) => (cur.id === q.id ? { id: q.id, text: '' } : cur));
         setConflictFor(null);
         if (res.adopt?.chat_sid) {
-          app.toast.showInfo(`Adopted into ${displayId(res.adopt.chat_sid)} and sent your reply.`);
+          const did =
+            optionId === OBSERVED_ALLOW_OPTION
+              ? 'allowed the action'
+              : optionId === OBSERVED_DENY_OPTION
+                ? 'told the agent not to run it'
+                : 'sent your reply';
+          app.toast.showInfo(`Adopted into ${displayId(res.adopt.chat_sid)} and ${did}.`);
         }
         return;
       }

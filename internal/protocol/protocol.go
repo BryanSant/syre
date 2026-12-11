@@ -705,6 +705,10 @@ type ExternalSessionPayload struct {
 	// Waiting says what an awaiting_decision session waits for ("approve Bash"), when the agent
 	// tells.
 	Waiting string `json:"waiting,omitempty"`
+	// PendingCall is the tool call an awaiting_decision session's native permission prompt
+	// asks about, when syred identified it with certainty; nil when the session waits for
+	// something else or the call is not known.
+	PendingCall *ObservedPendingCall `json:"pending_call,omitzero"`
 	// Client is the app that started a transcript-observed session, when the agent
 	// records it (copilot: "vscode-agent-host", "github/cli", "github/acp", ...).
 	Client string `json:"client,omitempty"`

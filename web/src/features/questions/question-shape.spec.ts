@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { QuestionView } from '../../core/models/question.models';
 import {
   askContext,
+  OBSERVED_ALLOW_OPTION,
+  OBSERVED_DENY_OPTION,
   askKind,
   askLayout,
   askerName,
@@ -122,5 +124,29 @@ describe('question shape', () => {
     expect(inConfirmBatch({ ...confirm, snoozed_until: new Date(Date.now() + 60_000).toISOString() })).toBe(false);
     expect(inConfirmBatch({ ...confirm, options: [{ id: 'option_1', label: 'Yes' }, no] })).toBe(false);
     expect(inConfirmBatch(q({ prose_shape: 'choice', options: [goAhead] }))).toBe(false);
+  });
+
+  it("lays out an observed session's permission prompt as a permission and never batches it", () => {
+    const prompt = q({
+      kind: 'permission',
+      source: 'observed',
+      chat_id: '',
+      observed: true,
+      adopt_eligible: true,
+      permission: { action: 'run', tool: 'Bash', command: 'rm -rf dist' },
+      options: [
+        { id: OBSERVED_ALLOW_OPTION, label: 'Allow', kind: 'allow_once' },
+        { id: OBSERVED_DENY_OPTION, label: 'Deny', kind: 'reject_once' },
+      ],
+    });
+    const layout = askLayout(prompt);
+    expect(layout.kind).toBe('permission');
+    expect(layout.primary?.id).toBe(OBSERVED_ALLOW_OPTION);
+    expect(layout.negative?.id).toBe(OBSERVED_DENY_OPTION);
+    expect(layout.others).toEqual([]);
+    expect(primaryLabel(prompt, layout)).toBe('Adopt and allow');
+    expect(inConfirmBatch(prompt)).toBe(false);
+    // Without a known call it is the free-text prompt it was.
+    expect(askKind(q({ source: 'observed', observed: true, adopt_eligible: true }))).toBe('prompt');
   });
 });

@@ -92,6 +92,8 @@ type observedState struct {
 	changed []string
 	// recWaiting is what an awaiting_decision status from the records waits for (its Text).
 	recWaiting string
+	// recPending is the tool call that status waits for approval of, when the records say.
+	recPending *protocol.ObservedPendingCall
 	// lastMessage is the latest top-level assistant message in the current turn,
 	// used to populate Settlement when the session reaches idle/done.
 	lastMessage string
@@ -383,7 +385,7 @@ func (st *observedState) applyEvent(ev protocol.AgentChatEvent, now time.Time) {
 	}
 	switch ev.Kind {
 	case protocol.EventStatus:
-		st.recStatus, st.recWaiting = ev.Status, ev.Text
+		st.recStatus, st.recWaiting, st.recPending = ev.Status, ev.Text, ev.PendingCall
 		if ev.Status == protocol.ChatStatusWorking || ev.Status == protocol.ChatStatusAwaitingDecision {
 			st.hadWork = true
 		}
@@ -452,13 +454,13 @@ func (st *observedState) settleStatus(s observe.Session) {
 		p.Status = protocol.ChatStatusIdle
 	}
 	p.Status = st.idle.status(p.Status) // inferred idle (observed_idle.go)
-	p.Waiting = ""
+	p.Waiting, p.PendingCall = "", nil
 	switch {
 	case p.Status != protocol.ChatStatusAwaitingDecision:
 	case s.Status != "":
-		p.Waiting = s.Waiting
+		p.Waiting, p.PendingCall = s.Waiting, s.Pending
 	default:
-		p.Waiting = st.recWaiting
+		p.Waiting, p.PendingCall = st.recWaiting, st.recPending
 	}
 	if p.Status == protocol.ChatStatusWorking || p.Status == protocol.ChatStatusAwaitingDecision {
 		st.hadWork = true

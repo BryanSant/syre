@@ -63,6 +63,9 @@ type ClaudeSource struct {
 	left map[string]map[string]time.Time
 
 	listed map[string]*listing // by config dir
+	// pending is the pending call read for each transcript whose session waits at a
+	// permission prompt, with what it was read from (claude_pending.go).
+	pending map[string]claudePendingRead
 
 	table   map[int]shells.Proc // the last process snapshot
 	tableAt time.Time
@@ -106,6 +109,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 	prevLive := c.live
 	c.mu.Unlock()
 	nowLive := map[string]string{}
+	nowPending := map[string]claudePendingRead{}
 	var out []Session
 	seen := map[string]bool{}
 	for _, d := range c.Dirs() {
@@ -156,6 +160,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 				nowLive[key] = path
 				s.PID, s.Cwd, s.Name = pf.PID, pf.Cwd, pf.Name
 				s.Status, s.Waiting = claudeLiveStatus(pf.Status), pf.WaitingFor
+				s.Pending = c.pendingCall(s, nowPending)
 				s.Ancestors = pf.ancestors
 				s.ContinuedIn = continuedTarget(id, pf)
 			case wasLive, publishes:
@@ -214,7 +219,7 @@ func (c *ClaudeSource) Discover(_ context.Context, since time.Time) ([]Session, 
 		}
 	}
 	c.mu.Lock()
-	c.live = nowLive
+	c.live, c.pending = nowLive, nowPending
 	c.mu.Unlock()
 	return out, nil
 }

@@ -101,6 +101,8 @@ export interface AgentChatEvent {
   starts_turn?: boolean;
   /** On continued: the agent's id of the session this one carries on in. */
   continued_in?: string;
+  /** On an observed session's awaiting_decision status: the tool call it waits for approval of. */
+  pending_call?: ObservedPendingCall;
   /** On session_ready for an issue-backed chat: its working directory. */
   workdir?: string;
 }
@@ -246,6 +248,19 @@ export type PermissionAction = 'run' | 'edit' | 'read' | 'fetch' | 'other';
 
 /** What choosing an elicitation option does (OptionKind in Go). */
 export type OptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' | 'choice';
+
+/**
+ * The tool call an observed session's native permission prompt asks about, as its machine
+ * read it from the agent's own records (ObservedPendingCall in Go).
+ */
+export interface ObservedPendingCall {
+  tool: string;
+  action: PermissionAction;
+  command?: string;
+  paths?: string[];
+  url?: string;
+  summary?: string;
+}
 
 export interface AgentPermission {
   action: PermissionAction;

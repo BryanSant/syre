@@ -95,6 +95,7 @@ type tracked struct {
 	// status and waiting are the live status last reported.
 	status      protocol.ChatStatus
 	waiting     string
+	pending     *protocol.ObservedPendingCall
 	alive       bool
 	cwd         string // the cwd last reported: one learnt later is reported too
 	title       string // the sidecar title last reported: one learnt later is reported too
@@ -263,7 +264,7 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 		r.wakeAt(t.firstSeen.Add(r.cfg.Grace))
 		return
 	}
-	statusChanged := s.Status != t.status || s.Waiting != t.waiting || s.Alive != t.alive ||
+	statusChanged := s.Status != t.status || s.Waiting != t.waiting || !s.Pending.Equal(t.pending) || s.Alive != t.alive ||
 		s.Cwd != "" && s.Cwd != t.cwd || s.Title != "" && s.Title != t.title ||
 		s.ContinuedIn != "" && s.ContinuedIn != t.continuedIn
 	fileChanged := s.Size != t.readSize || !s.ModTime.Equal(t.readMod)
@@ -306,7 +307,7 @@ func (r *Registry) step(ctx context.Context, t *tracked, now time.Time) {
 	if len(evs) > 0 || !t.reported || statusChanged {
 		carried := t.carried && !t.reported
 		t.reported = true
-		t.status, t.waiting, t.alive = s.Status, s.Waiting, s.Alive
+		t.status, t.waiting, t.pending, t.alive = s.Status, s.Waiting, s.Pending, s.Alive
 		if s.Cwd != "" {
 			t.cwd = s.Cwd
 		}

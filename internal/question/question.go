@@ -888,6 +888,11 @@ func (s *Service) AfterCreated(q store.Question) {
 	ctx := context.WithoutCancel(s.life)
 	// Observed (external) session questions are read-only until adopted: enrich references
 	// and broadcast, but never auto-delegate or run autopilot on sessions Syre does not own.
+	// That holds for a permission-kind one too (a native prompt whose call is known): no
+	// permission mode and no Auto countdown answers it, since answering adopts the session
+	// and closes the user's CLI. This return comes before the permission branch below, and
+	// tryAutoPermissionCountdown and answerQuestionIf each refuse an observed question
+	// themselves.
 	if isObservedQuestion(q) {
 		s.bg.Go(func(ctx context.Context) {
 			s.Enrich(ctx, q.ID)
@@ -1510,6 +1515,11 @@ func (s *Service) ForElicitation(ctx context.Context, cs store.ChatSession, el *
 	if err != nil {
 		s.logger.Warn("store question failed", "chat_id", cs.ID, "err", err)
 		return ""
+	}
+	// The call the user allowed on the session's own prompt before it was adopted: answered
+	// here, once, in place of the permission mode's handling.
+	if s.allowPreapproved(ctx, cs, created) {
+		return created.ID
 	}
 	s.AfterCreated(created)
 	return created.ID
