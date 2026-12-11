@@ -394,6 +394,7 @@ func (m *Manager) Open(o protocol.AgentChatOpen) {
 	if o.ChatID == "" {
 		return
 	}
+	restrictOrchestrator(&o)
 	c := m.chat(o.ChatID, true)
 	if c == nil {
 		return
@@ -428,6 +429,24 @@ func (m *Manager) Respond(r protocol.AgentChatRespond) {
 }
 
 // Control changes model/effort/approval mode or cancels the running turn.
+// restrictOrchestrator fixes the approval of an Orchestrator chat (FleetTools). The
+// Orchestrator acts through Syre's tools and runs nothing on its own machine, so its
+// agent always runs in Ask, whatever mode the chat was given: in Ask every local action
+// that changes or runs something asks first, and each engine answers that request itself
+// (Syre's own tools allowed, the rest refused) without showing it to anyone. An engine
+// with a way to remove local tools outright does that as well.
+// orchestratorLocalToolRefusal is what the Orchestrator's agent is told when it reaches
+// for a local tool.
+const orchestratorLocalToolRefusal = "The Orchestrator runs and changes nothing on its own machine. Use the syre tools: fleet_exec runs a command on a machine, manage_work dispatches work."
+
+func restrictOrchestrator(o *protocol.AgentChatOpen) {
+	if !o.FleetTools {
+		return
+	}
+	o.ApprovalMode = protocol.ApprovalModeAsk
+	o.AutoApproveWorkdir = false
+}
+
 func (m *Manager) Control(ctl protocol.AgentChatControl) {
 	c := m.chat(ctl.ChatID, false)
 	if c == nil {
@@ -1303,6 +1322,9 @@ func (m *Manager) doRespond(c *chatState, r protocol.AgentChatRespond) {
 
 func (m *Manager) doControl(c *chatState, ctl protocol.AgentChatControl) {
 	c.mu.Lock()
+	if c.opts.FleetTools {
+		ctl.ApprovalMode = "" // an Orchestrator chat stays in Ask (restrictOrchestrator)
+	}
 	if ctl.Model != "" {
 		c.opts.Model = ctl.Model
 	}

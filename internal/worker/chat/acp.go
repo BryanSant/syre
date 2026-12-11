@@ -550,14 +550,6 @@ func (s *acpSession) sessionMeta() map[string]any {
 
 // launchApprovalLocked is the approval id whose launch flags the process runs with.
 func (s *acpSession) launchApprovalLocked() protocol.ApprovalMode {
-	if s.opts.FleetTools {
-		// Never launch an Orchestrator chat with yolo/full-access flags; prefer Plan if
-		// it is a launch mode, else default non-yolo launch.
-		if ap, ok := s.ad.approval(protocol.ApprovalModePlan); ok && ap.Launch {
-			return ap.Mode.ID
-		}
-		return ""
-	}
 	if ap, ok := s.ad.approval(s.approval); ok && ap.Launch {
 		return ap.Mode.ID
 	}
@@ -1348,9 +1340,8 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 			*tc = *known
 		}
 	}
-	// Orchestrator chats (FleetTools=true) act strictly through Syre MCP tools:
-	// auto-approve Syre's trusted MCP tools and deterministically reject local tools
-	// even if the chat's approval mode is Full access.
+	// An Orchestrator chat (restrictOrchestrator) acts through Syre's tools alone: a
+	// request for one of them is allowed, any other is refused, and neither is shown.
 	if s.opts.FleetTools {
 		if allow := s.trustedToolAllowOption(tc, p.ToolCall, perm.options); allow != "" {
 			delete(s.perms, eid)

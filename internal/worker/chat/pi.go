@@ -219,9 +219,9 @@ type piSession struct {
 func (s *piSession) buildArgs(sessionID string) []string {
 	args := append([]string{}, s.acct.ArgsPrefix...)
 	args = append(args, "--mode", "rpc")
-	if s.opts.FleetTools {
-		args = append(args, "--no-tools")
-	} else if s.approval == protocol.ApprovalModePlan {
+	// An Orchestrator chat (restrictOrchestrator) gets the read-only tools too. Not
+	// --no-tools: that takes Syre's own (extension) tools away with the built-in ones.
+	if s.opts.FleetTools || s.approval == protocol.ApprovalModePlan {
 		args = append(args, "--tools", piPlanTools)
 	}
 	if s.model != "" {
