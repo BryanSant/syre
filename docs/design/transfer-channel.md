@@ -190,9 +190,12 @@ else. Every transfer numbers its frames, so the receiver sees the gap on the nex
 (sent on a new socket) and fails the transfer, or sees nothing and fails it at its 60 s
 stall timer; the owner of the transfer retries as it does for any failure (the blob
 uploader and downloader on their own; a file download or an update when it is asked for
-again). Nothing resumes mid-transfer. A bulk socket closed for idleness in the instant a
-frame is sent on it loses that frame the same way; the sender retries the send once on a
-new socket when it sees the close itself.
+again). Nothing resumes mid-transfer. Closing for idleness loses nothing on the side that
+closes: its decision and queueing a frame exclude each other, and a send that finds the
+socket closing waits for it to be gone and goes on a new one. The one case left is a
+frame already on the wire to a peer that decides to close in that instant (both sides
+time the same 60 s); it is lost as any frame in flight is, and the transfer fails as
+above.
 
 ### Streams
 
