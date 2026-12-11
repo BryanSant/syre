@@ -1984,8 +1984,10 @@ func (s *Service) View(ctx context.Context, v *ViewContext, q store.Question, wi
 			}
 		}
 	}
-	if q.Source == store.QuestionSourceProse && q.ChatID != "" {
-		out.TurnID = strings.TrimPrefix(q.ElicitationID, proseTurnPrefix)
+	// A prose question raised while its session was observed is keyed by its reply, not by
+	// a turn of the chat it was adopted into.
+	if turn, ok := strings.CutPrefix(q.ElicitationID, proseTurnPrefix); ok && q.Source == store.QuestionSourceProse {
+		out.TurnID = turn
 	}
 	out.GroupLabel = textutil.FirstNonBlank(out.ChatTitle, out.TaskTitle)
 	for _, r := range q.Refs {

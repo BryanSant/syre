@@ -1,6 +1,7 @@
 package question
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,6 +26,10 @@ const (
 // ErrObservedNeedsAdopt is returned when a caller tries to directly answer, delegate,
 // or start a side conversation on a question attached to an unadopted observed session.
 var ErrObservedNeedsAdopt = errors.New("observed sessions must be adopted before replying from Syre")
+
+// ErrAdoptInProgress is returned by AdoptAndReply while another call is adopting the
+// same observed session.
+var ErrAdoptInProgress = errors.New("this session is already being adopted")
 
 // AdoptReplyInput is the request body of POST /api/questions/{id}/adopt-reply.
 type AdoptReplyInput struct {
@@ -414,10 +419,20 @@ func (s *Service) settleObservedTaskIfDone(ctx context.Context, taskID string) {
 	})
 }
 
+// bindObservedToChat attaches q, a question of an observed task, to cs, the managed chat
+// its session was adopted into: from then on it is that chat's question.
+func bindObservedToChat(q *store.Question, cs store.ChatSession) {
+	q.ChatID = cs.ID
+	q.TaskID = cs.TaskID
+	q.GroupKey = questionGroupKey(*q, cs)
+}
+
 // AdoptAndReply adopts the observed session behind an observed question, marks the
 // question answered with in.Text, and sends in.Text as the user's reply in the newly
-// adopted chat. Returns HTTP status code 200 on success or 409 with conflict details
-// when the external CLI is busy or cannot be stopped.
+// adopted chat. It returns the HTTP status to answer with: 200 with the question and
+// the adoption, 409 (no error) with the adoption's live conflict when the external CLI
+// is busy or cannot be stopped, and an error with its status otherwise. One adoption
+// runs per session: a second call while the first is in flight is ErrAdoptInProgress.
 func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInput) (AdoptReplyResult, int, error) {
 	text := strings.TrimSpace(in.Text)
 	if text == "" {
@@ -426,51 +441,65 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 	if s.observed == nil {
 		return AdoptReplyResult{}, http.StatusServiceUnavailable, errors.New("observed session adoption is not available")
 	}
+	s.mu.Lock()
 	q, err := s.store.GetQuestion(ctx, id)
+	code := http.StatusOK
+	switch {
+	case err != nil:
+		code = http.StatusNotFound
+	case !q.Pending():
+		code, err = http.StatusConflict, ErrClosed
+	case !isObservedQuestion(q):
+		code, err = http.StatusBadRequest, errors.New("question is already attached to a managed chat")
+	case s.adopting[q.TaskID]:
+		code, err = http.StatusConflict, ErrAdoptInProgress
+	}
 	if err != nil {
-		return AdoptReplyResult{}, http.StatusNotFound, err
+		s.mu.Unlock()
+		return AdoptReplyResult{}, code, err
 	}
-	if !q.Pending() {
-		return AdoptReplyResult{}, http.StatusConflict, ErrClosed
-	}
-	if !isObservedQuestion(q) {
-		return AdoptReplyResult{}, http.StatusBadRequest, errors.New("question is already attached to a managed chat")
-	}
+	taskID := q.TaskID
+	s.adopting[taskID] = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.adopting, taskID)
+		s.mu.Unlock()
+	}()
 
-	adoptRes, code, err := s.observed.AdoptForReply(ctx, q.TaskID, in.ForceStop)
+	adoptRes, code, err := s.observed.AdoptForReply(ctx, taskID, in.ForceStop)
 	if err != nil {
-		if code == 0 {
-			code = http.StatusBadRequest
-		}
-		return AdoptReplyResult{Adopt: &adoptRes, Error: err.Error()}, code, err
+		return AdoptReplyResult{}, cmp.Or(code, http.StatusBadRequest), err
 	}
 	if !adoptRes.OK {
 		return AdoptReplyResult{Adopt: &adoptRes, Error: adoptRes.Reason}, code, nil
 	}
 
+	// The session is a managed chat now. Whatever closed the question meanwhile (the
+	// stopped CLI reported its session's end), the reply still goes to the chat.
 	ctx = context.WithoutCancel(ctx)
 	causedBy := cause.From(ctx)
 	now := time.Now().UTC()
-	taskID := q.TaskID
+	cs, err := s.store.GetChatSession(ctx, adoptRes.ChatID)
+	if err != nil {
+		s.logger.Warn("adopt-reply: adopted chat not found; the question stays unanswered", "question", q.SID, "chat_id", adoptRes.ChatID, "err", err)
+		return AdoptReplyResult{}, http.StatusInternalServerError, err
+	}
 
 	s.mu.Lock()
 	cur, err := s.store.GetQuestion(ctx, id)
+	if err == nil {
+		bindObservedToChat(&cur, cs)
+		cur.Status = store.QuestionAnswered
+		cur.SnoozedUntil = nil
+		cur.ClosedAt = &now
+		cur.Answer = &store.QuestionAnswer{By: causedBy, At: now, Text: text}
+		err = s.store.UpdateQuestion(ctx, cur)
+	}
 	if err != nil {
 		s.mu.Unlock()
-		return AdoptReplyResult{Adopt: &adoptRes}, http.StatusInternalServerError, err
-	}
-	cur.ChatID = adoptRes.ChatID
-	cur.Status = store.QuestionAnswered
-	cur.SnoozedUntil = nil
-	cur.ClosedAt = &now
-	cur.Answer = &store.QuestionAnswer{
-		By:   causedBy,
-		At:   now,
-		Text: text,
-	}
-	if err := s.store.UpdateQuestion(ctx, cur); err != nil {
-		s.mu.Unlock()
-		return AdoptReplyResult{Adopt: &adoptRes}, http.StatusInternalServerError, err
+		s.logger.Warn("adopt-reply: session adopted but its question could not be answered", "question", q.SID, "chat", cs.SID, "err", err)
+		return AdoptReplyResult{}, http.StatusInternalServerError, err
 	}
 	// Expire any other pending questions that belonged to the retired observed task.
 	var others []store.Question
@@ -480,7 +509,7 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 		Limit:    50,
 	}); lerr == nil {
 		for _, o := range list {
-			if o.ID == cur.ID || !isObservedQuestion(o) {
+			if !isObservedQuestion(o) {
 				continue
 			}
 			o.Status = store.QuestionExpired
@@ -508,7 +537,8 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "adopted_chat_sid": adoptRes.ChatSID}),
 	})
 
-	// Deliver the answer as the first user turn in the newly adopted chat.
+	// Deliver the answer as the first user turn in the newly adopted chat. One that cannot
+	// be sent now stays undelivered and goes with the chat's next prompt.
 	s.deliverProseAnswer(ctx, cur)
 
 	final := s.questionByID(ctx, cur.ID)

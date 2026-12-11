@@ -12,6 +12,7 @@
 //	POST /api/questions/{id}/snooze   {minutes}     (0 = unsnooze)
 //	POST /api/questions/{id}/dismiss                dismiss a prose, observed, or abandoned question ("not waiting on me")
 //	POST /api/questions/{id}/adopt-reply {text, force_stop?}  adopt an observed session and send the reply
+//	                                                (409 with {adopt} while its CLI is live, {error} otherwise)
 //	GET  /api/questions/metrics?days=7
 //	GET/PUT /api/questions/settings
 //
@@ -274,30 +275,24 @@ func (h *Handler) adoptReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, code, err := h.svc.AdoptAndReply(r.Context(), r.PathValue("id"), body)
-	if err != nil {
-		if res.Adopt != nil && code != 0 {
-			hubapi.WriteJSON(w, code, res)
-			return
-		}
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		writeError(w, err)
 		return
-	}
-	if res.Adopt != nil && !res.Adopt.OK {
+	case err != nil:
+		hubapi.WriteJSON(w, code, map[string]string{"error": err.Error()})
+		return
+	case res.Question == nil:
+		// The session is live: the adoption's conflict, for the card to offer stopping it.
 		hubapi.WriteJSON(w, code, res)
 		return
 	}
-	if res.Question != nil {
-		chatSID := ""
-		if res.Adopt != nil {
-			chatSID = res.Adopt.ChatSID
-		}
-		h.audit.Record(r.Context(), store.AuditEvent{
-			Action:   "question.adopt_reply",
-			WorkerID: res.Question.WorkerID,
-			Message:  fmt.Sprintf("Adopted observed session into %s and answered %s", chatSID, res.Question.SID),
-			MetaJSON: audit.Meta(map[string]any{"question_id": res.Question.ID, "chat_sid": chatSID}),
-		})
-	}
+	h.audit.Record(r.Context(), store.AuditEvent{
+		Action:   "question.adopt_reply",
+		WorkerID: res.Question.WorkerID,
+		Message:  fmt.Sprintf("Adopted observed session into %s and answered %s", res.Adopt.ChatSID, res.Question.SID),
+		MetaJSON: audit.Meta(map[string]any{"question_id": res.Question.ID, "chat_sid": res.Adopt.ChatSID}),
+	})
 	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 

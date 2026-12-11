@@ -514,3 +514,137 @@ func TestObservedProseQuestionEndsWithItsConversation(t *testing.T) {
 		t.Fatalf("task after the conversation ended = %q (%v), want idle", got.Status, err)
 	}
 }
+
+// seedObservedProseQuestion reports an observed claude session extID on w1 that worked
+// and settled on a question, and returns its task and the prose question raised.
+func seedObservedProseQuestion(t *testing.T, cs *chatServer, w *fakeWorker, extID string) (store.Task, store.Question) {
+	t.Helper()
+	ctx := context.Background()
+	row := protocol.ExternalSessionPayload{
+		ExternalID: extID, Agent: "claude", Account: "claude", Cwd: "/tmp/repo", Title: "Tag release",
+		Status: protocol.ChatStatusWorking, Source: protocol.ObservedSourceTranscript, Activity: protocol.ActivityNew,
+	}
+	w.send(protocol.MsgExternalSession, row)
+	row.Status, row.LastReplyTail = protocol.ChatStatusIdle, "Ready to tag v0.72.0. Say go if you want me to push it?"
+	w.send(protocol.MsgExternalSession, row)
+	var ext store.Task
+	var q store.Question
+	waitFor(t, 3*time.Second, "observed prose question", func() bool {
+		got, err := cs.st.GetExternalTask(ctx, "w1", extID)
+		if err != nil {
+			return false
+		}
+		qs, err := cs.st.ListQuestions(ctx, store.QuestionFilter{TaskID: got.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
+		if err != nil || len(qs) != 1 {
+			return false
+		}
+		ext, q = got, qs[0]
+		return true
+	})
+	return ext, q
+}
+
+// Two "Adopt & reply" calls for one question at once adopt its session once: the second
+// is refused while the first is in flight, so the session never becomes two chats; the
+// answered question belongs to the adopted chat.
+func TestObservedAdoptReplyRunsOncePerSession(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "w1", "bocabox", claudeAccount("claude", true))
+	_, q := seedObservedProseQuestion(t, cs, w, "obs-once-1")
+
+	// The machine holds its answer to the first adoption until the second call returned.
+	asked := make(chan struct{}, 4)
+	release := make(chan struct{})
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case env := <-w.frames:
+				switch env.Type {
+				case protocol.MsgObservedAdopt:
+					req, _ := protocol.DecodePayload[protocol.ObservedAdoptRequest](env)
+					asked <- struct{}{}
+					select {
+					case <-release:
+					case <-done:
+						return
+					}
+					w.sendWithID(protocol.MsgObservedAdopt, env.ID, protocol.ObservedAdoptResult{
+						OK: true, ExternalID: req.ExternalID, SessionID: req.ExternalID, Agent: "claude", Account: "claude", Cwd: "/tmp/repo",
+					})
+				case protocol.MsgObservedTranscript:
+					w.sendWithID(protocol.MsgObservedTranscript, env.ID, protocol.ObservedTranscript{ExternalID: "obs-once-1"})
+				}
+			}
+		}
+	}()
+
+	type reply struct {
+		code int
+		raw  []byte
+	}
+	first := make(chan reply, 1)
+	go func() {
+		code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.ID+"/adopt-reply", map[string]any{"text": "go"})
+		first <- reply{code, raw}
+	}()
+	select {
+	case <-asked:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first adopt-reply never asked the machine")
+	}
+
+	code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.ID+"/adopt-reply", map[string]any{"text": "go"})
+	var second question.AdoptReplyResult
+	if err := json.Unmarshal(raw, &second, protocol.JSONOptions); err != nil {
+		t.Fatalf("decode the second reply: %v", err)
+	}
+	if code != http.StatusConflict || second.Adopt != nil || !strings.Contains(second.Error, "already being adopted") {
+		t.Fatalf("second adopt-reply = %d %s, want 409 with only an error", code, raw)
+	}
+
+	close(release)
+	var got reply
+	select {
+	case got = <-first:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first adopt-reply never returned")
+	}
+	var ok question.AdoptReplyResult
+	if err := json.Unmarshal(got.raw, &ok, protocol.JSONOptions); err != nil || got.code != http.StatusOK || ok.Adopt == nil || ok.Question == nil {
+		t.Fatalf("first adopt-reply = %d %s (%v)", got.code, got.raw, err)
+	}
+	chats, err := cs.st.ListChatSessionsByWorker(ctx, "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted := 0
+	for _, c := range chats {
+		if c.AgentSessionID == "obs-once-1" {
+			adopted++
+		}
+	}
+	if adopted != 1 {
+		t.Fatalf("chats of the adopted session = %d, want 1", adopted)
+	}
+	chat, err := cs.st.GetChatSession(ctx, ok.Adopt.ChatID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, err := cs.st.GetQuestion(ctx, q.ID)
+	if err != nil || cur.Status != store.QuestionAnswered || cur.ChatID != chat.ID || cur.TaskID != chat.TaskID {
+		t.Fatalf("answered question = %+v (%v), want it bound to chat %s", cur, err, chat.ID)
+	}
+
+	// The question is closed now: another call is refused with an error and no adoption.
+	code, raw = cs.api(t, http.MethodPost, "/api/questions/"+q.ID+"/adopt-reply", map[string]any{"text": "go"})
+	var closed question.AdoptReplyResult
+	if err := json.Unmarshal(raw, &closed, protocol.JSONOptions); err != nil || code != http.StatusConflict || closed.Adopt != nil || closed.Error == "" {
+		t.Fatalf("adopt-reply on an answered question = %d %s (%v), want 409 with only an error", code, raw, err)
+	}
+}

@@ -259,6 +259,9 @@ type Service struct {
 	timers map[string]*time.Timer
 	// reverting: question id -> a checkpoint revert is in flight (one at a time).
 	reverting map[string]bool
+	// adopting: observed task id -> an "Adopt & reply" of its session is in flight (one
+	// at a time: two would make two chats of one session).
+	adopting map[string]bool
 	// closed is set by Close so no new delegation timers are armed.
 	closed bool
 	// autoPermTimeoutOverride overrides the Auto-mode permission countdown duration in tests
@@ -279,6 +282,7 @@ func New(d Deps) *Service {
 		summaryWaiters: map[string]chan string{},
 		timers:         map[string]*time.Timer{},
 		reverting:      map[string]bool{},
+		adopting:       map[string]bool{},
 		refCache:       map[string]refCacheEntry{},
 	}
 }
