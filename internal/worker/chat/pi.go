@@ -219,7 +219,9 @@ type piSession struct {
 func (s *piSession) buildArgs(sessionID string) []string {
 	args := append([]string{}, s.acct.ArgsPrefix...)
 	args = append(args, "--mode", "rpc")
-	if s.approval == protocol.ApprovalModePlan {
+	if s.opts.FleetTools {
+		args = append(args, "--no-tools")
+	} else if s.approval == protocol.ApprovalModePlan {
 		args = append(args, "--tools", piPlanTools)
 	}
 	if s.model != "" {

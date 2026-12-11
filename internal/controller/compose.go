@@ -84,6 +84,7 @@ type modules struct {
 	bus       *events.Bus
 	pipelines *pipeline.Service
 	blobs     *blob.Service
+	blobStore blob.Store
 	deploys   *deploy.Service
 	incidents *incident.Service
 	githost   *githost.Service
@@ -371,7 +372,7 @@ func (c *composition) buildStorage() error {
 	var err error
 	c.blobs = blob.New(blob.Deps{
 		Store: c.disk, MaxSize: c.cc.maxBlob, Fleet: c.h.dispatch, Scope: uploadScopes{c.pipes, c.snaps, c.h.sessionMoves.SessionFiles()},
-		Downloads: downloadScopes{c.deploys, c.git, c.snaps, c.h.sessionMoves.SessionFiles(), c.epics}, Referrers: []blob.Referrer{c.pipes, c.pins, c.h.sessionMoves.SessionFiles(), c.epics}, Background: hubBackground{c.h}, Logger: c.h.logger,
+		Downloads: downloadScopes{c.deploys, c.git, c.snaps, c.h.sessionMoves.SessionFiles(), c.epics}, Referrers: []blob.Referrer{c.pipes, c.pins, c.h.sessionMoves.SessionFiles(), c.epics, &c.h.workArtifacts}, Background: hubBackground{c.h}, Logger: c.h.logger,
 	})
 	if c.disk != nil {
 		if c.reg, err = registry.New(registry.Deps{
@@ -454,7 +455,7 @@ func (c *composition) subscribe() {
 // handlers.
 func (c *composition) modules() modules {
 	m := modules{
-		bus: c.bus, pipelines: c.pipes, blobs: c.blobs, deploys: c.deploys, incidents: c.incs, githost: c.git, runbooks: c.books, maintenance: c.maint, registry: c.reg,
+		bus: c.bus, pipelines: c.pipes, blobs: c.blobs, blobStore: c.disk, deploys: c.deploys, incidents: c.incs, githost: c.git, runbooks: c.books, maintenance: c.maint, registry: c.reg,
 		snapshots: c.snaps, reviews: c.revs, provenance: c.prov, epics: c.epics, pins: c.pins,
 		retention: []retentionStep{{name: "pipeline", batch: func(ctx context.Context, now time.Time, days RetentionDays, limit int) (store.CompactBatchResult, error) {
 			res, err := c.pipes.Compact(ctx, now, pipeline.Retention{KeepPassed: days.ArtifactRuns, EndedFor: time.Duration(days.PipelineDays) * 24 * time.Hour}, limit)

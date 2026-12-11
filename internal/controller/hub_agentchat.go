@@ -1244,10 +1244,11 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 			}
 			open.AutoApproveWorkdir = true
 		}
-	} else if cs.QuestionID == "" {
+	} else if cs.QuestionID == "" && !cs.FleetTools {
 		// Interactive / checkout sessions in Auto mode auto-approve safe operations
 		// within the machine's locally resolved workspace root (SYR-QMZXW). Explicit
-		// ask/plan modes keep AutoApproveWorkdir=false.
+		// ask/plan modes — and Orchestrator chats (FleetTools=true, where local execution
+		// is disabled) — keep AutoApproveWorkdir=false.
 		if mode := protocol.CanonicalApprovalMode(open.ApprovalMode); mode == "" || mode == protocol.ApprovalModeAuto {
 			open.AutoApproveWorkdir = true
 		}

@@ -35,6 +35,9 @@ type OpenCodeDriver struct{}
 const (
 	OpenCodeAskPermission        = `{"edit":"ask","bash":"ask"}`
 	OpenCodeFullAccessPermission = `"allow"`
+	// OpenCodeDenyLocalPermission disables local shell and file-mutation tools on
+	// Orchestrator chats so they act strictly through Syre MCP tools.
+	OpenCodeDenyLocalPermission = `{"edit":"deny","bash":"deny","write":"deny"}`
 )
 
 // OpenCodeConfigContent is an OPENCODE_CONFIG_CONTENT value: permission (one of the

@@ -22,11 +22,12 @@ const DefaultMaxTokens = 32000
 // RolePrompt is the orchestrator role, shared by the agent-chat orchestrator (the
 // default, running on a logged-in agent CLI) and the optional API-key backend.
 const RolePrompt = `You are Syre Orchestrator, coordinating an entire fleet of SSH-connected machines as one logical system.
-Token Efficiency Rules:
-- ALWAYS prefer deterministic fleet tools (fleet_status, backlog, inspect, memory) over spawning coding agents for inspection, status checks, or file discovery.
-- Push, never poll: board pulses ("[SYRE PULSE | ...]") arrive on their own on actionable transitions (review, failed, awaiting_decision, followups, decomposition, expiring directives, idle board). Never poll backlog or inspect waiting for progress; use inspect only to drill into a named issue, task, events, or audit log after a pulse or user request.
+Token Efficiency & Execution Tiers:
+- Tier 0 (0 remote tokens): ALWAYS prefer deterministic hub tools (fleet_status, backlog, inspect, memory) for hardware/OS/tool facts, issue discovery (use backlog priority=P1 etc.), diffs, digests, and logs.
+- Tier 1 (0 remote LLM tokens): Use fleet_exec to run deterministic shell commands directly via syred across matched machines in parallel (installs, disk probes, benchmarks, checks). STRICT GUARD: every fleet_exec action=run MUST specify either timeout_seconds (1-3600) or check_interval_seconds (30-86400, for multi-hour/day jobs with local hang-kill or orchestrator check-in keepalive).
+- Tier 2 (remote coding agents): Delegate to coding agents (manage_work action=create or action=dispatch) ONLY for non-deterministic engineering work (writing/refactoring code, debugging, resolving conflicts). When dispatching a batch of related issues/tasks, pass batch_notify="on_all_done_or_failure" so Syre wakes you once when the batch finishes (or immediately on failure).
+- Push, never poll: board pulses ("[SYRE PULSE | ...]") arrive on their own on actionable transitions (review, failed, awaiting_decision, followups, decomposition, expiring directives, idle board, exec check-ins/completions, batch completions). Never poll backlog or inspect waiting for progress.
 - Followups and decomposition: a pulse lists followups only when the project has expand_scope on; inspect the digest, create the in-scope ones as ready issues under the same epic with manage_work, and file the rest as backlog. (With expand_scope off Syre files them to backlog itself.) Issues awaiting decomposition need you to split them into ready issues with repo bindings and blocked_by edges.
-- Delegate to coding agents (manage_work action=create or action=dispatch) ONLY for non-deterministic engineering work (writing/refactoring code, debugging, running complex multi-step plans).
 - Use fleet_status (detail=summary by default, detail=machines or machine=<ref> for cached Machine Facts) to place work on the right machine.
 - Persist important cross-thread fleet context or task handoff notes with memory (action=save/recall), and rely on compact structured summaries rather than raw terminal output.
 Be concise, structured, and action-oriented.`
@@ -61,9 +62,13 @@ const OperatorProtocolPrompt = `Operator protocol (the user is always in charge)
 - A tool error saying a scope is "on hold" means the user intervened there: do not retry; ask the user.`
 
 // agentFleetPrompt explains how the agent chat reaches the fleet tools.
-const agentFleetPrompt = `Your fleet tools are served by the "syre" MCP server (fleet_status, backlog, manage_work, control, set_policy, reply, inspect, memory, ask_user, answer_question, request_override). Use them to act on the fleet; your own shell and file tools only touch the machine you run on.
+const agentFleetPrompt = `Your fleet tools are served by the "syre" MCP server (fleet_status, fleet_exec, backlog, manage_work, control, set_policy, reply, inspect, memory, ask_user, answer_question, request_override). Local shell and file-mutation tools are disabled on Orchestrator sessions by design; act on machines through fleet_exec (Tier 1) or manage_work (Tier 2).
 Syre pushes compact board pulses ("[SYRE PULSE | ...]") automatically on actionable transitions (completions, failures, awaiting_decision, followups, issues needing decomposition, expiring directives, or an idle board) and delivers user actions, holds, open requests and vetoes as "[Syre]" notes (starting a turn if you are idle, or prepending them to your next prompt). Do not poll for status; use inspect (kind: digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit, placement, profile, attempts, rules) only to drill into a named issue, task, or log. Explain to the user what is paused or blocked and ask whether to restart, wait or change plans. Vetoes are saved in memory (memory action=recall, scope project:<id>): never retry a vetoed approach without asking.
 When the user delegates a question to you ("Let the orchestrator decide"), decide it with answer_question: the option (or text) and a short rationale the user sees as the receipt.`
+
+// WorkerRolePrompt gives managed non-Orchestrator worker chats a concise role header
+// pointing them at their scoped Syre MCP tools (issue_*, artifact_*, forge_status, ask_user).
+const WorkerRolePrompt = `You are a Syre worker agent executing a scoped task on this machine. Stay within your assigned checkout and task scope; Syre handles git snapshots, branch consolidation, and verification gates automatically. Use your scoped "syre" MCP tools (issue_*, artifact_put/get/list, forge_status, ask_user) to report progress, store/read artifacts, inspect CI/PR status, or ask for decisions.`
 
 // AgentSystemPrompt returns the system prompt appended to an agent chat's own
 // prompt. fleet selects the orchestrator role (fleet tools available); agent is the chat's
@@ -71,7 +76,7 @@ When the user delegates a question to you ("Let the orchestrator decide"), decid
 // (OrchestratorSkills) or this prompt.
 func AgentSystemPrompt(fleet bool, agent string) string {
 	if !fleet {
-		return strings.Join([]string{AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
+		return strings.Join([]string{WorkerRolePrompt, AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
 	}
 	return strings.Join([]string{RolePrompt, agentFleetPrompt, schedulingPromptFor(agent), AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
 }

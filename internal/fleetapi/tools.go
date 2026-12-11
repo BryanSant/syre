@@ -170,6 +170,7 @@ var (
 			"project":      map[string]any{"type": "string"},
 			"parent":       map[string]any{"type": "string"},
 			"issue_status": map[string]any{"type": "string", "enum": anySlice(store.IssueStatuses), "description": "only issues in this status"},
+			"priority":     map[string]any{"type": "string"},
 			"task_status":  map[string]any{"type": "string", "enum": anySlice(protocol.TaskStatuses), "description": "only ad-hoc tasks in this status"},
 			"limit":        map[string]any{"type": "integer"},
 		},
@@ -182,6 +183,7 @@ var (
 				"type": "string",
 				"enum": []any{"create", "update", "cancel", "requeue", "dispatch", "explain", "migrate", "switch_machine", "create_project", "add_repo", "label", "unlabel", "group", "ungroup", "promote", "rollback", "apply_runbook"},
 			},
+			"batch_notify": map[string]any{"type": "string", "enum": anySlice(BatchNotifyModes)},
 			"items": map[string]any{
 				"type": "array",
 				"items": map[string]any{

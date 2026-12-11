@@ -1141,6 +1141,10 @@ func (s *SQLiteStore) ListIssues(ctx context.Context, f store.IssueFilter) ([]st
 		conds = append(conds, "kind = ?")
 		args = append(args, f.Kind)
 	}
+	if p := strings.TrimSpace(f.Priority); p != "" {
+		conds = append(conds, "LOWER(priority) = LOWER(?)")
+		args = append(args, p)
+	}
 
 	q := `SELECT ` + issueColumns + ` FROM issues`
 	if len(conds) > 0 {

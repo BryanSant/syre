@@ -66,6 +66,8 @@ type Daemon struct {
 	// xfer holds this daemon's transfers in flight (SYR-M32P9): prepared outbox
 	// entries, expected transfers, relay sinks and sources.
 	xfer transferExec
+	// execs owns active Tier 1 fleet_exec processes and guarantees process-tree teardown.
+	execs execSupervisor
 
 	// lastFacts caches the most recent machine facts so a reconnect can send
 	// worker.hello immediately instead of re-running every probe first.
@@ -431,6 +433,7 @@ func (d *Daemon) WakeLock() *WakeLockManager {
 // shutdown stops every task and chat engine and drops the host wake lock; Run calls it on
 // every exit path.
 func (d *Daemon) shutdown() {
+	d.execs.CloseAll()
 	_ = d.mcp.Close() // shutting down: its relays end with the process
 	d.shutdownLogin()
 	d.shutdownChat()

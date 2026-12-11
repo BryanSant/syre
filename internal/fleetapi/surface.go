@@ -65,6 +65,7 @@ type BacklogInput struct {
 	Project     string              `json:"project,omitempty"`
 	Parent      string              `json:"parent,omitempty"`
 	IssueStatus store.IssueStatus   `json:"issue_status,omitempty"`
+	Priority    string              `json:"priority,omitempty"`
 	TaskStatus  protocol.TaskStatus `json:"task_status,omitempty"`
 	Limit       int                 `json:"limit,omitzero"`
 }
@@ -128,9 +129,28 @@ const (
 	WorkActionAddRepo       WorkAction = "add_repo"
 )
 
+// BatchNotifyMode controls how completion pulses are delivered for a manage_work
+// action=dispatch batch.
+type BatchNotifyMode string
+
+const (
+	// BatchNotifyEach wakes the Orchestrator on every individual item transition (default).
+	BatchNotifyEach BatchNotifyMode = "each"
+	// BatchNotifyOnAllDoneOrFailure suppresses routine per-item completion pulses until
+	// every dispatched item in the batch settles, emitting one coalesced summary pulse
+	// (failures and awaiting_decision still wake immediately).
+	BatchNotifyOnAllDoneOrFailure BatchNotifyMode = "on_all_done_or_failure"
+)
+
+// BatchNotifyModes lists every valid BatchNotifyMode.
+var BatchNotifyModes = []BatchNotifyMode{
+	BatchNotifyEach, BatchNotifyOnAllDoneOrFailure,
+}
+
 type ManageWorkInput struct {
-	Action WorkAction      `json:"action"`
-	Items  []WorkItemInput `json:"items"`
+	Action      WorkAction      `json:"action"`
+	BatchNotify BatchNotifyMode `json:"batch_notify,omitempty"`
+	Items       []WorkItemInput `json:"items"`
 }
 
 type WorkItemInput struct {
@@ -183,6 +203,7 @@ func (item WorkItemInput) GroupMachines() []string {
 
 type ManageWorkResult struct {
 	Action  WorkAction `json:"action"`
+	BatchID string     `json:"batch_id,omitempty"`
 	Results []any      `json:"results"`
 }
 

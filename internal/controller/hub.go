@@ -180,6 +180,12 @@ type Hub struct {
 
 	// wake holds desired and reported host wake lock (Keep Awake) state.
 	wake hostWakeLocks
+	// execRuns tracks active supervised Tier 1 fleet_exec executions across workers.
+	execRuns execRegistry
+	// batches tracks coalesced manage_work dispatch barriers (batch_notify).
+	batches batchBarrierRegistry
+	// workArtifacts tracks worker-uploaded artifacts backed by the hub blob store.
+	workArtifacts workArtifactRegistry
 
 	orch *orchestrator.Service
 

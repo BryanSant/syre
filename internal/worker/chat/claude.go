@@ -305,7 +305,13 @@ func (s *claudeSession) argsLocked() ([]string, error) {
 	if s.effort != "" {
 		args = append(args, "--effort", s.effort)
 	}
-	args = append(args, "--permission-mode", claudeCLIMode(s.mode))
+	if s.opts.FleetTools {
+		// Orchestrator chats act strictly through Syre MCP tools; disable local shell/file
+		// mutation tools natively and never launch in bypassPermissions mode.
+		args = append(args, "--permission-mode", "default", "--disallowedTools", "Bash,Edit,Write,NotebookEdit,MultiEdit")
+	} else {
+		args = append(args, "--permission-mode", claudeCLIMode(s.mode))
+	}
 	if len(s.opts.MCPServers) > 0 {
 		if s.mcpFile == "" {
 			path, err := claudeWriteMCPConfig(s.opts.MCPServers)
@@ -1909,6 +1915,20 @@ func (s *claudeSession) handleControlRequest(l *claudeLine) {
 		}
 	}
 	if el.Kind == protocol.ElicitPermission {
+		if s.opts.FleetTools && !strings.HasPrefix(req.ToolName, "mcp__") {
+			_ = s.write(map[string]any{
+				"type": "control_response",
+				"response": map[string]any{
+					"subtype":    "success",
+					"request_id": l.RequestID,
+					"response": map[string]any{
+						"behavior": "deny",
+						"message":  "Local execution is disabled on the Syre Orchestrator. Use the syre MCP tools (fleet_exec, manage_work, fleet_status, inspect) instead.",
+					},
+				},
+			})
+			return
+		}
 		s.mu.Lock()
 		mode := s.mode
 		s.mu.Unlock()

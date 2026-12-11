@@ -310,6 +310,31 @@ func (h *Hub) pulseIssueTransition(ctx context.Context, tk store.Issue, task *st
 		if taskID != "" {
 			h.markIssuePulsedTask(taskID)
 		}
+		if kind == protocol.PulseTriggerReview {
+			digSummary := ""
+			if dig != nil {
+				digSummary = dig.Summary
+			}
+			if suppressed, comp := h.batches.OnItemDone(taskID, tk.ID, tk.SID, digSummary); suppressed {
+				if comp != nil {
+					h.recordPulseTrigger(ctx, pulseTriggerMeta{
+						Kind:        protocol.PulseTriggerBatchCompleted,
+						ProjectID:   tk.ProjectID,
+						ProjectName: proj.Name,
+						Summary:     comp.Summary,
+					}, workerID, "", comp.ParentChatID)
+				}
+				return
+			}
+		} else if kind == protocol.PulseTriggerFailed || kind == protocol.PulseTriggerAwaitingDecision {
+			if note := h.batches.OnItemAttention(taskID, tk.ID, kind == protocol.PulseTriggerFailed); note != "" {
+				if summary != "" {
+					summary += " · " + note
+				} else {
+					summary = note
+				}
+			}
+		}
 		h.recordPulseTrigger(ctx, pulseTriggerMeta{
 			Kind:          kind,
 			ProjectID:     tk.ProjectID,
@@ -481,6 +506,22 @@ func (h *Hub) pulseTaskTransition(ctx context.Context, t store.Task) {
 	summary := label + " → " + stateLabel
 	if title := textutil.Clip(t.Title, 40); title != "" {
 		summary += " (" + title + ")"
+	}
+	if t.Status == protocol.TaskStatusCompleted {
+		if suppressed, comp := h.batches.OnItemDone(t.ID, t.IssueID, label, t.Title); suppressed {
+			if comp != nil {
+				h.recordPulseTrigger(ctx, pulseTriggerMeta{
+					Kind:      protocol.PulseTriggerBatchCompleted,
+					ProjectID: t.ProjectID,
+					Summary:   comp.Summary,
+				}, t.WorkerID, "", comp.ParentChatID)
+			}
+			return
+		}
+	} else if t.Status == protocol.TaskStatusFailed || t.Status == protocol.TaskStatusWaitingInput {
+		if note := h.batches.OnItemAttention(t.ID, t.IssueID, t.Status == protocol.TaskStatusFailed); note != "" {
+			summary += " · " + note
+		}
 	}
 	var projName string
 	if t.ProjectID != "" {

@@ -56,6 +56,7 @@ func (h *Hub) addWorkChatTools(srv *mcp.Server, c chatMCPContext) {
 	cs := c.cs
 	if c.issueID != "" {
 		h.addChatIssueTools(srv, cs)
+		h.addWorkerServiceTools(srv, cs)
 		return
 	}
 	if cs.FleetTools {
@@ -72,6 +73,7 @@ func (h *Hub) addWorkChatTools(srv *mcp.Server, c chatMCPContext) {
 	}
 	h.AddIssueBusTools(srv, busOpts)
 	h.AddIssueBusResources(srv, busOpts)
+	h.addWorkerServiceTools(srv, cs)
 }
 
 func deriveRepoName(remoteURL string) string {

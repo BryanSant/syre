@@ -163,7 +163,7 @@ func (s *FleetService) FleetStatusView(ctx context.Context, in fleetapi.FleetSta
 }
 
 func (s *FleetService) Backlog(ctx context.Context, in fleetapi.BacklogInput) (fleetapi.BacklogResult, error) {
-	b := &backlogView{s: s, issueStatus: in.IssueStatus, taskStatus: in.TaskStatus, limit: in.Limit}
+	b := &backlogView{s: s, issueStatus: in.IssueStatus, priority: strings.TrimSpace(in.Priority), taskStatus: in.TaskStatus, limit: in.Limit}
 	if b.limit <= 0 {
 		b.limit = 50
 	}
@@ -200,6 +200,7 @@ type backlogView struct {
 	projID       string
 	parentID     string
 	issueStatus  store.IssueStatus
+	priority     string
 	taskStatus   protocol.TaskStatus
 	limit        int
 	projNames    map[string]string
@@ -245,6 +246,7 @@ func (b *backlogView) addIssues(ctx context.Context, out *fleetapi.BacklogResult
 		ProjectID: b.projID,
 		ParentID:  b.parentID,
 		Status:    b.issueStatus,
+		Priority:  b.priority,
 		Limit:     b.limit,
 	})
 	if err != nil {
@@ -532,6 +534,19 @@ func (s *FleetService) ManageWork(ctx context.Context, in fleetapi.ManageWorkInp
 			return out, err
 		}
 		out.Results = append(out.Results, res)
+	}
+	if action == fleetapi.WorkActionDispatch && in.BatchNotify == fleetapi.BatchNotifyOnAllDoneOrFailure && s.hub != nil {
+		refs := make([]batchItemRef, 0, len(out.Results))
+		for _, r := range out.Results {
+			if dr, ok := r.(fleetapi.DispatchResult); ok && (dr.TaskID != "" || dr.IssueID != "") {
+				refs = append(refs, batchItemRef{TaskID: dr.TaskID, IssueID: dr.IssueID})
+			}
+		}
+		parentChatID := ""
+		if origin, ok := cause.ChatOriginFrom(ctx); ok {
+			parentChatID = origin.ID
+		}
+		out.BatchID = s.hub.batches.Register(parentChatID, refs)
 	}
 	return out, nil
 }

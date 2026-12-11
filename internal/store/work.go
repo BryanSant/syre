@@ -575,6 +575,7 @@ type IssueFilter struct {
 	RootOnly bool
 	Status   IssueStatus
 	Kind     IssueKind
+	Priority string
 	Limit    int
 }
 

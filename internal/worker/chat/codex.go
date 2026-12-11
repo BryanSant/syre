@@ -792,6 +792,9 @@ func (s *codexSession) handshakeAccount(ictx context.Context, proc ccProcess, co
 func (s *codexSession) openThread(ictx context.Context, conn *codexConn, cwd string) *protocol.AgentChatError {
 	s.mu.Lock()
 	approval, sandbox := codexMode(s.mode)
+	if s.opts.FleetTools {
+		approval, sandbox = "untrusted", "read-only"
+	}
 	params := map[string]any{"cwd": cwd, "approvalPolicy": approval, "sandbox": sandbox}
 	if s.model != "" {
 		params["model"] = s.model
@@ -901,6 +904,9 @@ func (s *codexSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) e
 	t := &codexTurn{id: p.TurnID, items: map[string]*protocol.AgentToolCall{}}
 	s.turn = t
 	approval, sandbox := codexMode(s.mode)
+	if s.opts.FleetTools {
+		approval, sandbox = "untrusted", "read-only"
+	}
 	params := map[string]any{
 		"threadId":       s.threadID,
 		"input":          input,
@@ -1977,6 +1983,11 @@ func (s *codexSession) onRequest(gen int, id jsontext.Value, method string, para
 	s.mu.Lock()
 	fullAccess := protocol.IsFullAccessApproval(s.mode)
 	if p.kind == protocol.ElicitPermission {
+		if s.opts.FleetTools {
+			s.mu.Unlock()
+			_ = conn.respond(id, codexAnswer(p, protocol.AgentChatRespond{OptionID: "reject"}))
+			return
+		}
 		if fullAccess {
 			s.mu.Unlock()
 			_ = conn.respond(id, codexAnswer(p, protocol.AgentChatRespond{OptionID: "allow_always"}))

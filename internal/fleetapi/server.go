@@ -76,6 +76,10 @@ func NewMCPServerWithConfirm(backend FleetBackend, version string, orchSvc *orch
 		registerSurfaceTools(srv, sb, confirm)
 	}
 
+	if eb, ok := backend.(ExecBackend); ok {
+		registerExecTool(srv, eb)
+	}
+
 	if pb, ok := backend.(PolicyBackend); ok && !profile.DisableSetPolicy {
 		registerSetPolicyTool(srv, pb)
 	}

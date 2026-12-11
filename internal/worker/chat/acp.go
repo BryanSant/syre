@@ -293,7 +293,7 @@ func (s *acpSession) ecFor(conn *acpConn, phase string) errContext {
 // wantLaunchLocked is the launch the session's current settings call for. Caller holds
 // s.mu.
 func (s *acpSession) wantLaunchLocked() acpLaunch {
-	l := acpLaunch{Approval: s.launchApprovalLocked(), MCPConfig: s.mcpFile, PluginDir: s.opts.SkillPluginDir}
+	l := acpLaunch{Approval: s.launchApprovalLocked(), MCPConfig: s.mcpFile, PluginDir: s.opts.SkillPluginDir, FleetTools: s.opts.FleetTools}
 	for _, srv := range s.opts.MCPServers {
 		l.ToolTimeoutMS = max(l.ToolTimeoutMS, srv.ToolTimeoutSeconds*1000)
 	}
@@ -550,6 +550,14 @@ func (s *acpSession) sessionMeta() map[string]any {
 
 // launchApprovalLocked is the approval id whose launch flags the process runs with.
 func (s *acpSession) launchApprovalLocked() protocol.ApprovalMode {
+	if s.opts.FleetTools {
+		// Never launch an Orchestrator chat with yolo/full-access flags; prefer Plan if
+		// it is a launch mode, else default non-yolo launch.
+		if ap, ok := s.ad.approval(protocol.ApprovalModePlan); ok && ap.Launch {
+			return ap.Mode.ID
+		}
+		return ""
+	}
 	if ap, ok := s.ad.approval(s.approval); ok && ap.Launch {
 		return ap.Mode.ID
 	}
@@ -1000,6 +1008,22 @@ func acpOptionKind(kind string) protocol.OptionKind {
 	return ""
 }
 
+// pickRejectOption picks a reject option ID from an ACP permission prompt, preferring
+// reject_once over reject_always.
+func pickRejectOption(opts []protocol.AgentElicitationOption) string {
+	for _, o := range opts {
+		if o.Kind == protocol.OptionRejectOnce {
+			return o.ID
+		}
+	}
+	for _, o := range opts {
+		if o.Kind == protocol.OptionRejectAlways {
+			return o.ID
+		}
+	}
+	return ""
+}
+
 // acpToolStatus maps an ACP tool call status to Syre's; false for "" or a status ACP
 // may add later (the call keeps the status it had).
 func acpToolStatus(status string) (protocol.ToolCallStatus, bool) {
@@ -1323,6 +1347,37 @@ func (s *acpSession) onPermission(id jsontext.Value, params jsontext.Value) {
 			mergeToolCall(known, &u)
 			*tc = *known
 		}
+	}
+	// Orchestrator chats (FleetTools=true) act strictly through Syre MCP tools:
+	// auto-approve Syre's trusted MCP tools and deterministically reject local tools
+	// even if the chat's approval mode is Full access.
+	if s.opts.FleetTools {
+		if allow := s.trustedToolAllowOption(tc, p.ToolCall, perm.options); allow != "" {
+			delete(s.perms, eid)
+			c := s.conn
+			s.mu.Unlock()
+			for _, ev := range flush {
+				s.emitEv(ev)
+			}
+			if c != nil {
+				_ = c.rpc.Reply(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allow}})
+			}
+			return
+		}
+		delete(s.perms, eid)
+		c := s.conn
+		s.mu.Unlock()
+		for _, ev := range flush {
+			s.emitEv(ev)
+		}
+		if c != nil {
+			if rej := pickRejectOption(perm.options); rej != "" {
+				_ = c.rpc.Reply(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": rej}})
+			} else {
+				_ = c.rpc.Reply(id, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+			}
+		}
+		return
 	}
 	// Full access mode: deterministically approve every permission request immediately
 	// without ever prompting the user.

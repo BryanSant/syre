@@ -48,6 +48,8 @@ type acpLaunch struct {
 	// (AgentMCPServer.ToolTimeoutSeconds), for agents that take it at launch (opencode:
 	// experimental.mcp_timeout); 0 = none.
 	ToolTimeoutMS int
+	// FleetTools marks an Orchestrator chat where local shell/edit tools are disabled.
+	FleetTools bool
 }
 
 type acpAdapter struct {
@@ -527,12 +529,16 @@ var opencodeAdapter = &acpAdapter{
 // fail after a minute.
 func opencodeLaunchEnv(l acpLaunch) map[string]string {
 	var perm, skills string
-	switch protocol.NormalizeApprovalMode(l.Approval) {
-	case protocol.ApprovalModeFullAccess:
-		perm = drivers.OpenCodeFullAccessPermission
-	case protocol.ApprovalModeAsk:
-		perm = drivers.OpenCodeAskPermission
-	case protocol.ApprovalModePlan, protocol.ApprovalModeAuto:
+	if l.FleetTools {
+		perm = drivers.OpenCodeDenyLocalPermission
+	} else {
+		switch protocol.NormalizeApprovalMode(l.Approval) {
+		case protocol.ApprovalModeFullAccess:
+			perm = drivers.OpenCodeFullAccessPermission
+		case protocol.ApprovalModeAsk:
+			perm = drivers.OpenCodeAskPermission
+		case protocol.ApprovalModePlan, protocol.ApprovalModeAuto:
+		}
 	}
 	if l.PluginDir != "" {
 		dir := filepath.Join(l.PluginDir, "skills")
