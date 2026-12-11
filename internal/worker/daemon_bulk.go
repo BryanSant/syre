@@ -42,6 +42,10 @@ type daemonBulkConn struct {
 	done       chan struct{}
 	cancel     context.CancelFunc
 	lastActive atomic.Int64
+
+	// mu guards closing, set once the idle reaper decided to close the socket.
+	mu      sync.Mutex
+	closing bool
 }
 
 func newDaemonBulk() *daemonBulk {
@@ -50,6 +54,36 @@ func newDaemonBulk() *daemonBulk {
 
 func (bc *daemonBulkConn) touch() {
 	bc.lastActive.Store(time.Now().UnixNano())
+}
+
+// offer queues frame without waiting. It refuses once the socket is closing for
+// idleness (closing), so a frame is never queued on a socket nothing will write it to;
+// it reports a full queue as neither.
+func (bc *daemonBulkConn) offer(frame []byte) (queued, closing bool) {
+	bc.mu.Lock()
+	defer bc.mu.Unlock()
+	if bc.closing {
+		return false, true
+	}
+	bc.touch()
+	select {
+	case bc.sendCh <- frame:
+		return true, false
+	default:
+		return false, false
+	}
+}
+
+// idleOut marks the socket closing when it carried nothing for idle and has nothing
+// queued, and reports whether it is closing. It excludes offer, so the decision and a
+// frame queued at the same moment cannot cross.
+func (bc *daemonBulkConn) idleOut(idle time.Duration) bool {
+	bc.mu.Lock()
+	defer bc.mu.Unlock()
+	if time.Since(time.Unix(0, bc.lastActive.Load())) >= idle && len(bc.sendCh) == 0 {
+		bc.closing = true
+	}
+	return bc.closing
 }
 
 func (b *daemonBulk) setToken(token string) {
@@ -216,8 +250,7 @@ func (d *Daemon) serveBulkConn(hc *connSession, conn *websocket.Conn) {
 			case <-bctx.Done():
 				return
 			case <-tick.C:
-				last := time.Unix(0, bc.lastActive.Load())
-				if time.Since(last) >= idle && len(bc.sendCh) == 0 {
+				if bc.idleOut(idle) {
 					cancel()
 					return
 				}
@@ -333,26 +366,41 @@ func (d *Daemon) dialOutboundBulk(hc *connSession, token string) {
 	d.serveBulkConn(hc, conn)
 }
 
-// sendBulkFrame sends frame over hc's uncompressed bulk WebSocket, opening it on demand.
+// sendBulkFrame queues frame on hc's uncompressed bulk WebSocket, opening it on demand,
+// and waits for room in its queue. A socket that is closing (for idleness, or because it
+// failed) takes no frame: the send waits for it to be gone and goes once more, on a new
+// socket.
 func (d *Daemon) sendBulkFrame(ctx context.Context, hc *connSession, frame []byte) error {
 	for attempt := range 2 {
 		bc, err := d.ensureBulk(ctx, hc)
 		if err != nil {
 			return err
 		}
-		select {
-		case bc.sendCh <- frame:
-			bc.touch()
+		queued, closing := bc.offer(frame)
+		if queued {
 			return nil
-		case <-bc.done:
-			if attempt == 0 && hc.connCtx.Err() == nil {
-				continue
+		}
+		if !closing {
+			select {
+			case bc.sendCh <- frame:
+				bc.touch()
+				return nil
+			case <-bc.done:
+			case <-hc.connCtx.Done():
+				return errors.New("hub link closed")
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-			return errors.New("bulk channel closed")
+		}
+		select {
+		case <-bc.done:
 		case <-hc.connCtx.Done():
 			return errors.New("hub link closed")
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+		if attempt > 0 || hc.connCtx.Err() != nil {
+			break
 		}
 	}
 	return errors.New("bulk channel closed")

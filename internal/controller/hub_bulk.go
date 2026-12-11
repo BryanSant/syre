@@ -55,6 +55,10 @@ type bulkConn struct {
 	done       chan struct{}
 	cancel     context.CancelFunc
 	lastActive atomic.Int64
+
+	// mu guards closing, set once the idle reaper decided to close the socket.
+	mu      sync.Mutex
+	closing bool
 }
 
 func newBulkToken() string {
@@ -69,6 +73,36 @@ func newBulkChannel() *bulkChannel {
 
 func (bc *bulkConn) touch() {
 	bc.lastActive.Store(time.Now().UnixNano())
+}
+
+// offer queues frame without waiting. It refuses once the socket is closing for
+// idleness (closing), so a frame is never queued on a socket nothing will write it to;
+// it reports a full queue as neither.
+func (bc *bulkConn) offer(frame []byte) (queued, closing bool) {
+	bc.mu.Lock()
+	defer bc.mu.Unlock()
+	if bc.closing {
+		return false, true
+	}
+	bc.touch()
+	select {
+	case bc.sendCh <- frame:
+		return true, false
+	default:
+		return false, false
+	}
+}
+
+// idleOut marks the socket closing when it carried nothing for idle and has nothing
+// queued, and reports whether it is closing. It excludes offer, so the decision and a
+// frame queued at the same moment cannot cross.
+func (bc *bulkConn) idleOut(idle time.Duration) bool {
+	bc.mu.Lock()
+	defer bc.mu.Unlock()
+	if time.Since(time.Unix(0, bc.lastActive.Load())) >= idle && len(bc.sendCh) == 0 {
+		bc.closing = true
+	}
+	return bc.closing
 }
 
 func (c *bulkChannel) current() *bulkConn {
@@ -274,8 +308,7 @@ func (h *Hub) ServeWorkerBulkConn(ctx context.Context, wc *workerConn, conn *web
 			case <-bctx.Done():
 				return
 			case <-tick.C:
-				last := time.Unix(0, bc.lastActive.Load())
-				if time.Since(last) >= idle && len(bc.sendCh) == 0 {
+				if bc.idleOut(idle) {
 					cancel()
 					return
 				}
@@ -391,26 +424,40 @@ func (h *Hub) startHubBulkDial(wc *workerConn) {
 }
 
 // sendWorkerBulkFrame queues a binary bulk frame on wc's uncompressed bulk WebSocket,
-// opening it on demand if idle. Retries once if an idle-close races with queueing.
+// opening it on demand if idle, and waits for room in its queue. A socket that is closing
+// (for idleness, or because it failed) takes no frame: the send waits for it to be gone
+// and goes once more, on a new socket.
 func (h *Hub) sendWorkerBulkFrame(ctx context.Context, wc *workerConn, frame []byte) error {
 	for attempt := range 2 {
 		bc, err := h.ensureBulk(ctx, wc)
 		if err != nil {
 			return err
 		}
-		select {
-		case bc.sendCh <- frame:
-			bc.touch()
+		queued, closing := bc.offer(frame)
+		if queued {
 			return nil
-		case <-bc.done:
-			if attempt == 0 && wc.ctx.Err() == nil {
-				continue
+		}
+		if !closing {
+			select {
+			case bc.sendCh <- frame:
+				bc.touch()
+				return nil
+			case <-bc.done:
+			case <-wc.ctx.Done():
+				return fleet.ErrNoLink
+			case <-ctx.Done():
+				return ctx.Err()
 			}
-			return errors.New("bulk channel closed")
+		}
+		select {
+		case <-bc.done:
 		case <-wc.ctx.Done():
 			return fleet.ErrNoLink
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+		if attempt > 0 || wc.ctx.Err() != nil {
+			break
 		}
 	}
 	return errors.New("bulk channel closed")
