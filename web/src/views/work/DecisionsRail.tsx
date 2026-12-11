@@ -95,9 +95,9 @@ export function DecisionsRail(props: DecisionsRailProps) {
           when={!app.ui.firstRun()}
           fallback={
             <p class="px-1 fs-13 leading-relaxed text-[var(--sy-text-secondary)]">
-              When an agent is blocked on a decision, its question lands here with its options and
-              an “Ask about this” button, so you can find out what you&apos;re agreeing to before
-              you answer.
+              When an agent is blocked on a decision, its question lands here. Open it to answer
+              in one click, or discuss it in a side chat first to find out what you&apos;re agreeing
+              to.
             </p>
           }
         >

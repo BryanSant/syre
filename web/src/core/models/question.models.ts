@@ -207,17 +207,17 @@ export interface QuestionAnswerRequest {
   text?: string;
 }
 
-/** The answer "Adopt & reply" sends: one of the question's options, typed text, or both. */
+/** The answer "Adopt and reply" sends: one of the question's options, typed text, or both. */
 export interface QuestionAdoptReplyRequest {
   option_id?: string;
   text?: string;
   force_stop?: boolean;
 }
 
-/** How the adoption "Adopt & reply" asked for stands (question.ObservedAdoptState). */
+/** How the adoption "Adopt and reply" asked for stands (question.ObservedAdoptState). */
 export type ObservedAdoptState = 'adopted' | 'conflict' | 'cannot_stop';
 
-/** The adoption outcome, or live conflict, of "Adopt & reply" (question.ObservedAdoptResult). */
+/** The adoption outcome, or live conflict, of "Adopt and reply" (question.ObservedAdoptResult). */
 export interface QuestionAdoptResult {
   ok: boolean;
   state: ObservedAdoptState;

@@ -16,7 +16,7 @@ import (
 	"github.com/BryanSant/syre/internal/textutil"
 )
 
-// Side conversations ("Ask about this", PRD §5.8b). The user asks clarifying questions
+// Side conversations ("Discuss in a side chat", PRD §5.8b). The user asks clarifying questions
 // before answering. The answerer is a read-only fork of the asking agent's session on the
 // same machine and account (same conversation context), or — when the agent can't fork —
 // the orchestrator's agent with a context pack. Either way it runs as a hidden agent

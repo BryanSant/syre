@@ -182,7 +182,7 @@ tool-call title as a subtitle.
   | agy | 180 s (`timeoutSeconds` in its `mcp_config.json` only) | the hub returns "still open" after 170 s |
 
   While a question waits for the user, the hub's stall clock stops.
-* **Side conversation ("Ask about this").** A hidden agent chat (`chat_sessions.question_id`)
+* **Side conversation ("Discuss in a side chat").** A hidden agent chat (`chat_sessions.question_id`)
   answers the user's clarifying questions; it runs through the normal chat machinery and is
   never listed. When the asking account reports `AgentAccount.Fork`, it is a read-only fork
   of the asking session on the same machine and account (`AgentChatOpen.ForkFrom`, read-only
@@ -241,7 +241,7 @@ tool-call title as a subtitle.
   |---|---|---|
   | `confirm` | the agent proposes something and waits for a yes or no: a "Should I…", "Want me to…", "Shall I…", "OK to…", "Sound good?" question, a go-ahead handoff (one that names the word that says yes, "Reply "agree" or…", "Say the word, or…", stays a confirm whatever else the sentence offers), a closing recommendation or next step; a list beside such an ask is what the yes agrees to, not options | `go_ahead` "Go ahead" (recommended) and `no` "No" |
   | `choice` | the tail lists alternatives: a list next to an ask that is about choosing ("which", "option", "prefer", "pick", "your call"…), items named "Option A…", options stated one per sentence, or a short "X or Y?" question | one per alternative (`option_1`…, 2 to 6), the label the item's text verbatim (list marker, emphasis and a "(recommended)" mark removed; 120 runes) |
-  | `open` | everything else: wh-questions, yes/no questions that propose nothing, "or" between two clauses | none |
+  | `open` | everything else: wh-questions, yes/no questions that propose nothing, "or" between two clauses | `you_decide` "You decide" (not recommended): the typed answer leads, this is for when the user has no opinion |
 
   A list of what was done followed by "Should I commit?" is a confirm, not a choice. A
   choice's option is marked recommended when the agent says which it prefers: a
@@ -268,6 +268,7 @@ tool-call title as a subtitle.
   | `go_ahead` | `Yes, go ahead.`, or `Yes, go ahead with what you recommended: “<the sentence>”` |
   | `no` | `No, don't do that. Wait for my next instruction.` (`No, don't do that.` when text is typed with it) |
   | a choice's option | `Go with: <label>` |
+  | `you_decide` | `You decide: use your own judgement and continue.` |
   | typed text | the text; with an option, on its own paragraph after the option's sentence |
 
   A side conversation's summary follows in parentheses, as before. The recommended mark on
@@ -358,7 +359,8 @@ tool-call title as a subtitle.
   expires when the session works again, switches or clears its conversation, or ends; a
   prompt's question also expires when the session goes idle, a prose question stays
   through idle reports until a new reply replaces it. Such a question cannot be answered,
-  delegated or asked about (409): the card offers *Adopt & reply*
+  delegated or asked about (409): the card says that answering adopts the session and
+  its buttons send *adopt-reply*
   (`POST /api/questions/{id}/adopt-reply {option_id?, text?, force_stop?}`: one of the
   question's options, typed text, or both; a prose question's option buttons send it, and
   the reply is the same sentence Syre writes for a managed chat), which adopts the session
@@ -370,6 +372,71 @@ tool-call title as a subtitle.
   adopted shows a hint to reply in its own app. Both kinds can be dismissed, which puts
   the task back to idle; adopting with the Adopt button moves an open prose question to
   the new chat and expires a prompt's question (the stopped CLI's prompt is gone).
+* **The Decisions dialog and the question card** (`web/src/features/decisions`,
+  `web/src/features/questions`). One dialog, opened from every page, at one size whatever
+  it shows (1180×740 on a desktop, less only when the window is smaller; long content
+  scrolls inside its pane). Its header says how many decisions need the user. The left
+  pane is the queue, grouped by project with "Outside Syre" (observed sessions) last and
+  the oldest first within a group (`sectionDecisions`); a row is the ask, who asks, the
+  machine, how long it has waited and the kind. The right pane shows one decision, and
+  every kind has the same anatomy, top to bottom:
+
+  1. the kind chip, who asks, the session's title, project and machine, and "2 of 7";
+  2. the ask as a headline (with what rides on it: impact, reversibility, what it blocks;
+     a permission's command, paths or URL);
+  3. the recommendation, "<Agent> recommends" over the agent's own sentence (a confirm's
+     `go_ahead` consequence), when there is one;
+  4. the context: for a prose question "Show the end of its message", collapsed (open for
+     an `open` question, which has nothing else to go on); for `ask_user` its context and
+     why-now, open; then the references as cards;
+  5. the action row: one primary, the rest beside it, and "Discuss in a side chat" always;
+  6. the typed answer ("Or type your own answer…", sent alone, or with a clicked option as
+     a note);
+  7. quiet links: Snooze, Let the orchestrator decide, Not waiting on me (where the
+     question can be dismissed without telling the agent), and the key hints.
+
+  What the action row holds is read from the question alone (`question-shape.ts`):
+
+  | Kind (chip) | From | Action row |
+  |---|---|---|
+  | Confirm | `prose_shape: confirm` | "Go ahead" (primary) and "No" |
+  | Choice | `prose_shape: choice`, or an `ask_user` question with options | one full-width button per option, the label verbatim; the recommended one is the primary and says "Recommended by <agent>" |
+  | Question | `prose_shape: open`, or a question without options | the typed answer leads (its Send is the primary); "You decide" where the hub offers it |
+  | Prompt | `source: observed` (a session's own prompt) | one line saying that answering moves the session into Syre, then the typed reply ("Adopt and reply"); the hub stores no options for a native prompt |
+  | Permission | `kind: permission` | "Allow" (primary), any other grants, "Deny" |
+
+  For an observed session Syre can adopt, the primary's label says what the click also
+  does ("Adopt and go ahead", "Adopt and allow") and every answer goes through
+  adopt-reply; a busy CLI is offered "Stop CLI & reply" under the row. "Discuss in a side
+  chat" and the orchestrator are off there, since both need a session Syre runs. A
+  delegated question shows the countdown and Hold above the actions, a proposed answer
+  its card with Accept and "Choose differently", an answered one what was sent, and, where
+  the turn has a checkpoint, "Revert & re-run". Requests, override requests, policy
+  changes, vetoes and shells left running use the same anatomy (`DecisionCards.tsx`);
+  deploys, runbooks, failed checkout prep and reviews keep their own cards under the same
+  first row.
+
+  Keys on a desktop, shown as hints on the buttons and never acted on while typing in a
+  field or on a held key: Enter the primary, N the option that says no, D the side chat,
+  1-9 a choice's options, O the orchestrator, J/K or the arrows the next and previous
+  decision, Esc the side chat, then the batch confirmation, then the dialog. Answering
+  (or snoozing, delegating, dismissing) shows what was sent for a moment and moves to the
+  next decision; after the last the dialog stays open on "All caught up". The side chat
+  takes the queue's place, so the dialog keeps its size.
+
+  "Go ahead on all N confirms…" sits at the foot of the queue when two or more open
+  confirms with a `go_ahead` option wait (never an observed session's, never a snoozed
+  one). It lists each ask on one line with a checkbox to leave it out and sends nothing
+  until confirmed; the answers then go one by one through the normal answer call
+  (`DecisionsStore.goAheadOnAll`) and the ones that failed are listed with their error.
+
+  On a phone the inbox lists decisions the same way (sections, rows, the batch button at
+  the foot) and one decision is the whole screen: the ask and recommendation scroll, the
+  actions are pinned at the bottom (the primary across the width at 56px, then "No" and
+  "Discuss first", the typed answer, the three links at 44px or more), and the header has
+  back, previous and next around "2 of 7". The same card, at its natural height and
+  without keys, is what the asking chat shows; Work's Decisions rail and a session on a
+  phone show the queue's row, which opens the dialog.
 * **References.** ka ids (`ka show <id> --json --offline` on the hub host), PR numbers (`gh pr
   view` when the chat's repo has a GitHub remote), file paths (what the session did with them)
   and Syre sids become cards, resolved after the question is shown and cached 2 min.

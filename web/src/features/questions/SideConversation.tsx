@@ -13,7 +13,7 @@ export interface SideConversationProps {
 }
 
 /**
- * "Ask about this" (PRD §5.8b): a side conversation with a read-only fork of the asking
+ * "Discuss in a side chat" (PRD §5.8b): a side conversation with a read-only fork of the asking
  * agent (or the orchestrator when it can't fork). Shows who answers and on which account,
  * the thread, the answerer's draft answer ("Use this answer"), a follow-up input with
  * dictation, and the ORIGINAL OPTIONS pinned at the bottom (still answerable).

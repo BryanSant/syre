@@ -51,10 +51,19 @@ async function expectForkable(api: Api, accountId: 'mock' | 'mock2' = 'mock2'): 
     .toBe(true);
 }
 
-/** Opens the Decisions dialog from the mode header's count on the given question. */
-async function openQueue(page: Page, sid: string): Promise<Locator> {
-  await page.getByTestId('decisions-count').click();
+/**
+ * Opens the Decisions dialog on the given question: from the mode header's count and the
+ * dialog's queue, or on a phone (where one decision is the whole screen) from the card in
+ * the asking chat.
+ */
+async function openQueue(page: Page, sid: string, isMobile = false): Promise<Locator> {
   const panel = page.getByTestId('questions-panel');
+  if (isMobile) {
+    await page.locator(`[data-testid="question-card"][data-question="${sid}"]`).getByTestId('question-open-queue').click();
+    await expect(panel).toBeVisible();
+    return panel;
+  }
+  await page.getByTestId('decisions-count').click();
   await expect(panel).toBeVisible();
   await panel.locator(`[data-queue-item="${sid}"]`).click();
   return panel;
@@ -101,24 +110,25 @@ test.describe('Questions (mock engine)', () => {
     await expect(page.locator('[data-testid="chat-view"]')).toBeVisible();
   });
 
-  test('answer via an option: the card explains the question; the agent gets the answer in-turn', async ({ page }) => {
+  test('answer via an option: the card explains the question; the agent gets the answer in-turn', async ({ page, isMobile }) => {
     const chat = await newChat(page);
     const sid = await askQuestion(chat);
-    const panel = await openQueue(page, sid);
+    const panel = await openQueue(page, sid, isMobile);
     const card = panel.getByTestId('questions-detail').getByTestId('question-card');
     await expect(card).toHaveAttribute('data-question', sid);
+    await expect(card.getByTestId('question-kind')).toHaveText(/Choice/);
     await expect(card.getByTestId('question-title')).toHaveText(QUESTION);
     await expect(card.getByTestId('question-context')).toContainText('requires a live phone run');
     await expect(card.getByTestId('question-context')).toContainText('Closing the epic waits on this');
     await expect(card.getByTestId('question-refs')).toContainText('SYR-2Q0CH');
     const yes = card.getByTestId('question-option-option_1');
-    await expect(yes).toContainText('Recommended');
-    await expect(yes).toContainText('Why: The mobile e2e covers the same flow');
+    await expect(yes).toContainText('Recommended by');
+    await expect(yes).toContainText('The mobile e2e covers the same flow');
     await expect(card.getByTestId('question-option-option_2')).toContainText('stays open until someone does the phone run');
 
     await card.getByTestId('question-option-option_2').click();
     await expect(card.getByTestId('question-receipt')).toContainText('Sent “No, keep the strict exit criteria”');
-    // Answering moves the dialog on (or says All caught up and closes).
+    // Answering moves the dialog on (to the next decision, or to All caught up).
     await expect(panel.getByTestId('questions-detail').locator(`[data-question="${sid}"]`)).toHaveCount(0, {
       timeout: 5000,
     });
@@ -129,7 +139,7 @@ test.describe('Questions (mock engine)', () => {
   test('answer with free text, using the keyboard to move through the queue', async ({ page, isMobile }) => {
     const chat = await newChat(page);
     const sid = await askQuestion(chat);
-    const panel = await openQueue(page, sid);
+    const panel = await openQueue(page, sid, isMobile);
     const card = panel.getByTestId('questions-detail').getByTestId('question-card');
     await expect(card).toHaveAttribute('data-question', sid);
     if (!isMobile) {
@@ -138,9 +148,9 @@ test.describe('Questions (mock engine)', () => {
       await page.keyboard.press('k');
       await panel.locator(`[data-queue-item="${sid}"]`).click();
     }
-    await card.getByTestId('question-other').click();
-    await card.getByTestId('question-other-input').fill('Do the phone run on Friday, then close');
-    await card.getByTestId('question-other-send').click();
+    // The typed answer is always there; a shortcut key typed in it is only text.
+    await card.getByTestId('question-reply-input').fill('Do the phone run on Friday, then close');
+    await card.getByTestId('question-reply-send').click();
     await expect(card.getByTestId('question-receipt')).toContainText('Sent “Do the phone run on Friday, then close”');
     if (isMobile) await closeDialog(panel);
     else if (await panel.isVisible()) await page.keyboard.press('Escape');
@@ -152,8 +162,8 @@ test.describe('Questions (mock engine)', () => {
     await expectForkable(api);
     const chat = await newChat(page);
     const sid = await askQuestion(chat);
-    // "Ask about this" from the card in the chat opens the queue on that question.
-    await chat.getByTestId('question-card').filter({ hasText: QUESTION }).getByTestId('question-ask').click();
+    // "Discuss in a side chat" from the card in the chat opens the dialog on that question.
+    await chat.getByTestId('question-card').filter({ hasText: QUESTION }).getByTestId('question-discuss').click();
     const panel = page.getByTestId('questions-panel');
     const thread = panel.getByTestId('side-conversation');
     await expect(thread).toBeVisible();
@@ -176,7 +186,7 @@ test.describe('Questions (mock engine)', () => {
     await expect(assistant(chat, 'Side conversation: The user asked what SYR-2Q0CH is')).toBeVisible();
   });
 
-  test('let the orchestrator decide: a receipt with its reason, then the agent gets it', async ({ page, api }) => {
+  test('let the orchestrator decide: a receipt with its reason, then the agent gets it', async ({ page, api, isMobile }) => {
     // The orchestrator's turn starts a fresh agent session and its MCP connection, then the
     // decision waits out the grace period: three hops that can each be slow on a loaded
     // machine. Give the whole test room so the 30s default never cuts the wait short.
@@ -185,7 +195,7 @@ test.describe('Questions (mock engine)', () => {
     await api('POST', '/api/chats/orchestrator', {});
     const chat = await newChat(page);
     const sid = await askQuestion(chat);
-    const panel = await openQueue(page, sid);
+    const panel = await openQueue(page, sid, isMobile);
     const card = panel.getByTestId('questions-detail').getByTestId('question-card');
     await card.getByTestId('question-delegate').click();
     // Handing it to the orchestrator moves the dialog on; the answer arrives in the chat.
@@ -218,8 +228,18 @@ test.describe('Questions on a phone (390px)', () => {
     const card = panel.getByTestId('questions-detail').getByTestId('question-card');
     await expect(card).toHaveAttribute('data-question', sid);
     await expect(card.getByTestId('question-option-option_1')).toBeVisible();
+    // The actions are pinned at the bottom, in thumb reach, while what is asked scrolls.
+    await panel.evaluate((el) => Promise.all(el.closest('[role="dialog"]')!.getAnimations().map((a) => a.finished)));
+    const actions = card.getByTestId('question-actions');
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    const box = (await actions.boundingBox())!;
+    expect(Math.round(box.y + box.height)).toBe(page.viewportSize()!.height);
+    for (const id of ['question-snooze', 'question-delegate']) {
+      expect((await card.getByTestId(id).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await expect(panel.getByTestId('decisions-position-phone')).toHaveText(/\d+ of \d+/);
 
-    await card.getByTestId('question-ask').click();
+    await card.getByTestId('question-discuss').click();
     const sheet = panel.getByTestId('side-conversation');
     await expect(sheet).toBeVisible();
     const pinned = sheet.getByTestId('thread-pinned-options');

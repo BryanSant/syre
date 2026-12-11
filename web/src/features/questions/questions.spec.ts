@@ -1,11 +1,6 @@
 import {  describe, expect, it } from 'vitest';
 import { QuestionView } from '../../core/models/question.models';
-import { 
-  groupQuestions,
-  moveIndex,
-  queueKey,
-  sentMessage,
-  sortQuestions } from '../../core/state/questions-logic';
+import { sentMessage, sortQuestions } from '../../core/state/questions-logic';
 
 const NOW = Date.parse('2026-11-23T12:00:00Z');
 
@@ -111,32 +106,6 @@ describe('questions logic', () => {
       'closed-new',
       'closed-old',
     ]);
-  });
-
-  it('groups by issue in queue order', () => {
-    const sorted = [
-      q({ id: 'a', group_key: 'issue:SYR-2Q0CH', group_label: 'SYR-2Q0CH Questions and steering' }),
-      q({ id: 'b', group_key: 'chat:c2', chat_title: 'Fix e2e' }),
-      q({ id: 'c', group_key: 'issue:SYR-2Q0CH' }),
-    ];
-    const groups = groupQuestions(sorted);
-    expect(groups.map((g) => [g.label, g.items.map((x) => x.id)])).toEqual([
-      ['SYR-2Q0CH Questions and steering', ['a', 'c']],
-      ['Fix e2e', ['b']],
-    ]);
-  });
-
-  it('maps queue keys and ignores modifiers', () => {
-    expect(queueKey({ key: 'j', metaKey: false, ctrlKey: false, altKey: false })).toEqual({ kind: 'move', delta: 1 });
-    expect(queueKey({ key: 'k', metaKey: false, ctrlKey: false, altKey: false })).toEqual({ kind: 'move', delta: -1 });
-    expect(queueKey({ key: '3', metaKey: false, ctrlKey: false, altKey: false })).toEqual({ kind: 'pick', index: 2 });
-    expect(queueKey({ key: '?', metaKey: false, ctrlKey: false, altKey: false })).toEqual({ kind: 'ask' });
-    expect(queueKey({ key: 'o', metaKey: false, ctrlKey: false, altKey: false })).toEqual({ kind: 'delegate' });
-    expect(queueKey({ key: 'j', metaKey: true, ctrlKey: false, altKey: false })).toBeNull();
-    expect(queueKey({ key: '0', metaKey: false, ctrlKey: false, altKey: false })).toBeNull();
-    expect(moveIndex(-1, 1, 3)).toBe(0);
-    expect(moveIndex(2, 1, 3)).toBe(2);
-    expect(moveIndex(0, -1, 3)).toBe(0);
   });
 
   it('formats receipts', () => {

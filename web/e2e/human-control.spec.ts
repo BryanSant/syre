@@ -230,7 +230,7 @@ test.describe('Human control (mock engine)', () => {
     await expect(card.getByTestId('override-decided')).toContainText('Approved');
 
     // Pick the other request from the dialog's queue and deny it.
-    await page.getByTestId('decisions-dialog').locator(`[data-queue-item="${second.sid}"]`).click();
+    await page.getByTestId('questions-panel').locator(`[data-queue-item="${second.sid}"]`).click();
     const next = page
       .getByTestId('questions-detail')
       .locator(`[data-testid="decision-override"][data-override="${second.sid}"]`);

@@ -1,43 +1,184 @@
-.sy-dec-dots {
-  scrollbar-width: none;
-  justify-content: safe center;
+/* The Decisions dialog: one size whatever it shows. The queue on the left, one decision on
+   the right; long content scrolls inside the pane. On a phone it is the whole screen and
+   shows one decision. */
+.sy-decisions {
+  display: flex;
+  flex-direction: column;
+  width: min(1180px, 95vw);
+  height: min(740px, 92vh);
+  max-height: none;
+  overflow: hidden;
+  border-radius: var(--sy-radius-xl);
+  background: var(--sy-bg-chrome);
 }
-.sy-dec-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--sy-amber) 55%, transparent);
-  cursor: pointer;
-  position: relative;
+.sy-decisions-shell {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
-.sy-dec-dot::after {
-  content: '';
-  position: absolute;
-  inset: min(-10px, calc((8px - var(--sy-hit)) / 2)) -2px;
+.sy-decisions-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 12px 0 20px;
+  border-bottom: 1px solid var(--sy-hairline);
 }
-.sy-dec-dot[data-tag='P1'] {
-  background: color-mix(in srgb, var(--sy-red) 65%, transparent);
+.sy-decisions-pos {
+  flex: none;
+  font-family: 'JetBrainsMono Nerd Font Mono', 'JetBrains Mono', ui-monospace, monospace;
+  font-size: calc(var(--sy-fs) * 11.5);
+  color: var(--sy-text-muted);
 }
-.sy-dec-dot[data-tag='P3'] {
-  background: color-mix(in srgb, var(--sy-text-muted) 45%, transparent);
+.sy-decisions-error {
+  flex: none;
+  padding: 8px 20px;
+  font-size: calc(var(--sy-fs) * 12.5);
+  color: var(--sy-red);
+  background: var(--sy-red-soft);
 }
-.sy-dec-dot-done {
-  background: color-mix(in srgb, var(--sy-green) 60%, transparent) !important;
+.sy-decisions-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
-.sy-dec-dot-current {
-  width: 20px;
-  background: var(--sy-text) !important;
+
+/* The queue. */
+.sy-decisions-queue {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 340px;
+  min-height: 0;
+  border-right: 1px solid var(--sy-hairline);
+  background: var(--sy-surface-1);
 }
-.sy-dec-dot:focus-visible {
+.sy-decisions-queue-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 10px;
+}
+.sy-decisions-queue-foot {
+  flex: none;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--sy-hairline);
+}
+.sy-decisions-queue-foot > .sy-btn {
+  height: 40px;
+}
+/* In the queue a row sits on the pane; the one being shown is marked. */
+.sy-decisions-queue .sy-dec-item {
+  background: transparent;
+}
+.sy-decisions-queue .sy-dec-item:hover {
+  background: var(--sy-raised);
+}
+.sy-decisions-queue .sy-dec-item[aria-current='true'] {
+  background: var(--sy-nav-active-bg);
+}
+.sy-decisions-queue .sy-dec-item:focus-visible {
+  background: var(--sy-focus-bg);
+}
+
+/* One decision. */
+.sy-decisions-detail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   outline: none;
-  background-color: var(--sy-focus-bg);
 }
-.sy-dec-slide {
-  animation: sy-dec-in var(--sy-dur-slow) var(--sy-ease-out) both;
+.sy-decisions-slot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
+.sy-decisions-slot > .sy-q {
+  flex: 1;
+  height: auto;
+}
+.sy-decisions-strip {
+  flex: none;
+  padding: 0 28px 10px;
+}
+/* A card with its own body (deploy, runbook, checkout prep, review) under the same first row. */
+.sy-decisions-framed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 26px 28px 20px;
+}
+.sy-decisions-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+/* The side chat takes the queue's place, so the dialog keeps its size. */
+.sy-decisions-thread {
+  display: flex;
+  flex: none;
+  width: 420px;
+  min-height: 0;
+  border-left: 1px solid var(--sy-hairline);
+}
+.sy-decisions-thread-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--sy-surface-1);
+}
+.sy-decisions-shell[data-thread] .sy-decisions-queue {
+  display: none;
+}
+
+/* "Go ahead on all N confirms": one line per ask, a checkbox to leave it out. */
+.sy-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sy-batch-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 7px 10px;
+  border-radius: var(--sy-radius-md);
+  font-size: calc(var(--sy-fs) * 13.5);
+  line-height: 1.4;
+}
+label.sy-batch-row {
+  cursor: pointer;
+}
+label.sy-batch-row:hover {
+  background: var(--sy-raised);
+}
+.sy-batch-check {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--sy-blue);
+}
+
 .sy-dec-facts {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -49,45 +190,59 @@
 .sy-dec-facts dd {
   margin: 0;
   color: var(--sy-text);
+  overflow-wrap: anywhere;
 }
-.sy-dec-late {
-  background: var(--sy-red);
-  color: #1e0b0b;
-}
-.sy-dec-slide.sy-dec-from-left {
-  animation-name: sy-dec-in-left;
-}
-@keyframes sy-dec-in {
-  from {
-    opacity: 0;
-    transform: translateX(28px);
+
+/* A narrower window: the queue gives way before the decision does. */
+@media (max-width: 1023px) {
+  .sy-decisions-queue {
+    width: 280px;
   }
-  to {
-    opacity: 1;
-    transform: none;
+  .sy-decisions-thread {
+    width: 360px;
   }
 }
-@keyframes sy-dec-in-left {
-  from {
-    opacity: 0;
-    transform: translateX(-28px);
+
+/* A phone: the whole screen, one decision; the queue is the inbox behind it. */
+@media (max-width: 767px) {
+  /* Over the centring utilities ModalDialog puts on every panel. */
+  .sy-decisions {
+    inset: 0 !important;
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    translate: none !important;
+    border-radius: 0;
   }
-  to {
-    opacity: 1;
-    transform: none;
+  .sy-decisions-head {
+    gap: 6px;
+    padding: 0 6px;
   }
-}
-@keyframes sy-dec-fade {
-  from {
-    opacity: 0;
+  .sy-decisions-close {
+    order: -1;
   }
-  to {
-    opacity: 1;
+  .sy-decisions-queue {
+    display: none;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .sy-dec-slide,
-  .sy-dec-slide.sy-dec-from-left {
-    animation: sy-dec-fade 160ms linear both;
+  .sy-decisions-strip {
+    padding: 0 18px 8px;
+  }
+  .sy-decisions-framed {
+    padding: 18px 16px;
+  }
+  .sy-decisions-thread {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    flex-direction: column;
+    justify-content: flex-end;
+    width: auto;
+    border-left: 0;
+  }
+  .sy-decisions-thread-panel {
+    flex: none;
+    height: 80vh;
+    border-radius: var(--sy-radius-xl) var(--sy-radius-xl) 0 0;
+    box-shadow: var(--sy-modal-shadow);
   }
 }

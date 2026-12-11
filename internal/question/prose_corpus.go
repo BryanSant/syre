@@ -692,6 +692,10 @@ func corpusDetect(text string) CorpusDetection {
 		return CorpusDetection{}
 	}
 	d := CorpusDetection{Matched: true, Rule: m.Rule, Shape: m.Shape, Prompt: m.Prompt, Recommendation: m.Recommendation}
+	if m.Shape == ProseShapeOpen {
+		// "You decide" answers nothing the user would have said: an open ask has no options.
+		return d
+	}
 	for _, o := range proseQuestion(m).Options {
 		d.Options = append(d.Options, o.Label)
 		if o.Recommended {

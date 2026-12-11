@@ -351,19 +351,20 @@ test.describe('Mode UI (desktop)', () => {
     await expect(dialog.getByTestId('decisions-position')).toHaveText(/\d+ of \d+/);
     await expect(dialog.locator(`[data-queue-item="${sid}"]`)).toHaveAttribute(
       'aria-current',
-      'step',
+      'true',
     );
+    await expect(dialog.getByTestId('decisions-need')).toHaveText(/\d+ needs? you/);
     // Esc closes and focus goes back to the item we came from.
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(item).toBeFocused();
 
-    // The card in the asking chat stays; its Ask about this opens the same dialog with the side conversation.
+    // The card in the asking chat stays; its Discuss in a side chat opens the same dialog with the side chat.
     const chat = page.locator('[data-testid="chat-view"]');
     await chat
       .getByTestId('question-card')
       .filter({ hasText: QUESTION })
-      .getByTestId('question-ask')
+      .getByTestId('question-discuss')
       .click();
     await expect(dialog.getByTestId('side-conversation')).toBeVisible();
     await expect(

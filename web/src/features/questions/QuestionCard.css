@@ -1,9 +1,445 @@
-.sy-proposal-card {
-  background: color-mix(in srgb, var(--sy-violet-soft) 72%, var(--sy-surface-2));
-  border: 1px solid color-mix(in srgb, var(--sy-violet) 42%, transparent);
+/* The question card: one anatomy for every kind of ask, in three sizes.
+   - data-layout='detail': the Decisions dialog's right pane. What is asked scrolls; the
+     actions stay in view. On a phone the same card fills the screen and the actions are
+     pinned at the bottom, in thumb reach.
+   - data-layout='inline': in the asking chat, at its natural height. */
+.sy-q {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--sy-text);
+}
+.sy-q[data-layout='detail'] {
+  height: 100%;
+  min-height: 0;
+}
+.sy-q[data-layout='inline'] {
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--sy-radius-lg);
+  background: var(--sy-surface-2);
+  box-shadow: inset 0 0 0 1px var(--sy-border-subtle);
+}
+.sy-q[data-layout='inline'][data-pending] {
+  box-shadow: inset 0 0 0 1px var(--sy-amber-border);
 }
 
-.sy-escalated-banner {
-  background: color-mix(in srgb, var(--sy-violet-soft) 65%, var(--sy-surface-2));
-  border: 1px solid color-mix(in srgb, var(--sy-violet) 32%, transparent);
+/* What is asked: meta, headline, recommendation, context. */
+.sy-q-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.sy-q[data-layout='detail'] > .sy-q-scroll {
+  flex: 0 1 auto;
+  min-height: 72px;
+  overflow-y: auto;
+  gap: 18px;
+  padding: 26px 28px 4px;
+  overscroll-behavior: contain;
+}
+
+.sy-q-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: calc(var(--sy-fs) * 12);
+  line-height: 1.4;
+  color: var(--sy-text-secondary);
+}
+.sy-q-meta-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sy-q-meta-text b {
+  font-weight: 400;
+  color: var(--sy-text);
+}
+.sy-q-chip {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: var(--sy-radius-pill);
+  font-size: calc(var(--sy-fs) * 11);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.45;
+  text-transform: uppercase;
+  background: var(--sy-raised);
+  color: var(--sy-text-code);
+}
+.sy-q-chip[data-kind='confirm'],
+.sy-q-chip[data-kind='prompt'] {
+  background: var(--sy-blue-soft);
+  color: var(--sy-blue);
+}
+.sy-q-chip[data-kind='choice'] {
+  background: var(--sy-violet-soft);
+  color: var(--sy-violet);
+}
+.sy-q-chip[data-kind='permission'],
+.sy-q-chip[data-kind='attention'] {
+  background: var(--sy-amber-soft);
+  color: var(--sy-amber-fg);
+}
+.sy-q-chip[data-kind='alert'] {
+  background: var(--sy-red-soft);
+  color: var(--sy-red);
+}
+
+.sy-q-ask {
+  margin: 0;
+  font-size: calc(var(--sy-fs) * 18);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.sy-q[data-layout='detail'] .sy-q-ask {
+  font-size: calc(var(--sy-fs) * 22);
+  line-height: 1.36;
+}
+
+.sy-q-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--sy-radius-pill);
+  font-size: calc(var(--sy-fs) * 10.5);
+  font-weight: 500;
+  background: var(--sy-raised);
+  color: var(--sy-text-secondary);
+}
+.sy-q-pill[data-tone='amber'] {
+  background: var(--sy-amber-soft);
+  color: var(--sy-amber);
+}
+.sy-q-pill[data-tone='red'] {
+  background: var(--sy-red-soft);
+  color: var(--sy-red);
+}
+
+/* "<Agent> recommends" and the agent's words, verbatim. */
+.sy-q-rec {
+  padding: 12px 14px;
+  border-radius: var(--sy-radius-md);
+  background: color-mix(in srgb, var(--sy-amber-soft) 72%, transparent);
+  box-shadow: inset 0 0 0 1px var(--sy-amber-border);
+  font-size: calc(var(--sy-fs) * 13.5);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.sy-q[data-layout='detail'] .sy-q-rec {
+  font-size: calc(var(--sy-fs) * 14);
+}
+.sy-q-label {
+  margin-bottom: 5px;
+  font-size: calc(var(--sy-fs) * 11);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--sy-text-muted);
+}
+.sy-q-rec > .sy-q-label {
+  color: var(--sy-amber-fg);
+}
+
+/* A quiet text button: the context toggle and the footer's links. */
+.sy-q-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: max(var(--sy-target-min), var(--sy-hit));
+  padding: 0 6px;
+  margin: 0 -6px;
+  border: 0;
+  border-radius: var(--sy-radius-sm);
+  background: none;
+  color: var(--sy-text-secondary);
+  font: inherit;
+  font-size: calc(var(--sy-fs) * 12.5);
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--sy-dur-fast) var(--sy-ease-out),
+    color var(--sy-dur-fast) var(--sy-ease-out);
+}
+.sy-q-quiet:hover:not(:disabled),
+.sy-q-quiet[aria-expanded='true'] {
+  color: var(--sy-text);
+}
+.sy-q-quiet:focus-visible {
+  outline: none;
+  background: var(--sy-focus-bg);
+  color: var(--sy-text);
+}
+.sy-q-quiet:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.sy-q-context {
+  padding: 10px 12px;
+  border-radius: var(--sy-radius-md);
+  background: var(--sy-surface-card);
+  font-size: calc(var(--sy-fs) * 12.5);
+  line-height: 1.55;
+  color: var(--sy-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* A note inside the card: adopting a session, a manual-approval stop, the orchestrator. */
+.sy-q-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--sy-radius-md);
+  box-shadow: inset 0 0 0 1px var(--sy-hairline);
+  font-size: calc(var(--sy-fs) * 12.5);
+  line-height: 1.5;
+  color: var(--sy-text-secondary);
+}
+.sy-q-note[data-tone='violet'] {
+  background: color-mix(in srgb, var(--sy-violet-soft) 65%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sy-violet) 32%, transparent);
+  color: var(--sy-text);
+}
+.sy-q-note[data-tone='amber'] {
+  background: var(--sy-amber-soft);
+  box-shadow: none;
+  color: var(--sy-text);
+}
+
+/* The actions: one primary, the rest beside it, the typed answer, the quiet links. */
+.sy-q-act {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sy-q[data-layout='detail'] > .sy-q-act {
+  flex: 1 0 auto;
+  padding: 18px 28px 16px;
+}
+.sy-q-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+.sy-q-row:empty {
+  display: none;
+}
+.sy-q-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The card's buttons are the app's (.sy-btn and its fills), larger. */
+.sy-q-btn {
+  height: auto;
+  min-height: 44px;
+  padding: 6px 16px;
+  gap: 8px;
+  font-size: calc(var(--sy-fs) * 13.5);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.sy-q[data-layout='detail'] .sy-q-btn {
+  min-height: 48px;
+}
+.sy-q-btn.sy-btn-primary {
+  padding-inline: 20px;
+  font-size: calc(var(--sy-fs) * 14.5);
+  font-weight: 600;
+}
+.sy-q[data-layout='inline'] .sy-q-row > .sy-q-btn.sy-btn-primary {
+  flex: 1;
+}
+.sy-q-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--sy-surface-2), 0 0 0 4px var(--sy-blue);
+}
+/* A choice's option: full width, its label as the agent wrote it, wrapping. */
+.sy-q-option {
+  justify-content: space-between;
+  width: 100%;
+  padding-block: 9px;
+  text-align: left;
+  white-space: normal;
+}
+.sy-q-option.sy-btn-primary {
+  padding-inline: 16px;
+  font-size: calc(var(--sy-fs) * 13.5);
+}
+.sy-q-option-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sy-q-option-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: calc(var(--sy-fs) * 11.5);
+  font-weight: 500;
+  line-height: 1.4;
+  opacity: 0.72;
+}
+
+/* A key hint on a button or beside a link. */
+.sy-q-key {
+  flex: none;
+  min-width: 18px;
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 4px;
+  font-family: 'JetBrainsMono Nerd Font Mono', 'JetBrains Mono', ui-monospace, monospace;
+  font-size: calc(var(--sy-fs) * 10.5);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: center;
+  opacity: 0.7;
+}
+
+.sy-q-reply {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.sy-q-field {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  font-size: calc(var(--sy-fs) * 13.5);
+  box-shadow: inset 0 0 0 1px var(--sy-border-subtle);
+}
+.sy-q-field:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--sy-blue);
+}
+
+.sy-q-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  min-width: 0;
+}
+.sy-q[data-layout='detail'] .sy-q-foot {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--sy-hairline);
+}
+.sy-q-hints {
+  margin-left: auto;
+  font-size: calc(var(--sy-fs) * 11.5);
+  color: var(--sy-text-muted);
+}
+
+.sy-q-receipt {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: calc(var(--sy-fs) * 13);
+  line-height: 1.5;
+  color: var(--sy-green);
+}
+.sy-q-receipt[data-closed] {
+  color: var(--sy-text-muted);
+}
+.sy-q[data-layout='detail'] > .sy-q-done {
+  padding: 4px 28px 20px;
+}
+.sy-q-done {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sy-proposal-card {
+  background: color-mix(in srgb, var(--sy-violet-soft) 72%, var(--sy-surface-2));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sy-violet) 42%, transparent);
+}
+
+/* Phones and touch screens: no key hints. */
+@media (pointer: coarse), (max-width: 767px) {
+  .sy-q-key,
+  .sy-q-hints {
+    display: none;
+  }
+}
+
+/* A phone: one decision is the whole screen. The ask scrolls; the actions are pinned at
+   the bottom: the primary across the width (56px), then No and "Discuss first", then the
+   typed answer, then the three quiet links. */
+@media (max-width: 767px) {
+  .sy-q[data-layout='detail'] > .sy-q-scroll {
+    flex: 1 1 auto;
+    gap: 16px;
+    padding: 20px 18px;
+  }
+  .sy-q[data-layout='detail'] .sy-q-ask {
+    font-size: 23px;
+    line-height: 31px;
+  }
+  .sy-q[data-layout='detail'] .sy-q-rec {
+    font-size: 15px;
+    line-height: 23px;
+  }
+  .sy-q[data-layout='detail'] > .sy-q-act {
+    flex: none;
+    max-height: 62%;
+    overflow-y: auto;
+    padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--sy-hairline);
+    background: var(--sy-bg-chrome);
+  }
+  .sy-q[data-layout='detail'] .sy-q-btn {
+    justify-content: center;
+    border-radius: var(--sy-radius-lg);
+    font-size: 15px;
+  }
+  .sy-q[data-layout='detail'] .sy-q-row > .sy-q-btn {
+    flex: 1 1 0;
+  }
+  .sy-q[data-layout='detail'] .sy-q-row > .sy-q-btn.sy-btn-primary {
+    flex: 1 0 100%;
+    min-height: 56px;
+    font-size: 16px;
+  }
+  /* "Discuss first" (inside its tooltip's wrapper) shares the second row with "No". */
+  .sy-q[data-layout='detail'] .sy-q-row > :has(> .sy-q-discuss) {
+    display: flex;
+    flex: 1 1 0;
+  }
+  .sy-q[data-layout='detail'] .sy-q-discuss {
+    flex: 1;
+  }
+  .sy-q[data-layout='detail'] .sy-q-option {
+    justify-content: flex-start;
+    min-height: 52px;
+  }
+  .sy-q[data-layout='detail'] .sy-q-field {
+    height: 48px;
+    border-radius: var(--sy-radius-lg);
+  }
+  .sy-q[data-layout='detail'] .sy-q-foot {
+    justify-content: space-between;
+    gap: 0 8px;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .sy-q[data-layout='detail'] > .sy-q-done {
+    padding: 4px 18px 20px;
+  }
 }

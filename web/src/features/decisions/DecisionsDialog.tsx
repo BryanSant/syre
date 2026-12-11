@@ -1,169 +1,84 @@
 import { useInRouter, useNavigate } from '@solidjs/router';
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from 'solid-js';
-import {
-  type UserRequest,
-  type Veto,
-  resourceLabel,
-} from '../../core/models/control.models';
-import { isPending } from '../../core/models/question.models';
-import {
-  type DecisionEntry,
-  overrideScope,
-  vetoDetails,
-  vetoEscalated,
-} from '../../core/state/decisions.store';
-import { fromTextField, queueKey } from '../../core/state/questions-logic';
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, untrack } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import type { DecisionEntry } from '../../core/state/decisions.store';
+import { fromTextField } from '../../core/state/questions-logic';
 import type { WorkItem } from '../../core/state/work-logic';
 import { useApp } from '../../core/app-context';
+import { PrepareDecisionCard } from '../checkout/PrepareDecisionCard';
 import { DeployApprovalCard } from '../deploy/DeployApprovalCard';
-import { PermissionCard } from '../questions/PermissionCard';
 import { QuestionCard } from '../questions/QuestionCard';
 import { SideConversation } from '../questions/SideConversation';
-import { displayId } from '../../shared/DisplayId';
+import { RunbookApprovalCard } from '../runbook/RunbookApprovalCard';
+import { Contained } from '../../shared/Contained';
 import { Icon } from '../../shared/Icon';
 import { ModalDialog } from '../../shared/ModalDialog';
+import { ENTER_POP, EASE_OUT, animationsEnabled, motionMs } from '../../shared/motion/motion';
 import { Tooltip } from '../../shared/Tooltip';
 import { ReviewPanel } from '../../views/plan/ReviewPanel';
-import { Contained } from '../../shared/Contained';
-import { RunbookApprovalCard } from '../runbook/RunbookApprovalCard';
-import { PrepareDecisionCard } from '../checkout/PrepareDecisionCard';
+import { BatchConfirm } from './BatchConfirm';
+import { OverrideCard, PolicyCard, RequestCard, ShellsCard, VetoCard } from './DecisionCards';
+import { DecisionQueue } from './DecisionQueue';
 import './DecisionsDialog.css';
-import { elapsedSince, formatDuration } from '../../shared/duration';
+
+/** A decision arriving in the detail pane: the app's card entrance, a little subtler. */
+const DETAIL_IN: Keyframe[] = [{ opacity: 0, transform: 'translateY(6px)' }, ENTER_POP[1]];
+
+/** Keys that belong to a menu, a list or a nested dialog opened over this one. */
+function inOverlay(target: EventTarget | null): boolean {
+  return !!(target as HTMLElement | null)?.closest?.('[role="menu"], [role="listbox"], [role="alertdialog"]');
+}
 
 /**
- * The one Decisions dialog every page opens: a carousel over the whole queue that starts on
- * the item you picked, shows where you are ("2 of 5" and a strip of dots), and moves on to
- * the next unanswered item once you answer (or snooze, or let the orchestrator decide).
- * Questions get the full card with Ask about this inside it; requests, override requests,
- * deploys awaiting approval, vetoes and reviews their own body in the same shell. j/k or
- * arrows (swipe on a phone) move, 1–9 pick an option, ? asks, o hands it to the
- * orchestrator; Esc or × close and focus goes back to where you came from. On a phone it is
- * a full-screen sheet.
+ * The one Decisions dialog every page opens, at a fixed size whatever it shows. Left: the
+ * queue, grouped by project and oldest first. Right: one decision, always with the same
+ * anatomy (kind and who asks, the ask, the recommendation, one primary action with the
+ * rest beside it, a typed answer, the quiet links). Answering one moves on to the next;
+ * after the last it says so and stays. J/K or the arrows move through the queue; the
+ * card's own keys (Enter, N, D, 1–9) are in QuestionCard. Esc closes the side chat, then
+ * the batch confirmation, then the dialog, and focus goes back to where it came from. On a
+ * phone one decision is the whole screen and the queue is the inbox behind it.
  */
 export function DecisionsDialog() {
   const app = useApp();
   const navigate = useInRouter() ? useNavigate() : null;
-
-  /** Direction of the last move, for the slide (1: forward, -1: back). */
-  const [dir, setDir] = createSignal(1);
-  const [notes, setNotes] = createSignal<Record<string, string>>({});
   const [decided, setDecided] = createSignal<Record<string, 'approve' | 'deny'>>({});
-  const [resolved, setResolved] = createSignal<Record<string, 'done' | 'declined'>>({});
-  const [dismissedHere, setDismissedHere] = createSignal<Record<string, boolean>>({});
+  let detailEl: HTMLElement | undefined;
 
-  let touch: { x: number; y: number } | null = null;
-
-  const panelClass = createMemo(() => {
-    const tall = app.questions.threadOpen() || app.decisions.current()?.kind === 'review';
-    return (
-      'sy-dec-panel max-md:!fixed max-md:!inset-0 max-md:!top-0 max-md:!left-0 max-md:!translate-x-0 max-md:!translate-y-0 max-md:!max-w-none max-md:!max-h-none max-md:!h-dvh max-md:!w-screen shrink-0 flex flex-col bg-[var(--sy-bg-chrome)] overflow-hidden rounded-none md:w-[min(1120px,95vw)] md:max-h-[min(820px,92vh)] md:rounded-[var(--sy-radius-xl)]' +
-      (tall ? ' md:h-[min(820px,92vh)]' : '')
-    );
-  });
-
+  const current = () => (app.decisions.batchOpen() ? null : app.decisions.current());
   const currentList = createMemo<DecisionEntry[]>(() => {
-    const c = app.decisions.current();
+    const c = current();
     return c ? [c] : [];
   });
+  const need = () => app.decisions.count();
+  const thread = () => (app.questions.threadOpen() ? current()?.question : undefined);
 
-  const forward = (fn: () => void) => {
-    setDir(1);
-    fn();
-  };
-
-  const move = (delta: number) => {
-    setDir(delta < 0 ? -1 : 1);
-    app.decisions.move(delta);
-  };
-
-  const go = (e: DecisionEntry) => {
-    const target = app.decisions.queue().findIndex((x) => x.key === e.key);
-    setDir(target < app.decisions.position().index ? -1 : 1);
-    app.decisions.go(e.key);
-  };
-
-  /** Esc: close the side conversation first, then the dialog. */
+  /** Esc: the side chat first, then the batch confirmation, then the dialog. */
   const onEscape = () => {
     if (app.questions.threadOpen()) app.questions.threadOpen.set(false);
+    else if (app.decisions.batchOpen()) app.decisions.closeBatch();
     else app.decisions.close();
   };
 
   const handleKey = (ev: KeyboardEvent) => {
     if (ev.key === 'Escape') {
       if (fromTextField(ev.target) && (ev.target as HTMLInputElement).value) return;
+      if (inOverlay(ev.target)) return;
       ev.preventDefault();
       onEscape();
       return;
     }
-    if (fromTextField(ev.target) || ev.defaultPrevented) return;
-    if (
-      !ev.metaKey &&
-      !ev.ctrlKey &&
-      !ev.altKey &&
-      (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft')
-    ) {
-      ev.preventDefault();
-      move(ev.key === 'ArrowRight' ? 1 : -1);
-      return;
-    }
-    const k = queueKey(ev);
-    // A held key repeats. Moving may repeat; answering must not, or holding y would
-    // approve each next permission as the dialog advances to it.
-    if (ev.repeat && k?.kind !== 'move') return;
-    const cur = app.decisions.current();
-    const q = cur?.question;
-    if (
-      !ev.metaKey &&
-      !ev.ctrlKey &&
-      !ev.altKey &&
-      q?.kind === 'permission' &&
-      app.questions.canAnswer(q) &&
-      q.options?.length
-    ) {
-      if (ev.key === 'y' || ev.key === 'Y') {
-        const allowIdx = q.options.findIndex((o) => o.kind === 'allow_once');
-        if (allowIdx >= 0) {
-          ev.preventDefault();
-          void app.questions.pick(q, allowIdx);
-          return;
-        }
-      }
-      if (ev.key === 'n' || ev.key === 'N') {
-        const denyIdx = q.options.findIndex(
-          (o) => (o.kind ?? '').startsWith('reject') || /^(deny|reject)/i.test(o.label),
-        );
-        if (denyIdx >= 0) {
-          ev.preventDefault();
-          void app.questions.pick(q, denyIdx);
-          return;
-        }
-      }
-    }
-    if (!k) return;
-    switch (k.kind) {
-      case 'move':
-        ev.preventDefault();
-        move(k.delta);
-        return;
-      case 'pick':
-        if (q && app.questions.canAnswer(q) && q.options?.[k.index]) {
-          ev.preventDefault();
-          void app.questions.pick(q, k.index);
-        }
-        return;
-      case 'ask':
-        if (q && isPending(q) && !q.observed) {
-          ev.preventDefault();
-          app.questions.threadOpen.set(true);
-        }
-        return;
-      case 'delegate':
-        if (q && q.status === 'open' && !q.observed) {
-          ev.preventDefault();
-          void app.questions.delegate(q);
-        }
-        return;
-    }
+    if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (fromTextField(ev.target) || inOverlay(ev.target) || app.decisions.batchOpen()) return;
+    const delta =
+      ev.key === 'j' || ev.key === 'J' || ev.key === 'ArrowDown' || ev.key === 'ArrowRight'
+        ? 1
+        : ev.key === 'k' || ev.key === 'K' || ev.key === 'ArrowUp' || ev.key === 'ArrowLeft'
+          ? -1
+          : 0;
+    if (!delta) return;
+    ev.preventDefault();
+    app.decisions.move(delta);
   };
 
   // Answering, snoozing or handing a question to the orchestrator moves on.
@@ -171,13 +86,13 @@ export function DecisionsDialog() {
     () => app.questions.acted(),
     (a) => {
       if (!a) return;
-      if (app.decisions.currentKey() === `q:${a.id}`) {
-        forward(() => app.decisions.advance(`q:${a.id}`));
-      }
+      // Where the dialog is at the moment of the answer; the batch moves on by itself.
+      const here = untrack(() => !app.decisions.batchOpen() && app.decisions.currentKey() === `q:${a.id}`);
+      if (here) app.decisions.advance(`q:${a.id}`);
     },
   );
 
-  // Keyboard shortcuts & periodic timestamp refresh while dialog is open.
+  // Keys, and the clock behind "waiting 4m", while the dialog is open.
   createEffect(
     () => app.decisions.isOpen(),
     (open) => {
@@ -191,93 +106,35 @@ export function DecisionsDialog() {
     },
   );
 
-  const since = (iso: string | undefined): string => elapsedSince(iso, app.decisions.now());
+  // The decision changed: it arrives with the app's card entrance, and the keyboard stays
+  // in the pane when the button that had focus went away with the last one.
+  createEffect(
+    () => (app.decisions.batchOpen() ? 'batch' : app.decisions.currentKey()),
+    (key, prev) => {
+      const el = detailEl;
+      if (!el || prev === undefined || key === prev) return;
+      if (animationsEnabled()) {
+        (el.firstElementChild as HTMLElement | null)?.animate(DETAIL_IN, {
+          duration: motionMs('base'),
+          easing: EASE_OUT,
+        });
+      }
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body || !active.isConnected) el.focus({ preventScroll: true });
+      });
+    },
+  );
 
-  const requestMachine = (r: UserRequest): string =>
-    r.machine_name || app.fleet.workersById()[r.worker_id]?.name || '';
+  const done = (e: DecisionEntry, delay?: number) => app.decisions.advance(e.key, delay);
 
-  const requestImpactLine = (r: UserRequest): string => {
-    const machine = requestMachine(r);
-    const target = r.orchestrator
-      ? 'Blocking the orchestrator'
-      : r.chat_title
-        ? `Blocking ${r.chat_title}`
-        : machine
-          ? `Blocking an agent on ${machine}`
-          : 'Blocking an agent';
-    return [target, resourceLabel(r.resource)].filter(Boolean).join(' · ');
-  };
-
-  const veto = (e: DecisionEntry) =>
-    e.veto ? vetoDetails(e.veto) : { reason: '', note: '' };
-
-  const escalated = (v: Veto) => vetoEscalated(v, app.decisions.now());
-
-  const clock = (iso: string | undefined): string =>
-    iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-
-  const scope = (e: DecisionEntry): string => {
-    const o = e.override;
-    if (!o) return '';
-    const machine = o.worker_id ? app.fleet.workersById()[o.worker_id]?.name : undefined;
-    const hold = app.control.holds().find((h) => h.id === o.hold_id);
-    const session = e.sessionId ? app.work.byId()[e.sessionId] : undefined;
-    return overrideScope(
-      o,
-      machine,
-      hold,
-      session ? `${displayId(session.sid)} (${session.title})` : undefined,
-    );
-  };
-
-  const noteFor = (key: string): string => notes()[key] ?? '';
-  const setNote = (key: string, value: string) => setNotes((n) => ({ ...n, [key]: value }));
-
-  const decidePolicy = async (e: DecisionEntry, decision: 'approve' | 'deny') => {
-    if (!e.policy) return;
-    const res = await app.control.decideProposal(e.policy, decision);
-    if (!res) return;
-    if (res !== true) app.fleet.applyDirective(res);
+  const decidedHere = (e: DecisionEntry, decision: 'approve' | 'deny') => {
     setDecided((d) => ({ ...d, [e.key]: decision }));
-    forward(() => app.decisions.advance(e.key));
-  };
-
-  const decideOverride = async (e: DecisionEntry, decision: 'approve' | 'deny') => {
-    if (!e.override) return;
-    if (await app.decisions.decideOverride(e.override, decision, noteFor(e.key))) {
-      setDecided((d) => ({ ...d, [e.key]: decision }));
-      forward(() => app.decisions.advance(e.key));
-    }
-  };
-
-  const decidedDeploy = (e: DecisionEntry, decision: 'approve' | 'deny') => {
-    setDecided((d) => ({ ...d, [e.key]: decision }));
-    forward(() => app.decisions.advance(e.key));
-  };
-
-  const dismissVeto = async (e: DecisionEntry) => {
-    if (!e.veto) return;
-    if (await app.decisions.dismissVeto(e.veto)) {
-      setDismissedHere((d) => ({ ...d, [e.key]: true }));
-      forward(() => app.decisions.advance(e.key, 400));
-    }
+    done(e);
   };
 
   const reviewItem = (e: DecisionEntry): WorkItem | null =>
     (e.sessionId && app.work.byId()[e.sessionId]) || e.review || null;
-
-  const resolveRequest = async (e: DecisionEntry, status: 'done' | 'declined') => {
-    if (e.request && (await app.control.resolveRequest(e.request, status))) {
-      setResolved((r) => ({ ...r, [e.key]: status }));
-      forward(() => app.decisions.advance(e.key));
-    }
-  };
-
-  const remedyShells = async (e: DecisionEntry, action: 'kill' | 'ask' | 'keep') => {
-    if (e.shells && (await app.control.remedyShells(e.shells, action))) {
-      forward(() => app.decisions.advance(e.key));
-    }
-  };
 
   const openSession = (e: DecisionEntry) => {
     const it = e.sessionId ? app.work.byId()[e.sessionId] : undefined;
@@ -287,20 +144,31 @@ export function DecisionsDialog() {
     else app.ui.openInWork(it);
   };
 
-  const onTouchStart = (ev: TouchEvent) => {
-    const t = ev.touches[0];
-    touch = t ? { x: t.clientX, y: t.clientY } : null;
+  const openLog = () => {
+    app.decisions.close();
+    app.ui.decisionsOpen.set(true);
   };
 
-  const onTouchEnd = (ev: TouchEvent) => {
-    const start = touch;
-    touch = null;
-    const t = ev.changedTouches[0];
-    if (!start || !t || fromTextField(ev.target)) return;
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    if (Math.abs(dx) > 60 && Math.abs(dy) < 40) move(dx < 0 ? 1 : -1);
-  };
+  const positionText = () => `${app.decisions.position().index + 1} of ${app.decisions.position().total}`;
+  const Position = () => (
+    <span class="sy-decisions-pos max-md:hidden" data-testid="decisions-position">
+      {positionText()}
+    </span>
+  );
+
+  /** A card with its own body (deploy, runbook, checkout prep, review): the same first row. */
+  const Framed = (props: { entry: DecisionEntry; chip: string; testId?: string; children: JSX.Element }) => (
+    <div class="sy-decisions-framed" data-testid={props.testId}>
+      <header class="sy-q-meta">
+        <span class="sy-q-chip" data-kind="attention">
+          {props.chip}
+        </span>
+        <span class="sy-q-meta-text">{props.entry.meta}</span>
+        <Position />
+      </header>
+      {props.children}
+    </div>
+  );
 
   return (
     <ModalDialog
@@ -309,126 +177,102 @@ export function DecisionsDialog() {
         if (!next) onEscape();
       }}
       labelledBy="sy-decisions-dialog-heading"
-      panelClass={panelClass()}
+      panelClass="sy-decisions"
     >
-      <div class="flex flex-col flex-1 min-h-0" data-testid="questions-panel">
-        <header
-          class="flex items-center gap-2 h-12 px-3 shrink-0 border-b border-[var(--sy-hairline)]"
-          data-testid="decisions-dialog"
-        >
-          <Icon name="bell" size={15} />
-          <h2 id="sy-decisions-dialog-heading" class="m-0 fs-13 font-semibold text-[var(--sy-text)]">
+      <div
+        class="sy-decisions-shell"
+        data-testid="questions-panel"
+        data-thread={thread() ? '' : undefined}
+        data-batch={app.decisions.batchOpen() ? '' : undefined}
+      >
+        <header class="sy-decisions-head" data-dialog-header="">
+          <h2 id="sy-decisions-dialog-heading" class="m-0 fs-15 font-semibold text-[var(--sy-text)]">
             Decisions
           </h2>
-          <Show when={app.decisions.position().total > 0 && !app.decisions.caughtUp()}>
-            <span
-              class="font-mono-ide fs-11.5 text-[var(--sy-text-muted)]"
-              aria-live="polite"
-              data-testid="decisions-position"
-            >
-              {app.decisions.position().index + 1} of {app.decisions.position().total}
-            </span>
-          </Show>
-          <div
-            class="sy-dec-dots flex-1 min-w-0 flex items-center gap-1 overflow-x-auto px-2 py-2"
-            role="group"
-            aria-label="Queue"
-          >
-            <For each={app.decisions.queue()} keyed={(e) => e.key}>
-              {(e, i) => (
-                <button
-                  type="button"
-                  class={[
-                    'sy-dec-dot',
-                    {
-                      'sy-dec-dot-current': e().key === app.decisions.currentKey(),
-                      'sy-dec-dot-done': !e().pending,
-                    },
-                  ]}
-                  data-tag={e().tag}
-                  aria-current={e().key === app.decisions.currentKey() ? 'step' : undefined}
-                  aria-label={`${i() + 1}: ${e().title}`}
-                  data-queue-item={e().sid}
-                  onClick={() => go(e())}
-                />
-              )}
-            </For>
-          </div>
-          <span class="hidden lg:inline fs-10.5 text-[var(--sy-text-muted)]">
-            <span class="sy-kbd">j</span>/<span class="sy-kbd">k</span> move ·{' '}
-            <span class="sy-kbd">1</span>–<span class="sy-kbd">9</span> answer ·{' '}
-            <span class="sy-kbd">?</span> ask
+          <span class="fs-12.5 text-[var(--sy-text-secondary)] max-md:hidden" data-testid="decisions-need">
+            {need() === 0 ? 'Nothing needs you' : need() === 1 ? '1 needs you' : `${need()} need you`}
           </span>
+          <span class="flex-1" />
+          <Show when={current() && app.decisions.position().index >= 0}>
+            <div class="flex items-center md:hidden" role="group" aria-label="Move through the queue">
+              <button
+                type="button"
+                class="sy-icon-btn"
+                aria-label="Previous decision"
+                data-testid="decisions-prev"
+                disabled={app.decisions.position().index <= 0}
+                onClick={() => app.decisions.move(-1)}
+              >
+                <span class="inline-flex rotate-180">
+                  <Icon name="chevron-right" size={16} />
+                </span>
+              </button>
+              <span class="sy-decisions-pos px-1" aria-live="polite" data-testid="decisions-position-phone">
+                {positionText()}
+              </span>
+              <button
+                type="button"
+                class="sy-icon-btn"
+                aria-label="Next decision"
+                data-testid="decisions-next"
+                disabled={app.decisions.position().index >= app.decisions.position().total - 1}
+                onClick={() => app.decisions.move(1)}
+              >
+                <Icon name="chevron-right" size={16} />
+              </button>
+            </div>
+          </Show>
+          <span class="fs-12 text-[var(--sy-text-muted)] max-md:hidden">Oldest first</span>
+          <span class="max-md:hidden">
+            <Tooltip text="What was decided, by whom and when">
+              <button type="button" class="sy-q-quiet" data-testid="decisions-open-log" onClick={openLog}>
+                Log
+              </button>
+            </Tooltip>
+          </span>
+          {/* One control: × at the right on a desktop, back at the left on a phone. */}
           <button
             type="button"
-            class="sy-icon-btn"
-            aria-label="Previous"
-            data-testid="decisions-prev"
-            disabled={app.decisions.position().index <= 0}
-            onClick={() => move(-1)}
-          >
-            <span class="inline-flex rotate-180">
-              <Icon name="chevron-right" size={14} />
-            </span>
-          </button>
-          <button
-            type="button"
-            class="sy-icon-btn"
-            aria-label="Next"
-            data-testid="decisions-next"
-            disabled={app.decisions.position().index >= app.decisions.position().total - 1}
-            onClick={() => move(1)}
-          >
-            <Icon name="chevron-right" size={14} />
-          </button>
-          <button
-            type="button"
-            class="sy-icon-btn"
+            class="sy-icon-btn sy-decisions-close"
             aria-label="Close"
             data-testid="questions-close"
             onClick={() => app.decisions.close()}
           >
-            <Icon name="close" size={15} />
+            <span class="max-md:hidden inline-flex">
+              <Icon name="close" size={15} />
+            </span>
+            <span class="md:hidden inline-flex rotate-180">
+              <Icon name="chevron-right" size={18} />
+            </span>
           </button>
         </header>
 
         <Show when={app.questions.error() || app.control.error()}>
           {(err) => (
-            <div
-              role="alert"
-              class="px-4 py-2 fs-12 text-[var(--sy-red)] bg-[var(--sy-red-soft)] shrink-0"
-              data-testid="questions-error"
-            >
+            <div role="alert" class="sy-decisions-error" data-testid="questions-error">
               {err()}
             </div>
           )}
         </Show>
 
-        <div
-          class="flex flex-1 min-h-0"
-          onTouchStart={onTouchStart}
-          onTouchEnd={onTouchEnd}
-        >
+        <div class="sy-decisions-body">
+          <DecisionQueue />
+
           <main
-            class="flex-1 min-w-0 min-h-0 overflow-y-auto"
-            aria-live="polite"
+            ref={(el) => {
+              detailEl = el;
+            }}
+            class="sy-decisions-detail"
+            tabindex="-1"
+            data-dialog-focus=""
+            aria-label="The decision"
             data-testid="questions-detail"
           >
             <Show
-              when={!app.decisions.caughtUp()}
+              when={!app.decisions.batchOpen()}
               fallback={
-                <div
-                  class="sy-dec-slide h-full min-h-[220px] flex flex-col items-center justify-center gap-2 text-center p-6"
-                  role="status"
-                  data-testid="decisions-caught-up"
-                >
-                  <span class="text-[var(--sy-green)]">
-                    <Icon name="check-circle" size={28} />
-                  </span>
-                  <p class="m-0 fs-15 font-semibold text-[var(--sy-text)]">All caught up</p>
-                  <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">
-                    No other decisions waiting right now.
-                  </p>
+                <div class="sy-decisions-slot">
+                  <BatchConfirm />
                 </div>
               }
             >
@@ -436,561 +280,106 @@ export function DecisionsDialog() {
                 each={currentList()}
                 keyed={(item) => item.key}
                 fallback={
-                  <p class="p-5 fs-12.5 text-[var(--sy-text-muted)]" data-testid="questions-empty">
-                    No pending decisions. When an agent anywhere in the fleet needs a decision, it
-                    shows up here.
-                  </p>
+                  <div class="sy-decisions-empty" role="status" data-testid="decisions-empty">
+                    <span class="text-[var(--sy-green)]">
+                      <Icon name="check-circle" size={28} />
+                    </span>
+                    <p class="m-0 fs-17 font-semibold text-[var(--sy-text)]">All caught up</p>
+                    <p class="m-0 fs-13 text-[var(--sy-text-secondary)]">
+                      Nothing needs you right now. When an agent needs a decision, it shows up here.
+                    </p>
+                  </div>
                 }
               >
                 {(e) => (
-                  <div
-                    class={['sy-dec-slide p-3 md:p-5', { 'sy-dec-from-left': dir() < 0 }]}
-                    data-entry={e().key}
-                  >
+                  <div class="sy-decisions-slot" data-entry={e().key}>
                     <Switch>
                       <Match when={e().kind === 'question' ? e().question : undefined}>
                         {(q) => (
                           <>
-                            <Show
-                              when={q().kind === 'permission'}
-                              fallback={<QuestionCard question={q()} />}
-                            >
-                              <PermissionCard question={q()} />
-                            </Show>
+                            <QuestionCard question={q()} layout="detail" shortcuts trailing={<Position />} />
                             <Show when={!app.questions.threadOpen() && q().messages.length > 0}>
-                              <button
-                                type="button"
-                                class="sy-btn sy-btn-sm mt-2"
-                                data-testid="thread-reopen"
-                                onClick={() => app.questions.threadOpen.set(true)}
-                              >
-                                Show side conversation ({q().messages.length})
-                              </button>
+                              <div class="sy-decisions-strip">
+                                <button
+                                  type="button"
+                                  class="sy-q-quiet"
+                                  data-testid="thread-reopen"
+                                  onClick={() => app.questions.threadOpen.set(true)}
+                                >
+                                  <Icon name="git-branch" size={13} />
+                                  Show the side chat ({q().messages.length})
+                                </button>
+                              </div>
                             </Show>
                           </>
                         )}
                       </Match>
-
-                      <Match when={e().kind === 'request' ? e().request : undefined}>
-                        {(r) => (
-                          <article
-                            class={[
-                              'rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3',
-                              { 'ring-1 ring-[var(--sy-amber-soft)]': e().pending },
-                            ]}
-                            data-testid="decision-request"
-                            data-request={e().sid}
-                            data-impact={e().impact ?? undefined}
-                          >
-                            <header class="flex flex-wrap items-center gap-x-2 gap-y-1 fs-11.5 text-[var(--sy-text-muted)]">
-                              <span class="inline-flex items-center gap-1.5 text-[var(--sy-text-secondary)]">
-                                <Icon name={r().orchestrator ? 'orchestrator' : 'hand'} size={13} />
-                                <span class="font-medium">
-                                  {r().orchestrator ? 'Orchestrator' : 'Agent'}
-                                </span>
-                              </span>
-                              <Show when={r().chat_title}>
-                                {(ct) => (
-                                  <>
-                                    <span>·</span>
-                                    <Tooltip text={r().chat_sid || ''}>
-                                      <span class="truncate max-w-[220px]">{ct()}</span>
-                                    </Tooltip>
-                                  </>
-                                )}
-                              </Show>
-                              <Show when={requestMachine(r())}>
-                                {(machine) => (
-                                  <>
-                                    <span>·</span>
-                                    <span>{machine()}</span>
-                                  </>
-                                )}
-                              </Show>
-                              <span class="flex-1" />
-                              <Show when={e().pending}>
-                                <span
-                                  class="inline-flex items-center gap-1 text-[var(--sy-amber)]"
-                                  data-testid="request-blocked"
-                                >
-                                  <Icon name="clock" size={11} />
-                                  blocked {since(r().created_at)}
-                                </span>
-                              </Show>
-                            </header>
-                            <div class="space-y-1">
-                              <div class="flex items-center gap-1.5 fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">
-                                <Icon name="hand" size={12} />
-                                Action requested
-                                <span class="font-mono-ide normal-case tracking-normal text-[var(--sy-text-muted)]">
-                                  {displayId(e().sid)}
-                                </span>
-                              </div>
-                              <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">
-                                {r().description}
-                              </h3>
-                              <p
-                                class="m-0 fs-12 text-[var(--sy-text-secondary)]"
-                                data-testid="request-impact"
-                              >
-                                {requestImpactLine(r())}
-                              </p>
-                            </div>
-                            <p class="m-0 fs-12.5 text-[var(--sy-text-muted)]">
-                              Mark it done once you&apos;ve done it and the agent carries on;
-                              decline and it is told you won&apos;t.
-                            </p>
-                            <Show
-                              when={e().pending}
-                              fallback={
-                                <p
-                                  class="m-0 fs-12.5 text-[var(--sy-green)]"
-                                  role="status"
-                                  data-testid="request-resolved"
-                                >
-                                  {resolved()[e().key] === 'declined' ? 'Declined' : 'Done'}: the
-                                  agent was told.
-                                </p>
-                              }
-                            >
-                              <div class="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-primary h-10"
-                                  data-testid={`request-done-${e().sid}`}
-                                  disabled={app.control.busy.has(r().id)}
-                                  onClick={() => void resolveRequest(e(), 'done')}
-                                >
-                                  <Icon name="check" size={12} />
-                                  Mark done
-                                </button>
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-soft h-10"
-                                  data-testid={`request-decline-${e().sid}`}
-                                  disabled={app.control.busy.has(r().id)}
-                                  onClick={() => void resolveRequest(e(), 'declined')}
-                                >
-                                  Decline
-                                </button>
-                              </div>
-                            </Show>
-                          </article>
-                        )}
+                      <Match when={e().kind === 'request'}>
+                        <RequestCard entry={e()} trailing={<Position />} onDone={(d) => done(e(), d)} />
                       </Match>
-
-                      <Match when={e().kind === 'policy' ? e().policy : undefined}>
-                        {(p) => (
-                          <article
-                            class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3"
-                            data-testid="decision-policy"
-                            data-policy={e().sid}
-                          >
-                            <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">
-                              The orchestrator wants to change policy · {displayId(e().sid)}
-                            </div>
-                            <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">
-                              {p().summary || e().title}
-                            </h3>
-                            <Show when={p().reason}>
-                              {(reason) => (
-                                <p
-                                  class="m-0 fs-12.5 text-[var(--sy-text-secondary)]"
-                                  data-testid="policy-reason"
-                                >
-                                  {reason()}
-                                </p>
-                              )}
-                            </Show>
-                            <p class="m-0 fs-12 text-[var(--sy-text-muted)]">
-                              Approving applies it, attributed to you via Orchestrator. You can undo
-                              it from Actions.
-                            </p>
-                            <Show
-                              when={e().pending}
-                              fallback={
-                                <p
-                                  class="m-0 fs-12.5 text-[var(--sy-green)]"
-                                  role="status"
-                                  data-testid="policy-decided"
-                                >
-                                  {decided()[e().key] === 'deny' ? 'Denied' : 'Approved'}: the
-                                  change{' '}
-                                  {decided()[e().key] === 'deny'
-                                    ? 'was not applied'
-                                    : 'is in effect'}
-                                  .
-                                </p>
-                              }
-                            >
-                              <div class="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-primary h-10"
-                                  data-testid="policy-approve"
-                                  disabled={app.control.busy.has(p().id)}
-                                  onClick={() => void decidePolicy(e(), 'approve')}
-                                >
-                                  <Icon name="check" size={12} />
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-soft h-10"
-                                  data-testid="policy-deny"
-                                  disabled={app.control.busy.has(p().id)}
-                                  onClick={() => void decidePolicy(e(), 'deny')}
-                                >
-                                  Deny
-                                </button>
-                              </div>
-                            </Show>
-                          </article>
-                        )}
+                      <Match when={e().kind === 'policy'}>
+                        <PolicyCard entry={e()} trailing={<Position />} onDone={(d) => done(e(), d)} />
                       </Match>
-
-                      <Match when={e().kind === 'override' ? e().override : undefined}>
-                        {(o) => (
-                          <article
-                            class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3"
-                            data-testid="decision-override"
-                            data-override={e().sid}
-                          >
-                            <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">
-                              The orchestrator asks for an override · {displayId(e().sid)}
-                            </div>
-                            <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">
-                              {e().title}
-                            </h3>
-                            <dl class="sy-dec-facts m-0 fs-12.5">
-                              <dt>Scope</dt>
-                              <dd data-testid="override-scope">{scope(e())}</dd>
-                              <dt>Duration</dt>
-                              <dd data-testid="override-duration">
-                                {formatDuration(o().duration_seconds * 1000)} from when you approve, then
-                                it expires by itself
-                              </dd>
-                              <dt>Reason</dt>
-                              <dd data-testid="override-reason">{o().reason}</dd>
-                              <dt>If you approve</dt>
-                              <dd data-testid="override-consequences">{o().consequences}</dd>
-                            </dl>
-                            <Show
-                              when={e().pending}
-                              fallback={
-                                <p
-                                  class="m-0 fs-12.5 text-[var(--sy-green)]"
-                                  role="status"
-                                  data-testid="override-decided"
-                                >
-                                  {decided()[e().key] === 'deny' ? 'Denied' : 'Approved'}: the
-                                  orchestrator was told.
-                                </p>
-                              }
-                            >
-                              <input
-                                type="text"
-                                class="sy-field w-full fs-12.5"
-                                placeholder="Note for the orchestrator (optional)"
-                                aria-label="Note for the orchestrator (optional)"
-                                data-testid="override-note"
-                                value={noteFor(e().key)}
-                                onInput={(ev) => setNote(e().key, ev.currentTarget.value)}
-                              />
-                              <div class="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-primary h-10"
-                                  data-testid="override-approve"
-                                  disabled={app.control.busy.has(o().id)}
-                                  onClick={() => void decideOverride(e(), 'approve')}
-                                >
-                                  <Icon name="check" size={12} />
-                                  Approve for {formatDuration(o().duration_seconds * 1000)}
-                                </button>
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-soft h-10"
-                                  data-testid="override-deny"
-                                  disabled={app.control.busy.has(o().id)}
-                                  onClick={() => void decideOverride(e(), 'deny')}
-                                >
-                                  Deny
-                                </button>
-                              </div>
-                              <p class="m-0 fs-12 text-[var(--sy-text-muted)]">
-                                Syre enforces an approved override until it expires, counts whether
-                                it was used, and tells the orchestrator your decision either way.
-                              </p>
-                            </Show>
-                          </article>
-                        )}
+                      <Match when={e().kind === 'override'}>
+                        <OverrideCard entry={e()} trailing={<Position />} onDone={(d) => done(e(), d)} />
                       </Match>
-
-                      <Match when={e().kind === 'veto' ? e().veto : undefined}>
-                        {(v) => {
-                          const late = createMemo(() => escalated(v()));
-                          const details = createMemo(() => veto(e()));
-                          return (
-                            <article
-                              class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-red-soft)] p-4 space-y-3"
-                              data-testid="decision-veto"
-                              data-veto={v().sid}
-                              data-veto-status={late() ? 'escalated' : v().status}
-                            >
-                              <div class="flex items-center gap-2">
-                                <span class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-red)]">
-                                  Veto · {details().reason}
-                                </span>
-                                <Show when={late() && e().pending}>
-                                  <span
-                                    class="sy-badge sy-dec-late"
-                                    data-testid="veto-escalated"
-                                  >
-                                    Not acknowledged
-                                  </span>
-                                </Show>
-                              </div>
-                              <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">
-                                {e().title}
-                              </h3>
-                              <Show when={details().note}>
-                                <p class="m-0 fs-13 text-[var(--sy-text-secondary)]">
-                                  “{details().note}”
-                                </p>
-                              </Show>
-                              <ol
-                                class="m-0 p-0 list-none space-y-1 fs-12.5"
-                                data-testid="veto-steps"
-                              >
-                                <li>
-                                  <span class="text-[var(--sy-green)]" aria-hidden="true">
-                                    ✓
-                                  </span>{' '}
-                                  Sent and enforced: its processes were stopped and it is on hold
-                                </li>
-                                <Show
-                                  when={v().delivered_at}
-                                  fallback={
-                                    <li>
-                                      <span class="text-[var(--sy-text-muted)]" aria-hidden="true">
-                                        ○
-                                      </span>{' '}
-                                      Waiting to tell the orchestrator (or the vetoed chat) on its
-                                      next turn
-                                    </li>
-                                  }
-                                >
-                                  {(deliveredAt) => (
-                                    <li>
-                                      <span class="text-[var(--sy-green)]" aria-hidden="true">
-                                        ✓
-                                      </span>{' '}
-                                      Told to {v().delivered_to || 'the agent'} at{' '}
-                                      {clock(deliveredAt())}
-                                    </li>
-                                  )}
-                                </Show>
-                                <Switch
-                                  fallback={
-                                    <li data-testid="veto-waiting">
-                                      <span class="text-[var(--sy-text-muted)]" aria-hidden="true">
-                                        ○
-                                      </span>{' '}
-                                      Waiting for the agent to acknowledge it on its next turn; this
-                                      resolves by itself (escalates at {clock(v().ack_deadline)})
-                                    </li>
-                                  }
-                                >
-                                  <Match when={!e().pending}>
-                                    <li data-testid="veto-resolved">
-                                      <span class="text-[var(--sy-green)]" aria-hidden="true">
-                                        ✓
-                                      </span>{' '}
-                                      {dismissedHere()[e().key]
-                                        ? 'Dismissed by you'
-                                        : 'Acknowledged by the agent on its next turn'}
-                                    </li>
-                                  </Match>
-                                  <Match when={late()}>
-                                    <li>
-                                      <span class="text-[var(--sy-danger-fg)]" aria-hidden="true">
-                                        !
-                                      </span>{' '}
-                                      Not acknowledged by {clock(v().ack_deadline)}: the agent has
-                                      not finished a turn with the veto yet. Check the session, or
-                                      dismiss this once you are sure it got the message.
-                                    </li>
-                                  </Match>
-                                </Switch>
-                              </ol>
-                              <Show when={e().pending}>
-                                <div class="flex flex-wrap gap-2">
-                                  <Show when={late()}>
-                                    <button
-                                      type="button"
-                                      class="sy-btn sy-btn-primary h-10"
-                                      data-testid="veto-dismiss"
-                                      disabled={app.control.busy.has(v().id)}
-                                      onClick={() => void dismissVeto(e())}
-                                    >
-                                      Dismiss
-                                    </button>
-                                  </Show>
-                                  <Show when={e().sessionId && app.work.byId()[e().sessionId!]}>
-                                    <button
-                                      type="button"
-                                      class="sy-btn sy-btn-soft h-10"
-                                      onClick={() => openSession(e())}
-                                    >
-                                      Open the session
-                                    </button>
-                                  </Show>
-                                </div>
-                              </Show>
-                            </article>
-                          );
-                        }}
+                      <Match when={e().kind === 'veto'}>
+                        <VetoCard
+                          entry={e()}
+                          trailing={<Position />}
+                          onDone={(d) => done(e(), d)}
+                          onOpenSession={() => openSession(e())}
+                        />
                       </Match>
-
+                      <Match when={e().kind === 'shells'}>
+                        <ShellsCard entry={e()} trailing={<Position />} onDone={(d) => done(e(), d)} />
+                      </Match>
                       <Match when={e().kind === 'deploy' ? e().deploy : undefined}>
                         {(d) => (
-                          <DeployApprovalCard
-                            deploy={d()}
-                            pending={e().pending}
-                            decided={decided()[e().key]}
-                            onDecision={(decision) => decidedDeploy(e(), decision)}
-                          />
-                        )}
-                      </Match>
-
-                      <Match when={e().kind === 'runbook' ? e().runbook : undefined}>
-                        {(a) => (
-                          <Contained name="This runbook card">
-                            <RunbookApprovalCard
-                              application={a()}
+                          <Framed entry={e()} chip="Deploy">
+                            <DeployApprovalCard
+                              deploy={d()}
                               pending={e().pending}
                               decided={decided()[e().key]}
-                              onDecision={(decision) => decidedDeploy(e(), decision)}
+                              onDecision={(decision) => decidedHere(e(), decision)}
                             />
-                          </Contained>
+                          </Framed>
                         )}
                       </Match>
-
+                      <Match when={e().kind === 'runbook' ? e().runbook : undefined}>
+                        {(a) => (
+                          <Framed entry={e()} chip="Runbook">
+                            <Contained name="This runbook card">
+                              <RunbookApprovalCard
+                                application={a()}
+                                pending={e().pending}
+                                decided={decided()[e().key]}
+                                onDecision={(decision) => decidedHere(e(), decision)}
+                              />
+                            </Contained>
+                          </Framed>
+                        )}
+                      </Match>
                       <Match when={e().kind === 'prepare' ? e().prepare : undefined}>
                         {(f) => (
-                          <Contained name="This card">
-                            <PrepareDecisionCard
-                              failure={f()}
-                              pending={e().pending}
-                              onDone={() => {
-                                const key = e().key;
-                                forward(() => app.decisions.advance(key));
-                              }}
-                            />
-                          </Contained>
+                          <Framed entry={e()} chip="Checkout prep">
+                            <Contained name="This card">
+                              <PrepareDecisionCard failure={f()} pending={e().pending} onDone={() => done(e())} />
+                            </Contained>
+                          </Framed>
                         )}
                       </Match>
-
-                      <Match when={e().kind === 'shells' ? e().shells : undefined}>
-                        {(r) => (
-                          <article
-                            class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-2)] p-4 space-y-3"
-                            data-testid="decision-shells"
-                            data-shells={e().sid}
-                          >
-                            <div class="fs-10.5 font-semibold uppercase tracking-wide text-[var(--sy-amber)]">
-                              Shells left running
-                            </div>
-                            <h3 class="m-0 fs-17 font-semibold leading-snug text-[var(--sy-text)]">
-                              {e().title}
-                            </h3>
-                            <p class="m-0 fs-12.5 text-[var(--sy-text-secondary)]">{e().meta}</p>
-                            <Show when={r().shell_list?.length}>
-                              <ul
-                                class="m-0 p-0 list-none space-y-1 fs-12"
-                                data-testid="shells-list"
-                              >
-                                <For each={r().shell_list ?? []} keyed={(s) => s.id}>
-                                  {(s) => (
-                                    <li class="flex items-baseline gap-2 min-w-0">
-                                      <Tooltip text={s().command ?? s().title ?? ''}>
-                                        <code class="font-mono-ide fs-11.5 text-[var(--sy-text)] truncate">
-                                          {s().command || s().title}
-                                        </code>
-                                      </Tooltip>
-                                      <Show when={s().pid}>
-                                        <span class="shrink-0 text-[var(--sy-text-muted)]">
-                                          pid {s().pid}
-                                        </span>
-                                      </Show>
-                                    </li>
-                                  )}
-                                </For>
-                              </ul>
-                            </Show>
-                            <Show
-                              when={e().pending}
-                              fallback={
-                                <p class="m-0 fs-12.5 text-[var(--sy-green)]" role="status">
-                                  Done.
-                                </p>
-                              }
-                            >
-                              <div class="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  class="sy-btn sy-btn-primary h-10"
-                                  data-testid="shells-kill"
-                                  disabled={app.control.busy.has(r().id)}
-                                  onClick={() => void remedyShells(e(), 'kill')}
-                                >
-                                  Kill all
-                                </button>
-                                <Show when={r().can_ask}>
-                                  <button
-                                    type="button"
-                                    class="sy-btn sy-btn-soft h-10"
-                                    data-testid="shells-ask"
-                                    disabled={app.control.busy.has(r().id)}
-                                    onClick={() => void remedyShells(e(), 'ask')}
-                                  >
-                                    Ask agent to clean up
-                                  </button>
-                                </Show>
-                                <Tooltip text="Hides this for a day">
-                                  <button
-                                    type="button"
-                                    class="sy-btn sy-btn-soft h-10"
-                                    data-testid="shells-keep"
-                                    disabled={app.control.busy.has(r().id)}
-                                    onClick={() => void remedyShells(e(), 'keep')}
-                                  >
-                                    Keep running
-                                  </button>
-                                </Tooltip>
-                              </div>
-                              <p class="m-0 fs-11.5 text-[var(--sy-text-muted)]">
-                                Change what Syre does about shells left running in Settings → Shells
-                                left running.
-                              </p>
-                            </Show>
-                          </article>
-                        )}
-                      </Match>
-
                       <Match when={e().kind === 'review'}>
-                        <div
-                          class="rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)] min-h-[320px] flex flex-col"
-                          data-testid="decision-review"
-                        >
-                          <ReviewPanel
-                            class="flex-1"
-                            item={reviewItem(e())}
-                            embedded={true}
-                            onDecided={() => app.decisions.advance(e().key)}
-                          />
-                        </div>
+                        <Framed entry={e()} chip="Review" testId="decision-review">
+                          <div class="flex-1 min-h-[320px] flex flex-col rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-1)]">
+                            <ReviewPanel
+                              class="flex-1"
+                              item={reviewItem(e())}
+                              embedded={true}
+                              onDecided={() => done(e())}
+                            />
+                          </div>
+                        </Framed>
                       </Match>
                     </Switch>
                   </div>
@@ -999,22 +388,16 @@ export function DecisionsDialog() {
             </Show>
           </main>
 
-          <Show when={app.questions.threadOpen() ? app.decisions.current()?.question : undefined}>
+          <Show when={thread()}>
             {(q) => (
-              <div class="fixed inset-0 z-50 flex flex-col justify-end md:static md:z-auto md:w-[400px] md:shrink-0 md:border-l md:border-[var(--sy-hairline)]">
-                <div
-                  class="sy-backdrop flex-1 md:hidden"
-                  onClick={() => app.questions.threadOpen.set(false)}
-                />
+              <div class="sy-decisions-thread">
+                <div class="sy-backdrop flex-1 md:hidden" onClick={() => app.questions.threadOpen.set(false)} />
                 <aside
-                  class="sy-drawer-bottom md:animate-none h-[80vh] md:h-full flex flex-col bg-[var(--sy-surface-1)] rounded-t-[var(--sy-radius-xl)] md:rounded-none shadow-2xl md:shadow-none"
-                  aria-label="Side conversation"
+                  class="sy-decisions-thread-panel sy-drawer-bottom md:animate-none"
+                  aria-label="Side chat"
                   data-testid="side-conversation"
                 >
-                  <SideConversation
-                    question={q()}
-                    onClose={() => app.questions.threadOpen.set(false)}
-                  />
+                  <SideConversation question={q()} onClose={() => app.questions.threadOpen.set(false)} />
                 </aside>
               </div>
             )}

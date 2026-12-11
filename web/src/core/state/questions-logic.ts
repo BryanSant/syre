@@ -6,12 +6,6 @@ import { QuestionAnswer, QuestionDelegation, QuestionView, isPending } from '../
 import { formatDuration } from '../../shared/duration';
 import { parseSid, routeSid } from '../routing/sid-links';
 
-export interface QuestionGroup {
-  key: string;
-  label: string;
-  items: QuestionView[];
-}
-
 /** Final seconds before an auto-approval or delegated auto-answer commits that trigger Tier 2 escalation. */
 export const DEADLINE_ESCALATION_MS = 15_000;
 /** Default grace window fallback (10m) when decided_at is absent or invalid. */
@@ -294,23 +288,6 @@ export function questionGroupKeys(q: QuestionView, isIssue: (sid: string) => boo
   return out;
 }
 
-/** Groups (by issue, else chat) in queue order: a group sits where its first question is. */
-export function groupQuestions(sorted: QuestionView[]): QuestionGroup[] {
-  const groups: QuestionGroup[] = [];
-  const byKey = new Map<string, QuestionGroup>();
-  for (const q of sorted) {
-    const key = q.group_key || `chat:${q.chat_id}`;
-    let g = byKey.get(key);
-    if (!g) {
-      g = { key, label: q.group_label || q.chat_title || q.task_title || q.chat_sid || q.task_sid || 'Questions', items: [] };
-      byKey.set(key, g);
-      groups.push(g);
-    }
-    g.items.push(q);
-  }
-  return groups;
-}
-
 /** What the answer was, for receipts ("Yes", or the free text). */
 export function answerLabel(a: QuestionAnswer | undefined): string {
   if (!a) return '';
@@ -336,38 +313,6 @@ export function sentMessage(q: QuestionView): string {
   if (!a.delivered_at) return `${by} ${what}${summary}; the agent gets it before its next turn`;
   const how = a.delivery === 'note' ? ' (as a note before its next turn)' : '';
   return `${by} ${what}${summary}${how}`;
-}
-
-/** Index after moving by delta in a list of n (clamped). */
-export function moveIndex(cur: number, delta: number, n: number): number {
-  if (n <= 0) return -1;
-  if (cur < 0) return delta > 0 ? 0 : n - 1;
-  return Math.min(n - 1, Math.max(0, cur + delta));
-}
-
-/** Keyboard action of the question queue for a key event (null = not ours). */
-export type QueueKey =
-  | { kind: 'move'; delta: number }
-  | { kind: 'pick'; index: number }
-  | { kind: 'ask' }
-  | { kind: 'delegate' };
-
-export function queueKey(ev: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey'>): QueueKey | null {
-  if (ev.metaKey || ev.ctrlKey || ev.altKey) return null;
-  switch (ev.key) {
-    case 'j':
-    case 'ArrowDown':
-      return { kind: 'move', delta: 1 };
-    case 'k':
-    case 'ArrowUp':
-      return { kind: 'move', delta: -1 };
-    case '?':
-      return { kind: 'ask' };
-    case 'o':
-      return { kind: 'delegate' };
-  }
-  if (/^[1-9]$/.test(ev.key)) return { kind: 'pick', index: Number(ev.key) - 1 };
-  return null;
 }
 
 /** True when a key event comes from a text field (the queue's keys must not fire). */

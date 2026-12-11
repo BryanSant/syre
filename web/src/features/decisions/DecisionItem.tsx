@@ -1,38 +1,75 @@
 import { Show, createMemo } from 'solid-js';
 import { type DecisionEntry, decisionOwnershipLabel } from '../../core/state/decisions.store';
+import { answerLabel } from '../../core/state/questions-logic';
 import { useApp } from '../../core/app-context';
+import { elapsedSince } from '../../shared/duration';
 import { Icon } from '../../shared/Icon';
+import { spokenDuration } from '../questions/question-shape';
 import './DecisionItem.css';
 
 export interface DecisionItemProps {
   entry: DecisionEntry;
+  /** In the Decisions dialog's queue: whether this is the decision the detail pane shows. */
+  current?: boolean;
+  /** What activating it does instead of opening the Decisions dialog on it. */
+  onSelect?: (entry: DecisionEntry) => void;
   class?: string;
 }
 
+const KIND_NAMES: Record<DecisionEntry['kind'], string> = {
+  question: 'Question',
+  request: 'Request',
+  veto: 'Veto',
+  review: 'Ready for review',
+  override: 'Override request',
+  policy: 'Policy change',
+  shells: 'Shells left running',
+  deploy: 'Deploy awaiting approval',
+  runbook: 'Runbook awaiting approval',
+  prepare: 'Checkout prep failed',
+};
+
 /**
- * One decision item, identical wherever decisions are listed (Work's Decisions rail, the
- * phone inbox, Observe, Plan): priority tag, ownership badge, what is asked, who and how
- * long. Activating it opens the Decisions dialog on it.
+ * One decision as a row, the same wherever decisions are listed (the Decisions dialog's
+ * queue, Work's Decisions rail, the phone inbox, a session on a phone): the ask on one
+ * line, who asks, on which machine and how long it has waited, and its kind. Under it,
+ * only when there is one: an automatic answer counting down, a proposed answer, why it
+ * was escalated, what rides on it. Activating it opens the Decisions dialog on it.
  */
 export function DecisionItem(props: DecisionItemProps) {
   const app = useApp();
+  const e = () => props.entry;
 
+  const tone = createMemo(() => {
+    if (!e().pending) return 'done';
+    if (e().escalated || e().tag === 'P1') return 'urgent';
+    if (e().question?.observed) return 'outside';
+    return e().tag === 'P3' ? 'quiet' : 'waiting';
+  });
+  const waitedMs = createMemo(() => {
+    const since = Date.parse(e().at);
+    return Number.isNaN(since) ? -1 : Math.max(0, app.decisions.now() - since);
+  });
+  const meta = createMemo(() => {
+    const q = e().question;
+    if (!q) return e().meta;
+    const last = e().pending
+      ? `waiting ${elapsedSince(e().at, app.decisions.now())}`
+      : answerLabel(q.answer) || 'closed';
+    return [e().who, e().machine, last].filter(Boolean).join(' · ');
+  });
   const label = createMemo(() => {
-    const e = props.entry;
-    const veto = e.tag === 'P1' ? 'Veto not acknowledged' : 'Veto awaiting acknowledgement';
-    const kind = {
-      question: 'Question',
-      request: 'Request',
-      veto,
-      review: 'Ready for review',
-      override: 'Override request',
-      policy: 'Policy change',
-      shells: 'Shells left running',
-      deploy: 'Deploy awaiting approval',
-      runbook: 'Runbook awaiting approval',
-      prepare: 'Checkout prep failed',
-    }[e.kind];
-    return `${kind} (${decisionOwnershipLabel(e.ownership)}): ${e.title}. ${e.meta}`;
+    const kind =
+      e().kind === 'question'
+        ? `${e().kindLabel.charAt(0).toUpperCase()}${e().kindLabel.slice(1)}`
+        : e().kind === 'veto'
+          ? e().tag === 'P1'
+            ? 'Veto not acknowledged'
+            : 'Veto awaiting acknowledgement'
+          : KIND_NAMES[e().kind];
+    const waited = e().pending && e().question ? `, waiting ${spokenDuration(waitedMs())}` : '';
+    const from = e().question ? [e().who, e().machine].filter(Boolean).join(', ') : e().meta;
+    return `${kind} (${decisionOwnershipLabel(e().ownership)}): ${e().title}. ${from}${waited}.`;
   });
 
   return (
@@ -42,104 +79,79 @@ export function DecisionItem(props: DecisionItemProps) {
       class={[
         'sy-dec-item',
         {
-          'sy-dec-dim': !props.entry.pending,
-          'sy-dec-arrived': !!props.entry.arrived && !props.entry.escalated,
-          'sy-dec-escalated': !!props.entry.escalated,
+          'sy-dec-dim': !e().pending,
+          // The dialog's queue stays calm: a new arrival pulses on the page, not in the list.
+          'sy-dec-arrived': !!e().arrived && !e().escalated && props.current === undefined,
+          'sy-dec-escalated': !!e().escalated,
         },
         props.class,
       ]}
-      data-attention={
-        props.entry.escalated ? 'escalated' : props.entry.arrived ? 'arrived' : undefined
-      }
-      data-decision={props.entry.key}
-      data-ownership={props.entry.ownership}
-      data-kind={props.entry.kind}
-      data-impact={props.entry.impact ?? undefined}
-      data-question={props.entry.kind === 'question' ? props.entry.sid : undefined}
-      data-request={props.entry.kind === 'request' ? props.entry.sid : undefined}
-      data-override={props.entry.kind === 'override' ? props.entry.sid : undefined}
-      data-policy={props.entry.kind === 'policy' ? props.entry.sid : undefined}
-      data-veto={props.entry.kind === 'veto' ? props.entry.sid : undefined}
-      data-shells={props.entry.kind === 'shells' ? props.entry.sid : undefined}
-      data-deploy={props.entry.kind === 'deploy' ? props.entry.sid : undefined}
-      data-runbook={props.entry.kind === 'runbook' ? props.entry.sid : undefined}
+      aria-current={props.current ? 'true' : undefined}
       aria-label={label()}
-      onClick={() => app.decisions.open(props.entry.key)}
+      data-attention={e().escalated ? 'escalated' : e().arrived ? 'arrived' : undefined}
+      data-decision={e().key}
+      data-queue-item={props.current !== undefined ? e().sid : undefined}
+      data-ownership={e().ownership}
+      data-kind={e().kind}
+      data-impact={e().impact ?? undefined}
+      data-question={e().kind === 'question' ? e().sid : undefined}
+      data-request={e().kind === 'request' ? e().sid : undefined}
+      data-override={e().kind === 'override' ? e().sid : undefined}
+      data-policy={e().kind === 'policy' ? e().sid : undefined}
+      data-veto={e().kind === 'veto' ? e().sid : undefined}
+      data-shells={e().kind === 'shells' ? e().sid : undefined}
+      data-deploy={e().kind === 'deploy' ? e().sid : undefined}
+      data-runbook={e().kind === 'runbook' ? e().sid : undefined}
+      onClick={() => (props.onSelect ? props.onSelect(e()) : app.decisions.open(e().key))}
     >
-      <span class="sy-dec-tag" data-tag={props.entry.tag} aria-hidden="true">
-        {props.entry.tag}
-      </span>
+      <span class="sy-dec-dot" data-tone={tone()} aria-hidden="true" />
       <span class="flex-1 min-w-0">
-        <span class="block line-clamp-2 [overflow-wrap:anywhere] text-[var(--sy-text)]">
-          {props.entry.title}
-        </span>
-        <span class="block truncate fs-11.5 text-[var(--sy-text-muted)] mt-0.5">
-          {props.entry.meta}
-        </span>
-        <span class="flex flex-wrap items-center gap-1.5 mt-1.5">
-          <span
-            class={['sy-dec-ownership', { 'sy-dec-ownership-held': !!props.entry.graceHeld }]}
-            data-ownership={props.entry.ownership}
-            data-testid="decision-ownership-badge"
-          >
-            {decisionOwnershipLabel(props.entry.ownership)}
-          </span>
-          <Show when={props.entry.questionImpact === 'high'}>
-            <span class="sy-dec-pill sy-dec-pill-impact" data-testid="decision-impact-badge">
-              High impact
-            </span>
-          </Show>
-          <Show when={props.entry.reversibility === 'hard_to_reverse'}>
-            <span
-              class="sy-dec-pill sy-dec-pill-reversibility"
-              data-testid="decision-reversibility-badge"
-            >
-              Hard to reverse
-            </span>
-          </Show>
-          <Show when={(props.entry.blocksCount ?? 0) > 0}>
-            <span class="sy-dec-pill sy-dec-pill-blocks" data-testid="decision-blocks-badge">
-              Blocks {props.entry.blocksCount}
-            </span>
-          </Show>
-          <Show when={props.entry.hardStop}>
-            <span
-              class="sy-hard-stop-badge"
-              data-testid="decision-hard-stop"
-              title={
-                props.entry.hardStopReason
-                  ? `Manual approval required · ${props.entry.hardStopReason}`
-                  : 'Manual approval required'
-              }
-            >
-              <Icon name="lock" size={10} />
-              <span class="truncate">
-                Manual approval required
-                <Show when={props.entry.hardStopReason}>
-                  {(reason) => <> · {reason()}</>}
-                </Show>
-              </span>
-            </span>
-          </Show>
-        </span>
+        <span class="sy-dec-title">{e().title}</span>
+        <span class="sy-dec-meta">{meta()}</span>
 
-        <Show when={props.entry.proposalChoice}>
+        <Show
+          when={
+            e().questionImpact === 'high' ||
+            e().reversibility === 'hard_to_reverse' ||
+            (e().blocksCount ?? 0) > 0 ||
+            e().hardStop
+          }
+        >
+          <span class="flex flex-wrap items-center gap-1.5 mt-1.5">
+            <Show when={e().questionImpact === 'high'}>
+              <span class="sy-dec-pill sy-dec-pill-impact" data-testid="decision-impact-badge">
+                High impact
+              </span>
+            </Show>
+            <Show when={e().reversibility === 'hard_to_reverse'}>
+              <span class="sy-dec-pill sy-dec-pill-reversibility" data-testid="decision-reversibility-badge">
+                Hard to reverse
+              </span>
+            </Show>
+            <Show when={(e().blocksCount ?? 0) > 0}>
+              <span class="sy-dec-pill" data-testid="decision-blocks-badge">
+                Blocks {e().blocksCount}
+              </span>
+            </Show>
+            <Show when={e().hardStop}>
+              <span class="sy-hard-stop-badge" data-testid="decision-hard-stop">
+                <Icon name="lock" size={10} />
+                <span class="truncate">
+                  Manual approval required
+                  <Show when={e().hardStopReason}>{(reason) => <> · {reason()}</>}</Show>
+                </span>
+              </span>
+            </Show>
+          </span>
+        </Show>
+
+        <Show when={e().proposalChoice}>
           {(choice) => (
-            <span
-              class="sy-dec-proposal-preview mt-1.5"
-              data-testid="decision-proposal-preview"
-              title={
-                (props.entry.proposalSource === 'recommendation'
-                  ? 'Autopilot proposes: '
-                  : 'Orchestrator proposes: ') + choice()
-              }
-            >
+            <span class="sy-dec-proposal-preview mt-1.5" data-testid="decision-proposal-preview">
               <Icon name="orchestrator" size={11} />
               <span class="truncate">
                 <span class="font-medium">
-                  {props.entry.proposalSource === 'recommendation'
-                    ? 'Autopilot proposes:'
-                    : 'Orchestrator proposes:'}
+                  {e().proposalSource === 'recommendation' ? 'Autopilot proposes:' : 'Orchestrator proposes:'}
                 </span>{' '}
                 {choice()}
               </span>
@@ -147,65 +159,51 @@ export function DecisionItem(props: DecisionItemProps) {
           )}
         </Show>
 
-        <Show when={props.entry.orchestratorEscalated}>
-          <span
-            class="sy-dec-proposal-preview mt-1.5"
-            data-testid="decision-escalated-reason"
-            title={
-              props.entry.orchestratorEscalationReason
-                ? `Orchestrator escalated to you: ${props.entry.orchestratorEscalationReason}`
-                : 'Orchestrator escalated to you'
-            }
-          >
+        <Show when={e().orchestratorEscalated}>
+          <span class="sy-dec-proposal-preview mt-1.5" data-testid="decision-escalated-reason">
             <Icon name="orchestrator" size={11} />
             <span class="truncate">
               <span class="font-medium">Escalated:</span>{' '}
-              {props.entry.orchestratorEscalationReason || 'Needs your decision'}
+              {e().orchestratorEscalationReason || 'Needs your decision'}
             </span>
           </span>
         </Show>
 
-        <Show when={!props.entry.hardStop && props.entry.gracePercent !== undefined}>
-          <Show when={props.entry.graceLabel}>
-            {(gl) => (
+        <Show when={!e().hardStop && e().gracePercent !== undefined}>
+          <Show when={e().graceLabel}>
+            {(text) => (
               <span
                 class={[
                   'block truncate font-mono-ide fs-10.5 mt-1',
                   {
-                    'text-[var(--sy-red)]': !!props.entry.graceUrgent,
-                    'text-[var(--sy-violet)]': !!props.entry.graceHeld,
-                    'text-[var(--sy-amber)]': !props.entry.graceUrgent && !props.entry.graceHeld,
+                    'text-[var(--sy-red)]': !!e().graceUrgent,
+                    'text-[var(--sy-violet)]': !!e().graceHeld,
+                    'text-[var(--sy-amber)]': !e().graceUrgent && !e().graceHeld,
                   },
                 ]}
                 data-testid="decision-grace-label"
               >
-                {gl()}
+                {text()}
               </span>
             )}
           </Show>
           <span
-            class={[
-              'sy-grace-bar block mt-1',
-              { 'sy-grace-bar-track-held': !!props.entry.graceHeld },
-            ]}
+            class={['sy-grace-bar block mt-1', { 'sy-grace-bar-track-held': !!e().graceHeld }]}
             data-testid="decision-grace-bar"
             aria-hidden="true"
           >
             <span
               class={[
                 'sy-grace-bar-fill block',
-                {
-                  'sy-grace-bar-urgent': !!props.entry.graceUrgent,
-                  'sy-grace-bar-held': !!props.entry.graceHeld,
-                },
+                { 'sy-grace-bar-urgent': !!e().graceUrgent, 'sy-grace-bar-held': !!e().graceHeld },
               ]}
-              style={{ width: `${props.entry.gracePercent ?? 0}%` }}
+              style={{ width: `${e().gracePercent ?? 0}%` }}
             />
           </span>
         </Show>
       </span>
-      <span class="shrink-0 text-[var(--sy-text-muted)]" aria-hidden="true">
-        <Icon name="chevron-right" size={13} />
+      <span class="sy-dec-kind" aria-hidden="true">
+        {e().kindLabel}
       </span>
     </button>
   );

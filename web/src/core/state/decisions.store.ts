@@ -48,11 +48,21 @@ import type { DeployView } from '../../features/deploy/deploy.models';
 import type { RunbookStore } from '../../features/runbook/runbook.store';
 import type { ApplicationView } from '../../features/runbook/runbook.models';
 import { type PrepareFailure, prepareFailures } from '../../features/checkout/checkout-prep';
+import {
+  GO_AHEAD_OPTION,
+  askKind,
+  askerName,
+  inConfirmBatch,
+} from '../../features/questions/question-shape';
 
 /** How long an answered item's receipt shows before the dialog moves on. */
-export const ADVANCE_DELAY_MS = 1200;
-/** How long "All caught up" shows before the dialog closes. */
-export const CAUGHT_UP_MS = 1600;
+export const ADVANCE_DELAY_MS = 600;
+/** The queue section of questions asked by sessions Syre observes but does not run. */
+export const OUTSIDE_SECTION = 'Outside Syre';
+/** The queue section of items that belong to no project. */
+export const NO_PROJECT_SECTION = 'No project';
+/** `openKey` while the dialog is open on nothing (the queue is done, or was empty). */
+const NO_ENTRY = 'none';
 /** Max number of recent decided receipts shown in the Decisions rail. */
 export const RECENT_DECIDED_LIMIT = 5;
 
@@ -97,6 +107,14 @@ export interface DecisionEntry {
   title: string;
   meta: string;
   at: string;
+  /** The queue section it is listed under: its project, "Outside Syre", or "No project". */
+  section: string;
+  /** Its kind as the queue row names it: confirm, choice, open, prompt, permission, request… */
+  kindLabel: string;
+  /** Who asks: "Claude", "Orchestrator", "Claude in a terminal". */
+  who: string;
+  /** The machine it waits on, when it has one. */
+  machine?: string;
   /** Short id shown and used as a test hook (q…, rq…, o…, t…). */
   sid: string;
   /** Still pending (answered questions keep their receipt a moment or appear under Decided). */
@@ -437,6 +455,47 @@ export function groupDecisionEntries(entries: readonly DecisionEntry[], isIssue:
   return out;
 }
 
+/** When an entry started waiting: a question keeps its blocked time after it is answered. */
+function waitingSince(e: DecisionEntry): number {
+  const t = Date.parse(e.question?.blocked_since || e.at);
+  return Number.isNaN(t) ? 0 : t;
+}
+
+/** One project's (or "Outside Syre"'s) entries in the Decisions queue. */
+export interface DecisionSection {
+  label: string;
+  entries: DecisionEntry[];
+}
+
+/**
+ * The Decisions queue as the dialog and the phone inbox list it: grouped by project,
+ * oldest first within a group, the groups in the order of their oldest entry, and
+ * "Outside Syre" (observed sessions) last.
+ */
+export function sectionDecisions(entries: readonly DecisionEntry[]): DecisionSection[] {
+  const sorted = [...entries].sort((a, b) => waitingSince(a) - waitingSince(b) || a.key.localeCompare(b.key));
+  const sections: DecisionSection[] = [];
+  const byLabel = new Map<string, DecisionSection>();
+  for (const e of sorted) {
+    let section = byLabel.get(e.section);
+    if (!section) {
+      section = { label: e.section, entries: [] };
+      byLabel.set(e.section, section);
+      sections.push(section);
+    }
+    section.entries.push(e);
+  }
+  const outside = sections.findIndex((x) => x.label === OUTSIDE_SECTION);
+  if (outside >= 0) sections.push(...sections.splice(outside, 1));
+  return sections;
+}
+
+/** What "Go ahead on all N confirms" did: the questions answered and the ones that failed. */
+export interface ConfirmBatchResult {
+  sent: QuestionView[];
+  failed: Array<{ question: QuestionView; error: string }>;
+}
+
 /**
  * Picks where the dialog goes after `current` was dealt with: the next pending key after it
  * in the order the user has been walking (wrapping), else any pending key, else none.
@@ -512,10 +571,8 @@ export class DecisionsStore {
 
   /** The key the dialog shows (null: closed). Questions follow QuestionsStore's selection. */
   private readonly openKey = writableSignal<string | null>(null);
-  /** The order the user is walking (the queue when the dialog opened, plus arrivals). */
-  private readonly order = writableSignal<string[]>([]);
-  /** "All caught up": shown briefly after the last item, then the dialog closes. */
-  readonly caughtUp = writableSignal(false);
+  /** The dialog shows the "Go ahead on all N confirms" confirmation instead of a decision. */
+  readonly batchOpen = writableSignal(false);
   /** The entry last shown, so a resolved request or review keeps its card while the dialog moves on. */
   private readonly shown = writableSignal<DecisionEntry | null>(null);
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -523,8 +580,14 @@ export class DecisionsStore {
   /** The Questions entry points (chat cards, the classic button) open the same dialog. */
   readonly isOpen: Accessor<boolean>;
   readonly currentKey: Accessor<string | null>;
-  /** The dialog's queue: the walk order (still pending, or the current one), then arrivals. */
+  /** The dialog's queue by project: what is pending, and the current one while its receipt shows. */
+  readonly sections: Accessor<DecisionSection[]>;
+  /** The pending queue by project for a page's list, with cross-session groups kept together. */
+  readonly listSections: Accessor<Array<{ label: string; items: DecisionListItem[] }>>;
+  /** The queue in the order it is listed and walked. */
   readonly queue: Accessor<DecisionEntry[]>;
+  /** The pending confirms "Go ahead on all N confirms" would answer, in queue order. */
+  readonly confirmBatch: Accessor<QuestionView[]>;
   readonly current: Accessor<DecisionEntry | null>;
   readonly position: Accessor<{ index: number; total: number }>;
 
@@ -596,6 +659,10 @@ export class DecisionsStore {
           title: it ? `Vetoed: ${it.title}` : v.summary.replace(/^The user vetoed /, 'Vetoed ').split(' — ')[0],
           meta: [it?.sid, d.reason, ago(v.created_at), state].filter(Boolean).join(' · '),
           at: v.created_at,
+          section: it?.projectName || NO_PROJECT_SECTION,
+          kindLabel: 'veto',
+          who: it?.agent || 'Agent',
+          machine: it?.machine || undefined,
           sid: v.sid,
           pending: true,
           sessionId: id || undefined,
@@ -606,7 +673,7 @@ export class DecisionsStore {
       const out: DecisionEntry[] = [...escalated];
       const blocking: DecisionEntry[] = [];
       for (const q of this.questionsStore.pending()) blocking.push(this.questionEntry(q));
-      for (const r of this.requests()) blocking.push(this.requestEntry(r, now, names));
+      for (const r of this.requests()) blocking.push(this.requestEntry(r, now, names, byId));
       out.push(...sortBlockingEntries(blocking, now));
       for (const o of this.overrides()) {
         const machine = o.worker_id ? names[o.worker_id]?.name : undefined;
@@ -620,6 +687,10 @@ export class DecisionsStore {
             .filter(Boolean)
             .join(' · '),
           at: o.created_at,
+          section: byId[o.task_id || o.target_chat_id || '']?.projectName || NO_PROJECT_SECTION,
+          kindLabel: 'override',
+          who: 'Orchestrator',
+          machine,
           sid: o.sid,
           pending: true,
           sessionId: o.task_id || o.target_chat_id || undefined,
@@ -637,6 +708,9 @@ export class DecisionsStore {
             .filter(Boolean)
             .join(' · '),
           at: d.created_at,
+          section: d.project || NO_PROJECT_SECTION,
+          kindLabel: 'deploy',
+          who: d.requester === 'syre' ? 'Syre' : d.requester,
           sid: d.sid,
           pending: true,
           deploy: d,
@@ -653,6 +727,9 @@ export class DecisionsStore {
             .filter(Boolean)
             .join(' · '),
           at: a.created_at,
+          section: a.project || NO_PROJECT_SECTION,
+          kindLabel: 'runbook',
+          who: a.requester === 'orchestrator' ? 'Orchestrator' : a.requester,
           sid: a.sid,
           pending: true,
           runbook: a,
@@ -667,6 +744,10 @@ export class DecisionsStore {
           title: `Checkout prep failed: ${f.issue.title}`,
           meta: [displayId(f.issue.sid), 'checkout prep', f.machine, ago(f.at)].filter(Boolean).join(' · '),
           at: f.at,
+          section: byId[f.task.id]?.projectName || NO_PROJECT_SECTION,
+          kindLabel: 'prep',
+          who: 'Syre',
+          machine: f.machine || undefined,
           sid: f.issue.sid,
           pending: true,
           prepare: f,
@@ -682,6 +763,9 @@ export class DecisionsStore {
           title: p.summary || `${p.kind} on ${p.target}`,
           meta: ['policy', 'orchestrator', ago(p.created_at)].filter(Boolean).join(' · '),
           at: p.created_at,
+          section: NO_PROJECT_SECTION,
+          kindLabel: 'policy',
+          who: 'Orchestrator',
           sid: p.sid,
           pending,
           policy: p,
@@ -697,6 +781,10 @@ export class DecisionsStore {
           title: r.title,
           meta: shellsMeta(r, r.worker_id ? names[r.worker_id]?.name : undefined, now),
           at: r.created_at,
+          section: byId[r.task_id || r.chat_id || '']?.projectName || NO_PROJECT_SECTION,
+          kindLabel: 'shells',
+          who: 'Syre',
+          machine: r.worker_id ? names[r.worker_id]?.name : undefined,
           sid: r.id.replace(':', '-'),
           pending: true,
           sessionId: r.task_id || r.chat_id || undefined,
@@ -712,6 +800,10 @@ export class DecisionsStore {
           title: `Review: ${it.title}`,
           meta: [it.sid, it.agent, it.machine, 'ready'].filter(Boolean).join(' · '),
           at: it.finishedAt || it.updatedAt,
+          section: it.projectName || NO_PROJECT_SECTION,
+          kindLabel: 'review',
+          who: it.agent || 'Agent',
+          machine: it.machine || undefined,
           sid: it.sid,
           pending: true,
           sessionId: it.id,
@@ -767,6 +859,7 @@ export class DecisionsStore {
 
     this.currentKey = createMemo<string | null>(() => {
       const k = this.openKey();
+      if (k === NO_ENTRY) return null;
       if (k && !k.startsWith('q:')) return k;
       if (k || this.questionsStore.panelOpen()) {
         const id = this.questionsStore.selectedId();
@@ -776,21 +869,33 @@ export class DecisionsStore {
       return null;
     });
 
-    this.queue = createMemo<DecisionEntry[]>(() => {
+    this.sections = createMemo<DecisionSection[]>(() => {
       const pending = this.entries();
-      const byKey = new Map(pending.map((e) => [e.key, e]));
       const cur = this.currentKey();
-      if (cur && !byKey.has(cur)) {
+      if (cur && !pending.some((e) => e.key === cur)) {
+        // The current one was just dealt with: it keeps its place while its receipt shows.
         const e = this.lookup(cur);
-        if (e) byKey.set(cur, e);
+        if (e) return sectionDecisions([...pending, e]);
       }
-      const order = this.order();
-      const keys = [
-        ...order.filter((k) => byKey.has(k)),
-        ...pending.map((e) => e.key).filter((k) => !order.includes(k)),
-      ];
-      if (cur && byKey.has(cur) && !keys.includes(cur)) keys.unshift(cur);
-      return keys.map((k) => byKey.get(k)!);
+      return sectionDecisions(pending);
+    });
+
+    this.queue = createMemo<DecisionEntry[]>(() => this.sections().flatMap((x) => x.entries));
+
+    this.listSections = createMemo(() =>
+      sectionDecisions(this.entries()).map((x) => ({
+        label: x.label,
+        items: groupDecisionEntries(x.entries, this.isIssue),
+      })),
+    );
+
+    this.confirmBatch = createMemo<QuestionView[]>(() => {
+      const now = this.now();
+      const out: QuestionView[] = [];
+      for (const e of this.queue()) {
+        if (e.pending && e.question && inConfirmBatch(e.question, now)) out.push(e.question);
+      }
+      return out;
     });
 
     this.current = createMemo<DecisionEntry | null>(() => {
@@ -828,6 +933,7 @@ export class DecisionsStore {
           ? 'auto_approving'
           : 'auto_deciding'
         : 'waiting_on_you';
+    const item = (q.task_id && this.work.byId()[q.task_id]) || (q.chat_id && this.work.byId()[q.chat_id]) || undefined;
     const decidedSummary = !pending
       ? q.answer?.label || q.answer?.text || 'answered'
       : `blocked ${elapsedSince(q.blocked_since, now)}`;
@@ -848,6 +954,10 @@ export class DecisionsStore {
       title: q.prompt,
       meta: [who, q.chat_sid || q.task_sid, q.machine_name, decidedSummary].filter(Boolean).join(' · '),
       at: pending ? q.blocked_since : q.answer?.at || q.closed_at || q.updated_at || q.blocked_since,
+      section: q.observed ? OUTSIDE_SECTION : q.project_name || item?.projectName || NO_PROJECT_SECTION,
+      kindLabel: askKind(q),
+      who: askerName(q),
+      machine: q.machine_name || undefined,
       sid: q.sid,
       pending,
       sessionId: q.task_id || q.chat_id || undefined,
@@ -874,6 +984,7 @@ export class DecisionsStore {
     r: UserRequest,
     now: number,
     names: Record<string, { name?: string } | undefined>,
+    byId: Record<string, WorkItem | undefined>,
   ): DecisionEntry {
     const machine = r.machine_name || names[r.worker_id]?.name;
     const who = r.orchestrator ? 'orchestrator' : undefined;
@@ -888,6 +999,10 @@ export class DecisionsStore {
         .filter(Boolean)
         .join(' · '),
       at: r.created_at,
+      section: byId[r.task_id || r.chat_id || '']?.projectName || NO_PROJECT_SECTION,
+      kindLabel: 'request',
+      who: r.orchestrator ? 'Orchestrator' : 'Agent',
+      machine: machine || undefined,
       sid: r.sid,
       pending,
       sessionId: r.task_id || r.chat_id || undefined,
@@ -926,18 +1041,24 @@ export class DecisionsStore {
       }
     }
     this.clearTimer();
-    this.caughtUp.set(false);
-    const target = key ?? this.entries()[0]?.key ?? null;
-    if (!this.isOpen()) this.order.set(this.entries().map((e) => e.key));
+    this.batchOpen.set(false);
+    const target = key ?? this.queue()[0]?.key ?? this.entries()[0]?.key ?? null;
     if (target?.startsWith('q:')) this.questionsStore.open(target.slice(2));
     else this.questionsStore.threadOpen.set(false);
     this.remember(target);
-    this.openKey.set(target ?? 'none');
+    this.openKey.set(target ?? NO_ENTRY);
+  }
+
+  /** Opens the dialog on the "Go ahead on all N confirms" confirmation. */
+  openBatch(): void {
+    if (!this.isOpen()) this.open();
+    this.questionsStore.threadOpen.set(false);
+    this.batchOpen.set(true);
   }
 
   close(): void {
     this.clearTimer();
-    this.caughtUp.set(false);
+    this.batchOpen.set(false);
     this.openKey.set(null);
     this.questionsStore.close();
     const opener = this.openerEl;
@@ -949,18 +1070,19 @@ export class DecisionsStore {
     }
   }
 
-  /** j/k, arrows, swipes: the previous or next entry in the queue. */
+  /** j/k, arrows: the previous or next entry in the queue. */
   move(delta: number): void {
     const q = this.queue();
     if (q.length === 0) return;
     const i = this.position().index;
-    const next = q[Math.min(q.length - 1, Math.max(0, (i < 0 ? 0 : i) + delta))];
+    const next = q[i < 0 ? (delta > 0 ? 0 : q.length - 1) : Math.min(q.length - 1, Math.max(0, i + delta))];
     if (next && next.key !== this.currentKey()) this.go(next.key);
   }
 
-  /** Shows an entry without reshuffling the walk. */
+  /** Shows an entry. */
   go(key: string): void {
     this.clearTimer();
+    this.batchOpen.set(false);
     if (key.startsWith('q:')) this.questionsStore.select(key.slice(2));
     else this.questionsStore.threadOpen.set(false);
     this.remember(key);
@@ -969,7 +1091,7 @@ export class DecisionsStore {
 
   /**
    * The current entry was dealt with (answered, decided, snoozed, acknowledged): after its
-   * receipt shows, move to the next unanswered one, or say "All caught up" and close.
+   * receipt shows, move to the next pending one in the queue, or to the empty state.
    */
   advance(from = this.currentKey(), delay = ADVANCE_DELAY_MS): void {
     if (!from) return;
@@ -978,7 +1100,8 @@ export class DecisionsStore {
       this.timer = null;
       if (this.currentKey() !== from || !this.isOpen()) return;
       // An answer still being prepared (a side-conversation summary): wait for its receipt.
-      if (this.current()?.question?.answer?.preparing) {
+      // An open side chat shows the receipt itself: it stays until the user closes it.
+      if (this.current()?.question?.answer?.preparing || this.questionsStore.threadOpen()) {
         this.advance(from, delay);
         return;
       }
@@ -991,9 +1114,49 @@ export class DecisionsStore {
         this.go(next);
         return;
       }
-      this.caughtUp.set(true);
-      this.timer = setTimeout(() => this.close(), CAUGHT_UP_MS);
+      this.showNothing();
     }, delay);
+  }
+
+  /** The dialog stays open on its empty state: nothing is waiting. */
+  private showNothing(): void {
+    this.questionsStore.select(null);
+    this.shown.set(null);
+    this.openKey.set(NO_ENTRY);
+  }
+
+  /**
+   * Leaves the "Go ahead on all N confirms" confirmation: back to the decision the dialog
+   * was on, or, when the batch answered it, to the first one still waiting.
+   */
+  closeBatch(): void {
+    this.batchOpen.set(false);
+    if (this.current()?.pending) return;
+    const next = this.queue().find((e) => e.pending);
+    if (next) this.go(next.key);
+    else this.showNothing();
+  }
+
+  /**
+   * "Go ahead on all N confirms": answers each question with its Go ahead option, one
+   * after the other through the same path as a click, and says which ones failed.
+   */
+  async goAheadOnAll(questions: readonly QuestionView[]): Promise<ConfirmBatchResult> {
+    const result: ConfirmBatchResult = { sent: [], failed: [] };
+    for (const q of questions) {
+      const live = this.questionsStore.question(q.id);
+      if (!live || !inConfirmBatch(live)) {
+        result.failed.push({ question: q, error: 'It was answered or closed meanwhile.' });
+        continue;
+      }
+      if (await this.questionsStore.answer(live, { option_id: GO_AHEAD_OPTION })) {
+        result.sent.push(live);
+        continue;
+      }
+      result.failed.push({ question: live, error: this.questionsStore.error() || 'Could not send the answer' });
+      this.questionsStore.error.set('');
+    }
+    return result;
   }
 
   private clearTimer(): void {

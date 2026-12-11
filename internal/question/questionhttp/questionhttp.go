@@ -4,7 +4,7 @@
 //	GET  /api/questions/{id}                       one question with its side conversation
 //	POST /api/questions/{id}/answer   {option_id?, text?}
 //	POST /api/questions/{id}/revert   {option_id?, text?}  revert checkout to decision checkpoint & re-run
-//	POST /api/questions/{id}/ask      {text}        "Ask about this" (side conversation)
+//	POST /api/questions/{id}/ask      {text}        "Discuss in a side chat" (side conversation)
 //	POST /api/questions/{id}/delegate               "Let the orchestrator decide"
 //	POST /api/questions/{id}/accept                 immediately commit a proposed (DelegationDecided) answer
 //	POST /api/questions/{id}/hold                   pause the hub-side auto-delivery countdown

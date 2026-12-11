@@ -29,10 +29,12 @@ const proseTurnPrefix = "prose:"
 // proseCategoryPrefix starts the Category of a prose question: "prose:<rule>:<shape>".
 const proseCategoryPrefix = "prose:"
 
-// The option ids of a confirm. A choice's options are "option_1", "option_2", ….
+// The option ids of a confirm, and the one option of an open question. A choice's
+// options are "option_1", "option_2", ….
 const (
-	proseOptionGoAhead = "go_ahead"
-	proseOptionNo      = "no"
+	proseOptionGoAhead   = "go_ahead"
+	proseOptionNo        = "no"
+	proseOptionYouDecide = "you_decide"
 )
 
 // proseCategory is the Category of a prose question found by rule with shape.
@@ -90,6 +92,10 @@ func proseQuestion(m proseMatch) store.Question {
 			}
 		}
 	case ProseShapeOpen:
+		// Nothing to pick, so the typed answer leads; "You decide" hands the question back.
+		q.Options = []store.QuestionOption{
+			{ID: proseOptionYouDecide, Label: "You decide", Consequence: "Tells the agent to use its own judgement and continue."},
+		}
 	}
 	return q
 }
@@ -398,8 +404,9 @@ func proseAnswerMessage(q store.Question) string {
 // proseReplyText is the reply a prose question's answer a becomes. Syre writes the
 // sentence for an option, so the agent reads the same words whoever clicked: "Go ahead"
 // agrees, quoting the agent's recommendation when the question kept one; "No" tells it
-// to stop and wait; a choice's option is named by its label. What the user typed
-// follows the option's sentence, or stands alone.
+// to stop and wait; "You decide" hands an open question back to the agent; a choice's
+// option is named by its label. What the user typed follows the option's sentence, or
+// stands alone.
 func proseReplyText(q store.Question, a store.QuestionAnswer) string {
 	note := strings.TrimSpace(a.Text)
 	var reply string
@@ -416,6 +423,8 @@ func proseReplyText(q store.Question, a store.QuestionAnswer) string {
 		if note == "" {
 			reply += " Wait for my next instruction."
 		}
+	case proseOptionYouDecide:
+		reply = "You decide: use your own judgement and continue."
 	default:
 		reply = "Go with: " + textutil.FirstNonBlank(a.Label, a.OptionID)
 	}

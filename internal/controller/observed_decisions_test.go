@@ -557,7 +557,7 @@ func seedObservedProseQuestion(t *testing.T, cs *chatServer, w *fakeWorker, extI
 	return ext, q
 }
 
-// Two "Adopt & reply" calls for one question at once adopt its session once: the second
+// Two "Adopt and reply" calls for one question at once adopt its session once: the second
 // is refused while the first is in flight, so the session never becomes two chats; the
 // answered question belongs to the adopted chat.
 func TestObservedAdoptReplyRunsOncePerSession(t *testing.T) {

@@ -39,7 +39,7 @@ const (
 	ProseShapeConfirm ProseShape = "confirm"
 	// ProseShapeChoice: the closing tail lists alternatives: one option each.
 	ProseShapeChoice ProseShape = "choice"
-	// ProseShapeOpen: anything else: no options, a typed answer only.
+	// ProseShapeOpen: anything else: a typed answer, or "You decide" to hand it back.
 	ProseShapeOpen ProseShape = "open"
 )
 

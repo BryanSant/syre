@@ -218,9 +218,12 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
 
     // A Syre permission question: the command, and Allow / Always allow / Deny.
     const card = chat.locator('[data-elicitation-kind="permission"]');
-    await expect(card.getByRole('article', { name: 'Allow command' })).toContainText('rm -rf build/');
+    await expect(card.getByTestId('question-kind')).toHaveText(/Permission/);
+    await expect(card.getByTestId('permission-command')).toContainText('rm -rf build/');
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'awaiting_decision');
-    await card.getByRole('group', { name: 'Permission: rm -rf build/' }).getByRole('button', { name: 'Allow', exact: true }).click();
+    await expect(card.getByRole('button', { name: 'Always allow' })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Deny' })).toBeVisible();
+    await card.getByRole('button', { name: 'Allow', exact: true }).click();
 
     await expect(
       chat.getByTestId('assistant-message').filter({ hasText: 'Done: build/ was removed.' }),
@@ -239,9 +242,8 @@ test.describe('Subscription-only agent chat (mock engine, no API key)', () => {
     ).toBeVisible();
     await expect(card.getByRole('button', { name: 'Blue' })).toBeVisible();
     await expect(statusPill(chat)).toHaveAttribute('data-status', 'awaiting_decision');
-    // Free text sits behind "Other…" on the question card (the same card as the queue).
-    await card.getByTestId('question-other').click();
-    await card.getByTestId('question-other-input').fill('Purple');
+    // The typed answer is on the question card (the same card as the Decisions dialog).
+    await card.getByTestId('question-reply-input').fill('Purple');
     await card.getByRole('button', { name: 'Send' }).click();
 
     await expect(

@@ -69,8 +69,8 @@ func TestProseQuestionOptions(t *testing.T) {
 		t.Errorf("choice options = %+v, recommendation %q", choice.Options, choice.Recommendation)
 	}
 	open := proseQuestion(proseMatch{Prompt: "Which database?", Rule: proseRuleQuestionMark, Shape: ProseShapeOpen})
-	if len(open.Options) != 0 {
-		t.Errorf("open options = %+v", open.Options)
+	if len(open.Options) != 1 || open.Options[0].ID != proseOptionYouDecide || open.Options[0].Label != "You decide" || open.Options[0].Recommended || open.Recommendation != "" {
+		t.Errorf("open options = %+v, recommendation %q", open.Options, open.Recommendation)
 	}
 	for _, q := range []store.Question{confirm, choice, open} {
 		if !q.AllowText || q.Source != store.QuestionSourceProse {
@@ -114,6 +114,8 @@ func TestProseReplyText(t *testing.T) {
 		{"a choice's option by number, with a note", choice, AnswerInput{OptionID: "1", Text: "and time it"}, "Go with: Option A: fast\n\nand time it"},
 		{"typed text on a confirm", plain, AnswerInput{Text: "Wait until CI is green."}, "Wait until CI is green."},
 		{"typed text on an open question", open, AnswerInput{Text: "Use the staging database."}, "Use the staging database."},
+		{"you decide", open, AnswerInput{OptionID: proseOptionYouDecide}, "You decide: use your own judgement and continue."},
+		{"you decide with a note", open, AnswerInput{OptionID: proseOptionYouDecide, Text: "Keep it short."}, "You decide: use your own judgement and continue.\n\nKeep it short."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

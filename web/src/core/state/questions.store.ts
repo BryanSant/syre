@@ -11,10 +11,7 @@ import { BusyKeys } from '../../shared/busy-keys';
 import { LocalWrites } from './local-writes';
 import { writableSignal } from './orchestrator.store';
 import {
-  type QuestionGroup,
-  groupQuestions,
   isQuestionDismissible,
-  moveIndex,
   sortQuestions,
 } from './questions-logic';
 
@@ -47,8 +44,6 @@ export class QuestionsStore {
   readonly pending: Accessor<QuestionView[]>;
   readonly pendingCount: Accessor<number>;
   /** Pending questions plus ones answered from this page (for their receipts). */
-  readonly visible: Accessor<QuestionView[]>;
-  readonly groups: Accessor<QuestionGroup[]>;
   readonly selected: Accessor<QuestionView | null>;
 
   /**
@@ -76,10 +71,6 @@ export class QuestionsStore {
     this.all = createMemo(() => sortQuestions(Object.values(this.byId()), this.now()));
     this.pending = createMemo(() => this.all().filter((q) => isPending(q) && !isSilentAutopilot(q)));
     this.pendingCount = createMemo(() => this.pending().length);
-    this.visible = createMemo(() =>
-      this.all().filter((q) => (isPending(q) && !isSilentAutopilot(q)) || this.recent().has(q.id)),
-    );
-    this.groups = createMemo<QuestionGroup[]>(() => groupQuestions(this.visible()));
     this.selected = createMemo(() => {
       const id = this.selectedId();
       return (id && this.byId()[id]) || null;
@@ -224,21 +215,6 @@ export class QuestionsStore {
     this.selectedId.set(id);
   }
 
-  /** j/k: move the selection through the visible queue. */
-  move(delta: number): void {
-    const sel = this.selected();
-    if (sel && !isPending(sel) && this.pending().length) {
-      // From a just-answered question (its receipt sorts last), go back to the queue.
-      const p = this.pending();
-      this.select(delta > 0 ? p[0].id : p[p.length - 1].id);
-      return;
-    }
-    const list = this.visible();
-    const cur = list.findIndex((q) => q.id === this.selectedId());
-    const i = moveIndex(cur, delta, list.length);
-    this.select(i >= 0 ? list[i].id : null);
-  }
-
   // --- actions ---
 
   private async run(id: string, fallback: string, fn: () => Promise<QuestionView>): Promise<boolean> {
@@ -274,13 +250,6 @@ export class QuestionsStore {
       this.acted.set({ id: q.id, at: Date.now() });
     }
     return ok;
-  }
-
-  /** Picks option `index` (0-based) of a question (keyboard 1–9). */
-  pick(q: QuestionView, index: number): Promise<boolean> {
-    const o = q.options?.[index];
-    if (!o || !this.canAnswer(q)) return Promise.resolve(false);
-    return this.answer(q, { option_id: o.id });
   }
 
   async ask(q: QuestionView, text: string): Promise<boolean> {

@@ -85,7 +85,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	}, hubchat.EmitOpts{})
 
 	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
-	if len(qs) != 1 || qs[0].Category != "prose:handoff_phrase:open" || len(qs[0].Options) != 0 {
+	if len(qs) != 1 || qs[0].Category != "prose:handoff_phrase:open" || len(qs[0].Options) != 1 || qs[0].Options[0].ID != "you_decide" {
 		t.Fatalf("expected 1 handoff prose question, got %+v", qs)
 	}
 	q2 := qs[0]

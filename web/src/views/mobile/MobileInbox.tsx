@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createMemo, createSignal, onSettled } from 'solid-js';
+import type { DecisionEntry, DecisionGroup as DecisionGroupModel } from '../../core/state/decisions.store';
 import type { WorkItem } from '../../core/state/work-logic';
 import { useApp } from '../../core/app-context';
 import { ActionsTimeline } from '../../features/control/ActionsTimeline';
@@ -113,44 +114,50 @@ export function MobileInbox() {
         >
           Decisions
         </h2>
-        <ul
-          class="m-0 p-0 list-none space-y-1.5"
-          aria-labelledby="sy-inbox-decisions"
-          data-testid="mobile-decisions"
-        >
+        <div aria-labelledby="sy-inbox-decisions" role="group" data-testid="mobile-decisions">
           <For
-            each={app.decisions.groupedEntries()}
-            keyed={(it) => it.key}
+            each={app.decisions.listSections()}
+            keyed={(s) => s.label}
             fallback={
-              <li class="py-3 fs-13 text-[var(--sy-text-muted)]">
+              <p class="m-0 py-3 fs-13 text-[var(--sy-text-muted)]">
                 When an agent needs a decision, it shows up here.
-              </li>
+              </p>
             }
           >
-            {(item) => (
-              <li>
-                <Show
-                  when={item().kind === 'group' ? item() : undefined}
-                  fallback={
-                    <DecisionItem
-                      entry={
-                        item().kind === 'single'
-                          ? (item() as Extract<ReturnType<typeof item>, { kind: 'single' }>).entry
-                          : (item() as Extract<ReturnType<typeof item>, { kind: 'group' }>).entries[0]
-                      }
-                    />
-                  }
-                >
-                  {(grp) => (
-                    <DecisionGroup
-                      group={grp() as Extract<ReturnType<typeof item>, { kind: 'group' }>}
-                    />
-                  )}
-                </Show>
-              </li>
+            {(section) => (
+              <section data-testid="mobile-decisions-section" data-section={section().label}>
+                <h3 class="sy-dec-section px-1">
+                  <span class="truncate">{section().label}</span>
+                  <span aria-label={`${section().items.length} waiting`}>{section().items.length}</span>
+                </h3>
+                <ul class="m-0 p-0 list-none space-y-1.5">
+                  <For each={section().items} keyed={(it) => it.key}>
+                    {(item) => (
+                      <li>
+                        <Show
+                          when={item().kind === 'group' ? (item() as DecisionGroupModel) : undefined}
+                          fallback={<DecisionItem entry={(item() as { entry: DecisionEntry }).entry} />}
+                        >
+                          {(grp) => <DecisionGroup group={grp()} />}
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </section>
             )}
           </For>
-        </ul>
+          <Show when={app.decisions.confirmBatch().length >= 2}>
+            <button
+              type="button"
+              class="sy-btn sy-btn-soft w-full h-[48px] mt-3"
+              data-testid="mobile-batch-open"
+              onClick={() => app.decisions.openBatch()}
+            >
+              Go ahead on all {app.decisions.confirmBatch().length} confirms…
+            </button>
+          </Show>
+        </div>
 
         <div class="grid grid-cols-2 gap-2 mt-5" role="group" aria-label="More">
           <button

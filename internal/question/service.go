@@ -155,7 +155,7 @@ type Background interface {
 	Go(fn func(ctx context.Context)) bool
 }
 
-// ObservedAdoptState is how the adoption "Adopt & reply" asked for stands
+// ObservedAdoptState is how the adoption "Adopt and reply" asked for stands
 // (ObservedAdoptResult.State): the states of observed.AdoptState an immediate adoption
 // ends in, with the same wire values.
 type ObservedAdoptState string
@@ -170,7 +170,7 @@ const (
 )
 
 // ObservedAdoptResult is the adoption outcome (or live conflict) of an observed session
-// when "Adopt & reply" runs from a Decisions card: observed.AdoptObservedResult as this
+// when "Adopt and reply" runs from a Decisions card: observed.AdoptObservedResult as this
 // package's contract (a core package imports no other; the controller adapts).
 type ObservedAdoptResult struct {
 	OK         bool                `json:"ok"`
@@ -190,7 +190,7 @@ type ObservedAdoptResult struct {
 
 // ObservedTasks manages observed external tasks for questions attached to them:
 // settling a task's status when an observed question opens or closes, and adopting an
-// observed session for "Adopt & reply". Optional (nil in chat-only tests).
+// observed session for "Adopt and reply". Optional (nil in chat-only tests).
 type ObservedTasks interface {
 	SetStatus(ctx context.Context, taskID string, status protocol.TaskStatus, summary string, causedBy store.Cause) (store.Task, error)
 	AdoptForReply(ctx context.Context, taskID string, forceStop bool) (ObservedAdoptResult, int, error)
@@ -259,7 +259,7 @@ type Service struct {
 	timers map[string]*time.Timer
 	// reverting: question id -> a checkpoint revert is in flight (one at a time).
 	reverting map[string]bool
-	// adopting: observed task id -> an "Adopt & reply" of its session is in flight (one
+	// adopting: observed task id -> an "Adopt and reply" of its session is in flight (one
 	// at a time: two would make two chats of one session).
 	adopting map[string]bool
 	// closed is set by Close so no new delegation timers are armed.

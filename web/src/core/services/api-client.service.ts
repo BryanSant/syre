@@ -1027,7 +1027,7 @@ export class ApiClientService {
     return this.request(`/api/questions/${encodeURIComponent(id)}/revert`, { method: 'POST', body: JSON.stringify(body) });
   }
 
-  /** "Ask about this": a message in the question's side conversation. */
+  /** "Discuss in a side chat": a message in the question's side conversation. */
   askAboutQuestion(id: string, text: string): Promise<QuestionView> {
     return this.request(`/api/questions/${encodeURIComponent(id)}/ask`, { method: 'POST', body: JSON.stringify({ text }) });
   }

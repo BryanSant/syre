@@ -148,7 +148,7 @@ const (
 	AnswererOrchestrator = "orchestrator" // the orchestrator's agent with a context pack
 )
 
-// QuestionThread is the side conversation ("Ask about this") attached to a question.
+// QuestionThread is the side conversation ("Discuss in a side chat") attached to a question.
 type QuestionThread struct {
 	// ChatID is the hidden chat that answers (its events stay out of the chat list).
 	ChatID   string `json:"chat_id"`

@@ -6,7 +6,6 @@ import type { ElicitationItem } from '../../../core/state/chat-transcript';
 import { Icon } from '../../../shared/Icon';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { Tooltip } from '../../../shared/Tooltip';
-import { PermissionCard } from '../../questions/PermissionCard';
 import { QuestionCard } from '../../questions/QuestionCard';
 import { ToolCallCard } from './ToolCallCard';
 import './ToolCallCard.css';
@@ -227,28 +226,12 @@ export function ElicitationCard(props: ElicitationCardProps) {
       >
         <Match when={linked()}>
           {(q) => (
-            <Show
-              when={q().kind === 'permission'}
-              fallback={
-                <div
-                  data-elicitation-kind={el().kind}
-                  data-elicitation-state={props.item.state}
-                  class="space-y-2"
-                >
-                  <Show when={el().tool_call}>
-                    {(tc) => <ToolCallCard call={tc()} open={true} />}
-                  </Show>
-                  <QuestionCard question={q()} compact={true} />
-                </div>
-              }
-            >
-              <div
-                data-elicitation-kind={el().kind}
-                data-elicitation-state={props.item.state}
-              >
-                <PermissionCard question={q()} compact={true} />
-              </div>
-            </Show>
+            <div data-elicitation-kind={el().kind} data-elicitation-state={props.item.state} class="space-y-2">
+              <Show when={q().kind !== 'permission' ? el().tool_call : undefined}>
+                {(tc) => <ToolCallCard call={tc()} open={true} />}
+              </Show>
+              <QuestionCard question={q()} />
+            </div>
           )}
         </Match>
 

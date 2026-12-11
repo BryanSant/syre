@@ -1,8 +1,9 @@
-import { render, screen } from '@solidjs/testing-library';
+import { fireEvent, render, screen } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { AppContext, createAppContainer } from '../../core/app-context';
 import { AGENT_EVENT } from '../../core/models/agent-chat.models';
+import type { QuestionView } from '../../core/models/question.models';
 import MobileInbox from './MobileInbox';
 
 describe('MobileInbox (wired to full AppContainer)', () => {
@@ -50,6 +51,64 @@ describe('MobileInbox (wired to full AppContainer)', () => {
     flush();
 
     expect(screen.getByTestId('session-stream-chat-1')).toHaveTextContent('All 42 tests passed.');
+
+    unmount();
+    app.dispose();
+  });
+
+  it('lists decisions by project like the Decisions queue, and offers the confirm batch at its foot', () => {
+    const app = createAppContainer({ hostWindow: null });
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const confirm = (id: string, minutes: number, over: Partial<QuestionView> = {}): QuestionView => ({
+      id,
+      sid: `s${id}`,
+      chat_id: `chat-${id}`,
+      project_name: 'syre',
+      machine_name: 'desk',
+      agent: 'claude',
+      source: 'prose',
+      kind: 'question',
+      status: 'open',
+      prompt: `Ask ${id}?`,
+      prose_shape: 'confirm',
+      options: [
+        { id: 'go_ahead', label: 'Go ahead' },
+        { id: 'no', label: 'No' },
+      ],
+      allow_text: true,
+      messages: [],
+      ask_count: 1,
+      blocked_since: at(minutes),
+      created_at: at(minutes),
+      updated_at: at(minutes),
+      ...over,
+    });
+    app.questions.apply(confirm('a', 4));
+    app.questions.apply(confirm('b', 9, { project_name: 'kanartist' }));
+    app.questions.apply(confirm('c', 1, { observed: true, adopt_eligible: true, chat_id: '', task_id: 't-c' }));
+    flush();
+
+    const { unmount } = render(() => (
+      <AppContext value={app}>
+        <MobileInbox />
+      </AppContext>
+    ));
+
+    expect(screen.getAllByTestId('mobile-decisions-section').map((el) => el.getAttribute('data-section'))).toEqual([
+      'kanartist',
+      'syre',
+      'Outside Syre',
+    ]);
+    const rows = screen.getAllByTestId('decision-item');
+    expect(rows.map((el) => el.getAttribute('data-question'))).toEqual(['sb', 'sa', 'sc']);
+    expect(rows[1]).toHaveTextContent('Claude · desk · waiting 4m');
+    expect(rows[1]).toHaveTextContent('confirm');
+    expect(screen.getByTestId('mobile-batch-open')).toHaveTextContent('Go ahead on all 2 confirms…');
+
+    fireEvent.click(screen.getByTestId('mobile-batch-open'));
+    flush();
+    expect(app.decisions.isOpen()).toBe(true);
+    expect(app.decisions.batchOpen()).toBe(true);
 
     unmount();
     app.dispose();

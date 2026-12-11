@@ -34,39 +34,74 @@ function observedQuestion(overrides: Partial<QuestionView> = {}): QuestionView {
   };
 }
 
+function managed(overrides: Partial<QuestionView> = {}): QuestionView {
+  return observedQuestion({
+    id: 'q-prose-1',
+    sid: 'qpr001',
+    chat_id: 'chat-1',
+    chat_sid: 'c1',
+    observed: false,
+    adopt_eligible: false,
+    prose_rule: 'question_mark',
+    ...overrides,
+  });
+}
+
+const confirmOptions = [
+  { id: 'go_ahead', label: 'Go ahead', consequence: 'I recommend pushing the tag after CI.', recommended: true },
+  { id: 'no', label: 'No', consequence: 'Tells the agent not to, and to wait for your next instruction.' },
+];
+const choiceOptions = [
+  { id: 'option_1', label: 'Redis, shared across hub replicas', recommended: true },
+  { id: 'option_2', label: 'In-process token bucket' },
+  { id: 'option_3', label: 'SQLite table with a sweep' },
+];
+const youDecide = [
+  { id: 'you_decide', label: 'You decide', consequence: 'Tells the agent to use its own judgement and continue.' },
+];
+
+function mount(q: QuestionView, props: { layout?: 'detail' | 'inline'; shortcuts?: boolean } = {}) {
+  const app = createAppContainer({ hostWindow: null });
+  app.questions.apply(q);
+  flush();
+  const answer = vi.spyOn(app.api, 'answerQuestion').mockResolvedValue({ ...q, status: 'answered' });
+  const view = render(() => (
+    <AppContext value={app}>
+      <QuestionCard question={app.questions.question(q.id) ?? q} layout={props.layout} shortcuts={props.shortcuts} />
+    </AppContext>
+  ));
+  return {
+    app,
+    answer,
+    done: () => {
+      view.unmount();
+      app.dispose();
+    },
+  };
+}
+
 describe('QuestionCard (observed external sessions)', () => {
-  it('renders observed prose question with Adopt & reply and Not waiting on me, hiding Ask/Delegate', () => {
-    const app = createAppContainer({ hostWindow: null });
-    const q = observedQuestion();
-    app.questions.apply(q);
-    flush();
+  it('says that answering adopts the session, and sends the typed reply through adopt-reply', () => {
+    const t = mount(observedQuestion());
 
-    const { unmount } = render(() => (
-      <AppContext value={app}>
-        <QuestionCard question={q} />
-      </AppContext>
-    ));
-
-    expect(screen.getByTestId('question-observed-badge')).toHaveTextContent('observed');
+    expect(screen.getByTestId('question-asker')).toHaveTextContent('Claude in a terminal');
     expect(screen.getByTestId('question-title')).toHaveTextContent('Should I push the 0.72.0 tag now?');
-    expect(screen.getByTestId('question-adopt-input')).toBeInTheDocument();
-    expect(screen.getByTestId('question-adopt-reply')).toHaveTextContent('Adopt & reply');
+    expect(screen.getByTestId('question-adopt-note')).toHaveTextContent('Answering here moves it into Syre');
+    expect(screen.getByTestId('question-reply-input')).toBeInTheDocument();
+    expect(screen.getByTestId('question-reply-send')).toHaveTextContent('Adopt and reply');
     expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Not waiting on me');
-    expect(screen.queryByTestId('question-ask')).not.toBeInTheDocument();
+    // A side chat and the orchestrator need a session Syre runs.
+    expect(screen.getByTestId('question-discuss')).toBeDisabled();
     expect(screen.queryByTestId('question-delegate')).not.toBeInTheDocument();
 
-    unmount();
-    app.dispose();
+    t.done();
   });
 
-  it('handles 409 busy conflict on Adopt & reply and retries with force_stop=true', async () => {
-    const app = createAppContainer({ hostWindow: null });
+  it('handles 409 busy conflict on adopt-reply and retries with force_stop=true', async () => {
     const q = observedQuestion();
-    app.questions.apply(q);
-    flush();
-
+    const t = mount(q);
     const adoptSpy = vi
-      .spyOn(app.api, 'adoptReplyQuestion')
+      .spyOn(t.app.api, 'adoptReplyQuestion')
       .mockResolvedValueOnce({
         adopt: {
           ok: false,
@@ -104,15 +139,8 @@ describe('QuestionCard (observed external sessions)', () => {
         },
       });
 
-    const { unmount } = render(() => (
-      <AppContext value={app}>
-        <QuestionCard question={app.questions.question(q.id) ?? q} />
-      </AppContext>
-    ));
-
-    const input = screen.getByTestId('question-adopt-input') as HTMLInputElement;
-    await fireEvent.input(input, { target: { value: 'Go ahead' } });
-    await fireEvent.click(screen.getByTestId('question-adopt-reply'));
+    await fireEvent.input(screen.getByTestId('question-reply-input'), { target: { value: 'Go ahead' } });
+    await fireEvent.click(screen.getByTestId('question-reply-send'));
 
     await waitFor(() => {
       expect(adoptSpy).toHaveBeenNthCalledWith(1, q.id, { text: 'Go ahead', force_stop: undefined });
@@ -124,125 +152,59 @@ describe('QuestionCard (observed external sessions)', () => {
 
     await waitFor(() => {
       expect(adoptSpy).toHaveBeenNthCalledWith(2, q.id, { text: 'Go ahead', force_stop: true });
-      expect(app.questions.question(q.id)?.status).toBe('answered');
+      expect(t.app.questions.question(q.id)?.status).toBe('answered');
     });
 
-    unmount();
-    app.dispose();
+    t.done();
   });
 
-  it('reports an Adopt & reply the hub refused without a live conflict, and offers no Stop CLI', async () => {
-    const app = createAppContainer({ hostWindow: null });
-    const q = observedQuestion();
-    app.questions.apply(q);
-    flush();
+  it('reports an adopt-reply the hub refused without a live conflict, and offers no Stop CLI', async () => {
+    const t = mount(observedQuestion());
     // A 409 with only an error: the question closed meanwhile, or its machine is offline.
     const adoptSpy = vi
-      .spyOn(app.api, 'adoptReplyQuestion')
+      .spyOn(t.app.api, 'adoptReplyQuestion')
       .mockResolvedValueOnce({ error: 'bocabox is not connected' });
 
-    const { unmount } = render(() => (
-      <AppContext value={app}>
-        <QuestionCard question={q} />
-      </AppContext>
-    ));
-
-    const input = screen.getByTestId('question-adopt-input') as HTMLInputElement;
+    const input = screen.getByTestId('question-reply-input') as HTMLInputElement;
     await fireEvent.input(input, { target: { value: 'Go ahead' } });
-    await fireEvent.click(screen.getByTestId('question-adopt-reply'));
+    await fireEvent.click(screen.getByTestId('question-reply-send'));
 
     await waitFor(() => {
       expect(adoptSpy).toHaveBeenCalledTimes(1);
-      expect(app.questions.error()).toBe('bocabox is not connected');
+      expect(t.app.questions.error()).toBe('bocabox is not connected');
     });
     expect(screen.queryByTestId('question-adopt-conflict')).not.toBeInTheDocument();
     expect(input.value).toBe('Go ahead');
-    expect(screen.getByTestId('question-adopt-reply')).not.toBeDisabled();
+    expect(screen.getByTestId('question-reply-send')).not.toBeDisabled();
 
-    unmount();
-    app.dispose();
+    t.done();
   });
 
-  it('shows read-only hint and Dismiss for non-adoptable observed prompt', () => {
-    const app = createAppContainer({ hostWindow: null });
-    const q = observedQuestion({
-      id: 'q-obs-2',
-      source: 'observed',
-      prompt: 'approve Bash',
-      adopt_eligible: false,
-      observed_client: 'vscode-agent-host',
-    });
-    app.questions.apply(q);
-    flush();
+  it('shows a read-only note and Not waiting on me for a prompt that cannot be adopted', () => {
+    const t = mount(
+      observedQuestion({
+        id: 'q-obs-2',
+        source: 'observed',
+        prompt: 'approve Bash',
+        adopt_eligible: false,
+        observed_client: 'vscode-agent-host',
+      }),
+    );
 
-    const { unmount } = render(() => (
-      <AppContext value={app}>
-        <QuestionCard question={q} />
-      </AppContext>
-    ));
-
-    expect(screen.getByTestId('question-observed-badge')).toHaveTextContent('observed (VS Code)');
+    expect(screen.getByTestId('question-kind')).toHaveTextContent('Prompt');
+    expect(screen.getByTestId('question-asker')).toHaveTextContent('Claude in VS Code');
     expect(screen.getByTestId('question-observed-readonly')).toHaveTextContent('Started in VS Code');
-    expect(screen.queryByTestId('question-adopt-reply')).not.toBeInTheDocument();
-    expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Dismiss');
+    expect(screen.queryByTestId('question-reply-input')).not.toBeInTheDocument();
+    expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Not waiting on me');
 
-    unmount();
-    app.dispose();
-  });
-});
-
-const confirmOptions = [
-  { id: 'go_ahead', label: 'Go ahead', consequence: 'I recommend pushing the tag after CI.', recommended: true },
-  { id: 'no', label: 'No', consequence: 'Tells the agent not to, and to wait for your next instruction.' },
-];
-
-describe('QuestionCard (prose question options)', () => {
-  it('answers a managed prose confirm with the clicked option, and still offers a typed answer and Ask about this', async () => {
-    const app = createAppContainer({ hostWindow: null });
-    const q = observedQuestion({
-      id: 'q-prose-1',
-      chat_id: 'chat-1',
-      chat_sid: 'c1',
-      observed: false,
-      adopt_eligible: false,
-      prose_rule: 'question_mark',
-      prose_shape: 'confirm',
-      options: confirmOptions,
-      recommendation: 'go_ahead',
-    });
-    app.questions.apply(q);
-    flush();
-    const answerSpy = vi.spyOn(app.api, 'answerQuestion').mockResolvedValueOnce({ ...q, status: 'answered' });
-
-    const { unmount } = render(() => (
-      <AppContext value={app}>
-        <QuestionCard question={q} />
-      </AppContext>
-    ));
-
-    expect(screen.getByTestId('question-option-go_ahead')).toHaveTextContent('Go ahead');
-    expect(screen.getByTestId('question-option-go_ahead')).toHaveTextContent('Recommended');
-    expect(screen.getByTestId('question-option-go_ahead')).toHaveTextContent('I recommend pushing the tag after CI.');
-    expect(screen.getByTestId('question-option-no')).toHaveTextContent('No');
-    expect(screen.getByTestId('question-other')).toBeInTheDocument();
-    expect(screen.getByTestId('question-ask')).toBeInTheDocument();
-
-    await fireEvent.click(screen.getByTestId('question-option-go_ahead'));
-    await waitFor(() => {
-      expect(answerSpy).toHaveBeenCalledWith(q.id, { option_id: 'go_ahead' });
-    });
-
-    unmount();
-    app.dispose();
+    t.done();
   });
 
-  it("sends an observed prose question's option through Adopt & reply, again with force_stop after a conflict", async () => {
-    const app = createAppContainer({ hostWindow: null });
+  it("makes an observed confirm's primary Adopt and go ahead, sent through adopt-reply, again with force_stop after a conflict", async () => {
     const q = observedQuestion({ prose_rule: 'question_mark', prose_shape: 'confirm', options: confirmOptions });
-    app.questions.apply(q);
-    flush();
+    const t = mount(q);
     const adoptSpy = vi
-      .spyOn(app.api, 'adoptReplyQuestion')
+      .spyOn(t.app.api, 'adoptReplyQuestion')
       .mockResolvedValueOnce({
         adopt: { ok: false, state: 'conflict', task_id: 'task-ext-1', live: true, pid: 4242, status: 'idle', can_stop: true },
         error: 'This session is currently active (PID 4242).',
@@ -252,44 +214,273 @@ describe('QuestionCard (prose question options)', () => {
         question: { ...q, chat_id: 'chat-new-1', observed: false, status: 'answered' },
       });
 
-    const { unmount } = render(() => (
-      <AppContext value={app}>
-        <QuestionCard question={app.questions.question(q.id) ?? q} />
-      </AppContext>
-    ));
-
-    expect(screen.getByTestId('question-option-go_ahead')).not.toBeDisabled();
-    await fireEvent.click(screen.getByTestId('question-option-go_ahead'));
+    const primary = screen.getByTestId('question-option-go_ahead');
+    expect(primary).toHaveTextContent('Adopt and go ahead');
+    expect(primary).toHaveAttribute('data-primary');
+    expect(screen.getByTestId('question-option-no')).toHaveTextContent('No');
+    await fireEvent.click(primary);
     await waitFor(() => {
       expect(adoptSpy).toHaveBeenNthCalledWith(1, q.id, { option_id: 'go_ahead', text: undefined, force_stop: undefined });
       expect(screen.getByTestId('question-adopt-conflict')).toBeInTheDocument();
     });
+    expect(t.answer).not.toHaveBeenCalled();
     expect(screen.getByTestId('question-adopt-force')).not.toBeDisabled();
     await fireEvent.click(screen.getByTestId('question-adopt-force'));
     await waitFor(() => {
       expect(adoptSpy).toHaveBeenNthCalledWith(2, q.id, { option_id: 'go_ahead', text: undefined, force_stop: true });
-      expect(app.questions.question(q.id)?.status).toBe('answered');
+      expect(t.app.questions.question(q.id)?.status).toBe('answered');
     });
 
-    unmount();
-    app.dispose();
+    t.done();
+  });
+
+  it("makes an observed permission's buttons Adopt and allow and Deny", () => {
+    const t = mount(
+      observedQuestion({
+        kind: 'permission',
+        source: 'observed',
+        prompt: 'Allow: npm publish --tag next',
+        allow_text: false,
+        options: [
+          { id: 'allow', label: 'Allow', kind: 'allow_once' },
+          { id: 'deny', label: 'Deny', kind: 'reject_once' },
+        ],
+      }),
+    );
+
+    expect(screen.getByTestId('question-option-allow')).toHaveTextContent('Adopt and allow');
+    expect(screen.getByTestId('question-option-allow')).toHaveAttribute('data-primary');
+    expect(screen.getByTestId('question-option-deny')).toHaveTextContent('Deny');
+
+    t.done();
   });
 
   it('leaves the options of an observed question that cannot be adopted disabled', () => {
-    const app = createAppContainer({ hostWindow: null });
-    const q = observedQuestion({ adopt_eligible: false, prose_shape: 'confirm', options: confirmOptions });
-    app.questions.apply(q);
-    flush();
-
-    const { unmount } = render(() => (
-      <AppContext value={app}>
-        <QuestionCard question={q} />
-      </AppContext>
-    ));
-
+    const t = mount(observedQuestion({ adopt_eligible: false, prose_shape: 'confirm', options: confirmOptions }));
     expect(screen.getByTestId('question-option-go_ahead')).toBeDisabled();
+    t.done();
+  });
+});
 
-    unmount();
-    app.dispose();
+describe('QuestionCard (the four kinds of ask)', () => {
+  it('confirm: Go ahead is the one primary with No beside it, the recommendation is quoted, and each sends its option', async () => {
+    const q = managed({ prose_shape: 'confirm', options: confirmOptions, recommendation: 'go_ahead' });
+    const t = mount(q);
+
+    expect(screen.getByTestId('question-kind')).toHaveTextContent('Confirm');
+    expect(screen.getByTestId('question-recommendation')).toHaveTextContent('Claude recommends');
+    expect(screen.getByTestId('question-recommendation')).toHaveTextContent('I recommend pushing the tag after CI.');
+    const row = screen.getByTestId('question-action-row');
+    expect(row.querySelectorAll('[data-primary]')).toHaveLength(1);
+    expect(row.querySelectorAll('.sy-btn-primary')).toHaveLength(1);
+    expect(screen.getByTestId('question-option-go_ahead')).toHaveTextContent('Go ahead');
+    expect(screen.getByTestId('question-option-no')).toHaveTextContent('No');
+    // In a chat "Discuss in a side chat" sits beside the typed answer.
+    expect(screen.getByTestId('question-reply')).toContainElement(screen.getByTestId('question-discuss'));
+    expect(screen.getByTestId('question-discuss')).not.toBeDisabled();
+    expect(screen.getByTestId('question-reply-input')).toHaveAttribute('placeholder', 'Or type your own answer…');
+    // The end of the agent's message is there, collapsed.
+    expect(screen.getByTestId('question-context-toggle')).toHaveAttribute('aria-expanded', 'false');
+
+    await fireEvent.click(screen.getByTestId('question-option-go_ahead'));
+    await waitFor(() => expect(t.answer).toHaveBeenCalledWith(q.id, { option_id: 'go_ahead' }));
+    t.done();
+
+    const t2 = mount(q);
+    await fireEvent.click(screen.getByTestId('question-option-no'));
+    await waitFor(() => expect(t2.answer).toHaveBeenCalledWith(q.id, { option_id: 'no' }));
+    t2.done();
+  });
+
+  it('confirm: what is typed goes along with the clicked option as a note', async () => {
+    const q = managed({ prose_shape: 'confirm', options: confirmOptions });
+    const t = mount(q);
+
+    await fireEvent.input(screen.getByTestId('question-reply-input'), { target: { value: 'but squash it first' } });
+    await fireEvent.click(screen.getByTestId('question-option-go_ahead'));
+    await waitFor(() =>
+      expect(t.answer).toHaveBeenCalledWith(q.id, { option_id: 'go_ahead', text: 'but squash it first' }),
+    );
+
+    t.done();
+  });
+
+  it('choice: one button per option with its label verbatim, the recommended one primary and marked', async () => {
+    const q = managed({
+      prose_shape: 'choice',
+      prompt: 'Which store for the rate limiter?',
+      agent: 'codex',
+      options: choiceOptions,
+    });
+    const t = mount(q);
+
+    expect(screen.getByTestId('question-kind')).toHaveTextContent('Choice');
+    for (const o of choiceOptions) {
+      expect(screen.getByTestId(`question-option-${o.id}`)).toHaveTextContent(o.label);
+    }
+    expect(screen.getByTestId('question-option-option_1')).toHaveClass('sy-btn-primary');
+    expect(screen.getByTestId('question-option-option_2')).not.toHaveClass('sy-btn-primary');
+    expect(screen.getAllByTestId('question-option-recommended')).toHaveLength(1);
+    expect(screen.getByTestId('question-option-recommended')).toHaveTextContent('Recommended by Codex');
+    expect(screen.getByTestId('question-reply-input')).toHaveAttribute('placeholder', 'Or something else…');
+
+    await fireEvent.click(screen.getByTestId('question-option-option_2'));
+    await waitFor(() => expect(t.answer).toHaveBeenCalledWith(q.id, { option_id: 'option_2' }));
+
+    t.done();
+  });
+
+  it('open: the typed answer leads, and You decide sends its option', async () => {
+    const q = managed({ prose_shape: 'open', prompt: 'What should the empty board say?', options: youDecide });
+    const t = mount(q);
+
+    expect(screen.getByTestId('question-kind')).toHaveTextContent('Question');
+    expect(screen.getByTestId('question-reply-send')).toHaveClass('sy-btn-primary');
+    expect(screen.getByTestId('question-option-you_decide')).toHaveTextContent('You decide');
+    expect(screen.getByTestId('question-option-you_decide')).not.toHaveClass('sy-btn-primary');
+    // Nothing else to go on: the end of the agent's message is open.
+    expect(screen.getByTestId('question-context-toggle')).toHaveAttribute('aria-expanded', 'true');
+
+    await fireEvent.input(screen.getByTestId('question-reply-input'), { target: { value: 'Nothing here yet' } });
+    await fireEvent.click(screen.getByTestId('question-reply-send'));
+    await waitFor(() => expect(t.answer).toHaveBeenCalledWith(q.id, { text: 'Nothing here yet' }));
+    t.done();
+
+    const t2 = mount(q);
+    await fireEvent.click(screen.getByTestId('question-option-you_decide'));
+    await waitFor(() => expect(t2.answer).toHaveBeenCalledWith(q.id, { option_id: 'you_decide' }));
+    t2.done();
+  });
+
+  it('a permission and an ask_user question use the same anatomy', () => {
+    const t = mount(
+      managed({
+        id: 'q-perm',
+        kind: 'permission',
+        source: 'elicitation',
+        prose_rule: undefined,
+        prompt: 'Run the tests?',
+        allow_text: false,
+        options: [
+          { id: 'allow', label: 'Allow', kind: 'allow_once' },
+          { id: 'always', label: 'Always allow', kind: 'allow_always' },
+          { id: 'deny', label: 'Deny', kind: 'reject_once' },
+        ],
+      }),
+      { layout: 'detail' },
+    );
+
+    expect(screen.getByTestId('question-kind')).toHaveTextContent('Permission');
+    expect(screen.getByTestId('question-option-allow')).toHaveAttribute('data-primary');
+    const labels = [...screen.getByTestId('question-action-row').querySelectorAll('button')].map((b) =>
+      b.getAttribute('data-testid'),
+    );
+    expect(labels).toEqual([
+      'question-option-allow',
+      'question-option-always',
+      'question-option-deny',
+      'question-discuss',
+    ]);
+    expect(screen.queryByTestId('question-reply-input')).not.toBeInTheDocument();
+    expect(screen.getByTestId('question-footer')).toBeInTheDocument();
+
+    t.done();
+  });
+});
+
+describe('QuestionCard (keyboard, in the Decisions dialog)', () => {
+  const key = (init: KeyboardEventInit, target: Element = document.body) =>
+    fireEvent.keyDown(target, { bubbles: true, ...init });
+
+  it('Enter is the primary and N the option that says no; a held key never answers', async () => {
+    const q = managed({ prose_shape: 'confirm', options: confirmOptions });
+    const t = mount(q, { layout: 'detail', shortcuts: true });
+
+    key({ key: 'Enter', repeat: true });
+    key({ key: 'n', repeat: true });
+    key({ key: 'Enter', ctrlKey: true });
+    expect(t.answer).not.toHaveBeenCalled();
+
+    key({ key: 'Enter' });
+    await waitFor(() => expect(t.answer).toHaveBeenCalledWith(q.id, { option_id: 'go_ahead' }));
+    t.done();
+
+    const t2 = mount(q, { layout: 'detail', shortcuts: true });
+    key({ key: 'N' });
+    await waitFor(() => expect(t2.answer).toHaveBeenCalledWith(q.id, { option_id: 'no' }));
+    t2.done();
+  });
+
+  it('1-9 pick a choice’s options and D opens the side chat', async () => {
+    const q = managed({ prose_shape: 'choice', options: choiceOptions });
+    const t = mount(q, { layout: 'detail', shortcuts: true });
+
+    key({ key: '9' });
+    expect(t.answer).not.toHaveBeenCalled();
+    key({ key: 'd' });
+    flush();
+    expect(t.app.questions.threadOpen()).toBe(true);
+    key({ key: '3' });
+    await waitFor(() => expect(t.answer).toHaveBeenCalledWith(q.id, { option_id: 'option_3' }));
+
+    t.done();
+  });
+
+  it('does nothing while typing in a field, and Enter on a button is that button', () => {
+    const q = managed({ prose_shape: 'confirm', options: confirmOptions });
+    const t = mount(q, { layout: 'detail', shortcuts: true });
+
+    const input = screen.getByTestId('question-reply-input');
+    input.focus();
+    for (const k of ['n', 'd', 'o', '1', 'Enter']) key({ key: k }, input);
+    key({ key: 'Enter' }, screen.getByTestId('question-snooze'));
+    flush();
+    expect(t.answer).not.toHaveBeenCalled();
+    expect(t.app.questions.threadOpen()).toBe(false);
+
+    t.done();
+  });
+
+  it('answers to no keys without shortcuts (the card in a chat)', () => {
+    const q = managed({ prose_shape: 'confirm', options: confirmOptions });
+    const t = mount(q);
+
+    key({ key: 'Enter' });
+    key({ key: 'n' });
+    expect(t.answer).not.toHaveBeenCalled();
+    expect(screen.getByTestId('question-open-queue')).toBeInTheDocument();
+
+    t.done();
+  });
+
+  it('keeps what is asked in the scrolling part and every action in the pinned part, in order', () => {
+    const q = managed({ prose_shape: 'confirm', options: confirmOptions });
+    const t = mount(q, { layout: 'detail', shortcuts: true });
+
+    const card = screen.getByTestId('question-card');
+    expect(card).toHaveAttribute('data-layout', 'detail');
+    const scroll = screen.getByTestId('question-scroll');
+    const actions = screen.getByTestId('question-actions');
+    expect([...card.children]).toEqual([scroll, actions]);
+    expect(scroll).toContainElement(screen.getByTestId('question-title'));
+    expect(scroll).toContainElement(screen.getByTestId('question-recommendation'));
+    // Pinned at the bottom on a phone: the primary first, No and Discuss beside it, the
+    // typed answer, then the three quiet links.
+    expect([...actions.children].map((el) => el.getAttribute('data-testid'))).toEqual([
+      'question-action-row',
+      'question-reply',
+      'question-footer',
+    ]);
+    expect(
+      [...screen.getByTestId('question-action-row').children].map(
+        (el) => el.getAttribute('data-testid') ?? el.querySelector('[data-testid]')?.getAttribute('data-testid'),
+      ),
+    ).toEqual(['question-option-go_ahead', 'question-option-no', 'question-discuss']);
+    expect(
+      [...screen.getByTestId('question-footer').querySelectorAll('button')].map((b) => b.getAttribute('data-testid')),
+    ).toEqual(['question-snooze', 'question-delegate', 'question-dismiss']);
+    expect(screen.getByTestId('question-blocked')).toHaveTextContent(/waiting/);
+
+    t.done();
   });
 });
