@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/BryanSant/syre/internal/ids"
@@ -30,7 +31,18 @@ const (
 	ackTimeout = 10 * time.Second
 	// recvQueueCap bounds unread frames buffered per active stream receiver.
 	recvQueueCap = WindowSize * 2
+	// MaxServedPerPeer is how many streams one peer may have open on this endpoint at a
+	// time (each holds a goroutine, a file and up to recvQueueCap frames); a stream.open
+	// past it is refused.
+	MaxServedPerPeer = 16
 )
+
+// streamKey names one stream: ids are scoped to the link they were opened on, so a peer
+// can neither reach nor displace another peer's stream by reusing its id.
+type streamKey struct {
+	peer string
+	id   string
+}
 
 // Peer is one live machine link as bulkstream sees it: JSON control messages ride the
 // compressed control link, and FrameStreamData binary frames ride the uncompressed bulk
@@ -69,20 +81,25 @@ func ChooseEncoding(peer Peer, name string, head []byte, totalSize int64) protoc
 type Endpoint struct {
 	mu       sync.Mutex
 	handlers map[protocol.StreamKind]OpenHandler
-	pulls    map[string]*pullState
-	pushes   map[string]*pushState
-	senders  map[string]*sendState
-	recvs    map[string]*recvState
+	pulls    map[streamKey]*pullState
+	pushes   map[streamKey]*pushState
+	senders  map[streamKey]*sendState
+	recvs    map[streamKey]*recvState
+	// serving are the incoming streams whose handler runs; served counts them per peer.
+	serving map[streamKey]struct{}
+	served  map[string]int
 }
 
 // New returns a ready Endpoint.
 func New() *Endpoint {
 	return &Endpoint{
 		handlers: map[protocol.StreamKind]OpenHandler{},
-		pulls:    map[string]*pullState{},
-		pushes:   map[string]*pushState{},
-		senders:  map[string]*sendState{},
-		recvs:    map[string]*recvState{},
+		pulls:    map[streamKey]*pullState{},
+		pushes:   map[streamKey]*pushState{},
+		senders:  map[streamKey]*sendState{},
+		recvs:    map[streamKey]*recvState{},
+		serving:  map[streamKey]struct{}{},
+		served:   map[string]int{},
 	}
 }
 
@@ -145,9 +162,9 @@ func (e *Endpoint) HandleFrame(peer Peer, raw []byte) {
 		return
 	}
 	e.mu.Lock()
-	r := e.recvs[id]
+	r := e.recvs[streamKey{peer.Key(), id}]
 	e.mu.Unlock()
-	if r == nil || r.peerKey != peer.Key() {
+	if r == nil {
 		return
 	}
 	cp := make([]byte, len(data))
@@ -160,31 +177,31 @@ func (e *Endpoint) PeerClosed(peerKey string) {
 	linkErr := errors.New("the link ended")
 	e.mu.Lock()
 	var pulls []*pullState
-	for id, st := range e.pulls {
-		if st.peerKey == peerKey {
+	for k, st := range e.pulls {
+		if k.peer == peerKey {
 			pulls = append(pulls, st)
-			delete(e.pulls, id)
+			delete(e.pulls, k)
 		}
 	}
 	var pushes []*pushState
-	for id, st := range e.pushes {
-		if st.peerKey == peerKey {
+	for k, st := range e.pushes {
+		if k.peer == peerKey {
 			pushes = append(pushes, st)
-			delete(e.pushes, id)
+			delete(e.pushes, k)
 		}
 	}
 	var senders []*sendState
-	for id, st := range e.senders {
-		if st.peerKey == peerKey {
+	for k, st := range e.senders {
+		if k.peer == peerKey {
 			senders = append(senders, st)
-			delete(e.senders, id)
+			delete(e.senders, k)
 		}
 	}
 	var recvs []*recvState
-	for id, st := range e.recvs {
-		if st.peerKey == peerKey {
+	for k, st := range e.recvs {
+		if k.peer == peerKey {
 			recvs = append(recvs, st)
-			delete(e.recvs, id)
+			delete(e.recvs, k)
 		}
 	}
 	e.mu.Unlock()
@@ -209,47 +226,81 @@ func (e *Endpoint) onOpen(ctx context.Context, peer Peer, open protocol.StreamOp
 		_ = sendReady(ctx, peer, protocol.StreamReady{ID: open.ID, Error: "invalid stream id"})
 		return
 	}
+	k := streamKey{peer.Key(), open.ID}
 	e.mu.Lock()
 	h := e.handlers[open.Kind]
+	refusal := ""
+	switch {
+	case h == nil:
+		refusal = fmt.Sprintf("unsupported stream kind %q", open.Kind)
+	case e.inUse(k):
+		// Refusing would answer the stream that already has this id: the opener broke
+		// the protocol, so the second open is dropped.
+		e.mu.Unlock()
+		return
+	case e.served[k.peer] >= MaxServedPerPeer:
+		refusal = fmt.Sprintf("too many open streams (%d)", MaxServedPerPeer)
+	default:
+		e.serving[k] = struct{}{}
+		e.served[k.peer]++
+	}
 	e.mu.Unlock()
-	if h == nil {
-		_ = sendReady(ctx, peer, protocol.StreamReady{ID: open.ID, Error: fmt.Sprintf("unsupported stream kind %q", open.Kind)})
+	if refusal != "" {
+		_ = sendReady(ctx, peer, protocol.StreamReady{ID: open.ID, Error: refusal})
 		return
 	}
-	go h(ctx, peer, open)
+	go func() {
+		defer func() {
+			e.mu.Lock()
+			delete(e.serving, k)
+			if e.served[k.peer]--; e.served[k.peer] <= 0 {
+				delete(e.served, k.peer)
+			}
+			e.mu.Unlock()
+		}()
+		h(ctx, peer, open)
+	}()
+}
+
+// inUse reports whether a stream named k is open in either direction. e.mu is held.
+func (e *Endpoint) inUse(k streamKey) bool {
+	_, serving := e.serving[k]
+	return serving || e.pulls[k] != nil || e.pushes[k] != nil || e.senders[k] != nil || e.recvs[k] != nil
 }
 
 func (e *Endpoint) onReady(peerKey string, p protocol.StreamReady) {
+	k := streamKey{peerKey, p.ID}
 	e.mu.Lock()
-	pull := e.pulls[p.ID]
-	push := e.pushes[p.ID]
+	pull := e.pulls[k]
+	push := e.pushes[k]
 	e.mu.Unlock()
-	if pull != nil && pull.peerKey == peerKey {
+	if pull != nil {
 		trySend(pull.ready, p)
 	}
-	if push != nil && push.peerKey == peerKey {
+	if push != nil {
 		trySend(push.ready, p)
 	}
 }
 
 func (e *Endpoint) onAck(peerKey string, p protocol.StreamAck) {
 	e.mu.Lock()
-	s := e.senders[p.ID]
+	s := e.senders[streamKey{peerKey, p.ID}]
 	e.mu.Unlock()
-	if s != nil && s.peerKey == peerKey {
+	if s != nil {
 		s.win.Ack(p.Seq)
 	}
 }
 
 func (e *Endpoint) onDone(peerKey string, p protocol.StreamDone) {
+	k := streamKey{peerKey, p.ID}
 	e.mu.Lock()
-	push := e.pushes[p.ID]
-	s := e.senders[p.ID]
+	push := e.pushes[k]
+	s := e.senders[k]
 	e.mu.Unlock()
-	if push != nil && push.peerKey == peerKey {
+	if push != nil {
 		trySend(push.done, p)
 	}
-	if !p.OK && s != nil && s.peerKey == peerKey {
+	if !p.OK && s != nil {
 		s.win.Fail(errors.New(p.Error))
 	}
 }
@@ -260,23 +311,24 @@ func (e *Endpoint) onAbort(peerKey string, p protocol.StreamAbort) {
 		msg = "stream aborted by peer"
 	}
 	err := errors.New(msg)
+	k := streamKey{peerKey, p.ID}
 	e.mu.Lock()
-	s := e.senders[p.ID]
-	r := e.recvs[p.ID]
-	push := e.pushes[p.ID]
-	pull := e.pulls[p.ID]
+	s := e.senders[k]
+	r := e.recvs[k]
+	push := e.pushes[k]
+	pull := e.pulls[k]
 	e.mu.Unlock()
-	if s != nil && s.peerKey == peerKey {
+	if s != nil {
 		s.win.Fail(err)
 	}
-	if r != nil && r.peerKey == peerKey {
+	if r != nil {
 		r.fail(err)
 	}
-	if push != nil && push.peerKey == peerKey {
+	if push != nil {
 		trySend(push.ready, protocol.StreamReady{ID: p.ID, Error: msg})
 		trySend(push.done, protocol.StreamDone{ID: p.ID, Error: msg})
 	}
-	if pull != nil && pull.peerKey == peerKey {
+	if pull != nil {
 		trySend(pull.ready, protocol.StreamReady{ID: p.ID, Error: msg})
 	}
 }
@@ -284,9 +336,8 @@ func (e *Endpoint) onAbort(peerKey string, p protocol.StreamAbort) {
 // --- Pull (opener reads bytes from responder) ----------------------------------------
 
 type pullState struct {
-	id      string
-	peerKey string
-	ready   chan protocol.StreamReady
+	id    string
+	ready chan protocol.StreamReady
 }
 
 // Pull opens a pull stream on peer and returns the responder's StreamReady metadata plus
@@ -297,18 +348,19 @@ func (e *Endpoint) Pull(ctx context.Context, peer Peer, open protocol.StreamOpen
 	if open.ID == "" {
 		open.ID = ids.UUID()
 	}
-	ps := &pullState{id: open.ID, peerKey: peer.Key(), ready: make(chan protocol.StreamReady, 1)}
+	ps := &pullState{id: open.ID, ready: make(chan protocol.StreamReady, 1)}
 	// Register the receiver BEFORE sending stream.open so frames arriving on the bulk WS
 	// immediately after stream.ready are never dropped.
 	r := newRecvState(open.ID, peer)
+	k := streamKey{peer.Key(), open.ID}
 	e.mu.Lock()
-	e.pulls[open.ID] = ps
-	e.recvs[open.ID] = r
+	e.pulls[k] = ps
+	e.recvs[k] = r
 	e.mu.Unlock()
 	cleanupAll := func() {
 		e.mu.Lock()
-		delete(e.pulls, open.ID)
-		delete(e.recvs, open.ID)
+		delete(e.pulls, k)
+		delete(e.recvs, k)
 		e.mu.Unlock()
 	}
 	if err := peer.SendJSON(ctx, protocol.MsgStreamOpen, open); err != nil {
@@ -336,11 +388,11 @@ func (e *Endpoint) Pull(ctx context.Context, peer Peer, open protocol.StreamOpen
 		return protocol.StreamReady{}, nil, err
 	}
 	e.mu.Lock()
-	delete(e.pulls, open.ID)
+	delete(e.pulls, k)
 	e.mu.Unlock()
 	if !ready.OK {
 		e.mu.Lock()
-		delete(e.recvs, open.ID)
+		delete(e.recvs, k)
 		e.mu.Unlock()
 		r.closeLocal(errors.New(ready.Error))
 		return ready, nil, errors.New(ready.Error)
@@ -355,12 +407,12 @@ func (e *Endpoint) Pull(ctx context.Context, peer Peer, open protocol.StreamOpen
 	}
 	body, err := r.startReader(ctx, enc, capBytes, func() {
 		e.mu.Lock()
-		delete(e.recvs, open.ID)
+		delete(e.recvs, k)
 		e.mu.Unlock()
 	})
 	if err != nil {
 		e.mu.Lock()
-		delete(e.recvs, open.ID)
+		delete(e.recvs, k)
 		e.mu.Unlock()
 		sendAbort(peer, open.ID, err.Error())
 		return ready, nil, err
@@ -376,13 +428,14 @@ func (e *Endpoint) ServePull(ctx context.Context, peer Peer, id string, ready pr
 	if ready.Encoding == "" {
 		ready.Encoding = protocol.TransferEncodingNone
 	}
-	s := &sendState{id: id, peerKey: peer.Key(), win: ackwindow.New()}
+	s := &sendState{id: id, win: ackwindow.New()}
+	k := streamKey{peer.Key(), id}
 	e.mu.Lock()
-	e.senders[id] = s
+	e.senders[k] = s
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
-		delete(e.senders, id)
+		delete(e.senders, k)
 		e.mu.Unlock()
 	}()
 	if err := sendReady(ctx, peer, ready); err != nil {
@@ -403,10 +456,9 @@ func RefuseOpen(ctx context.Context, peer Peer, id, code, errMsg string) {
 // --- Push (opener writes bytes to responder) -----------------------------------------
 
 type pushState struct {
-	id      string
-	peerKey string
-	ready   chan protocol.StreamReady
-	done    chan protocol.StreamDone
+	id    string
+	ready chan protocol.StreamReady
+	done  chan protocol.StreamDone
 }
 
 // Push opens a push stream on peer, streams src encoded with open.Encoding over the
@@ -419,20 +471,20 @@ func (e *Endpoint) Push(ctx context.Context, peer Peer, open protocol.StreamOpen
 		open.Encoding = protocol.TransferEncodingNone
 	}
 	ps := &pushState{
-		id:      open.ID,
-		peerKey: peer.Key(),
-		ready:   make(chan protocol.StreamReady, 1),
-		done:    make(chan protocol.StreamDone, 1),
+		id:    open.ID,
+		ready: make(chan protocol.StreamReady, 1),
+		done:  make(chan protocol.StreamDone, 1),
 	}
-	s := &sendState{id: open.ID, peerKey: peer.Key(), win: ackwindow.New()}
+	s := &sendState{id: open.ID, win: ackwindow.New()}
+	k := streamKey{peer.Key(), open.ID}
 	e.mu.Lock()
-	e.pushes[open.ID] = ps
-	e.senders[open.ID] = s
+	e.pushes[k] = ps
+	e.senders[k] = s
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
-		delete(e.pushes, open.ID)
-		delete(e.senders, open.ID)
+		delete(e.pushes, k)
+		delete(e.senders, k)
 		e.mu.Unlock()
 	}()
 	if err := peer.SendJSON(ctx, protocol.MsgStreamOpen, open); err != nil {
@@ -505,12 +557,13 @@ func (e *Endpoint) ServePush(ctx context.Context, peer Peer, open protocol.Strea
 		return
 	}
 	r := newRecvState(open.ID, peer)
+	k := streamKey{peer.Key(), open.ID}
 	e.mu.Lock()
-	e.recvs[open.ID] = r
+	e.recvs[k] = r
 	e.mu.Unlock()
 	cleanup := func() {
 		e.mu.Lock()
-		delete(e.recvs, open.ID)
+		delete(e.recvs, k)
 		e.mu.Unlock()
 	}
 	capBytes := maxBytes
@@ -528,19 +581,21 @@ func (e *Endpoint) ServePush(ctx context.Context, peer Peer, open protocol.Strea
 		return
 	}
 	done := consume(body)
-	_ = body.Close()
 	done.ID = open.ID
+	// The result goes first and stands for the stream's end: an abort sent for a stream
+	// the consumer left unread would reach the opener before it and hide why.
+	body.ended.Store(true)
 	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ackTimeout)
 	defer cancel()
 	_ = peer.SendJSON(dctx, protocol.MsgStreamDone, done)
+	_ = body.Close()
 }
 
 // --- Sender mechanics ---------------------------------------------------------------
 
 type sendState struct {
-	id      string
-	peerKey string
-	win     *ackwindow.Window
+	id  string
+	win *ackwindow.Window
 }
 
 type chunkWriter struct {
@@ -612,7 +667,6 @@ type frameItem struct {
 type recvState struct {
 	id       string
 	peer     Peer
-	peerKey  string
 	items    chan frameItem
 	dead     chan struct{}
 	once     sync.Once
@@ -622,11 +676,10 @@ type recvState struct {
 
 func newRecvState(id string, peer Peer) *recvState {
 	return &recvState{
-		id:      id,
-		peer:    peer,
-		peerKey: peer.Key(),
-		items:   make(chan frameItem, recvQueueCap),
-		dead:    make(chan struct{}),
+		id:    id,
+		peer:  peer,
+		items: make(chan frameItem, recvQueueCap),
+		dead:  make(chan struct{}),
 	}
 }
 
@@ -661,7 +714,7 @@ func (r *recvState) closeLocal(err error) {
 	r.fail(err)
 }
 
-func (r *recvState) startReader(ctx context.Context, enc protocol.TransferEncoding, maxDecoded int64, onCleanup func()) (io.ReadCloser, error) {
+func (r *recvState) startReader(ctx context.Context, enc protocol.TransferEncoding, maxDecoded int64, onCleanup func()) (*streamReadCloser, error) {
 	pr, pw := io.Pipe()
 	decCap := maxDecoded
 	if decCap <= 0 {
@@ -738,6 +791,9 @@ type streamReadCloser struct {
 	eofReached <-chan struct{}
 	exactZero  bool
 	closeOnce  sync.Once
+	// ended is set when the stream's end was told to the peer another way (a push's
+	// stream.done): Close then sends no abort.
+	ended atomic.Bool
 }
 
 func (s *streamReadCloser) Read(p []byte) (int, error) {
@@ -758,7 +814,9 @@ func (s *streamReadCloser) Close() error {
 		select {
 		case <-s.eofReached:
 		default:
-			sendAbort(s.peer, s.id, "receiver closed stream early")
+			if !s.ended.Load() {
+				sendAbort(s.peer, s.id, "receiver closed stream early")
+			}
 		}
 		s.cancel()
 		_ = s.pr.Close()
