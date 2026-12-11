@@ -625,10 +625,9 @@ The signed-off design (SYR-K2GAD) renders all three with one **spinner**
 (`web/src/shared/ActivitySpinner.tsx`, logic in `spinner-logic.ts`): the avatar
 fill is load (a slowly drifting gradient, light blue/teal → amber → red, heavy drifts
 faster): the machine's, except on a Queue session row, where it is the session's own
-("Session load" above). The ring around it is the activity. In Queue, the
-machine's OS mark sits to the left (with a multi-line tooltip showing hostname, agent, load
-level, active sessions, free memory and normalized free CPU) and the agent's mark sits inside the load
-circle (with a focused activity tooltip).
+("Session load" above). The ring around it is the activity. On a Work
+Pipeline session row the agent's mark sits inside the load circle (with a focused activity
+tooltip); the machine's OS mark is in its machine header's load avatar.
 
 | Ring state | Comes from | Ring |
 |---|---|---|
@@ -682,12 +681,27 @@ Used in Work's Work Pipeline (`views/work/pipeline-logic.ts`). The pane has Paus
 (icons, each asks first) beside its title, then one strip of 24-hour counts for all the work
 (Needs you, Active, Queued, Idle, Done), then one hierarchy: project > machine > agent row.
 A project is listed once, with its name and the orchestrator headline marked ✦; under it,
-each machine with work of the project (OS mark, load avatar, name, state) and that machine's
+each machine with work of the project and that machine's
 in-flight lines and done lines fading out over 5 minutes, then "N dormant", collapsed:
 its open sessions idle for 24 hours or longer with nothing running under them (out of the
 Idle count; one opens the line while it is the open session, and leaves it the moment it
 does anything; the rule reads only the time of its last activity, so a restart changes
 nothing); then the project's queue, collapsed. A machine with work in several projects is under each; External Agents holds
-observed sessions. The Fleet view is the one arranged by machine. Also used in
+observed sessions.
+
+A machine's header (`formatMachineSubtitle`, not a control) is a 30 px load avatar with the
+machine's OS mark in it (a monitor for an OS without a mark), its name, and under the name
+one line in the load's colour: the load level and percent and the free memory ("light 18% ·
+12 GiB free"; "76% CPU free" when the machine reports no memory total; "online" in muted
+text without a load score). A machine taking no new work says why first ("drained · light
+18% · …"): drained, the admission state (`admissionWord`), or the kind of policy rule
+refusing (`policyRefusalWord`, the words of Fleet's badge); without a load score that line
+is amber for a hold the hub or the policy set and muted for one the user set (drained,
+paused). A machine that is not online shows no load or memory, whatever its last heartbeat
+said: "offline", "starting" or "reconnecting" (the hub just woke from sleep), with a flat
+grey avatar. Rows no machine has are under "No machine yet" ("not placed yet"), and rows
+of a machine the fleet does not list under "Unknown machine" ("not reporting"), both with
+an empty monitor circle. The header's tooltip has the machine's name, load level, active
+sessions, free memory and free CPU (normalized over all cores). The Fleet view is the one arranged by machine. Also used in
 Fleet's machine rows and session cards, Observe tile headers, Plan cards, the session strip,
 the Work Pipeline's machine headers (load avatar) and the phone inbox and fleet.
