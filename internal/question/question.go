@@ -1019,7 +1019,10 @@ var ErrClosed = errors.New("this question is no longer open")
 // AnswerInput is an answer from the UI, an operator, or the orchestrator.
 type AnswerInput struct {
 	OptionID string `json:"option_id,omitempty"`
-	Text     string `json:"text,omitempty"`
+	// OptionIDs are the options picked of a question that takes any number of them (a
+	// prose "multi").
+	OptionIDs []string `json:"option_ids,omitempty"`
+	Text      string   `json:"text,omitempty"`
 }
 
 // findOption is q's option named by ref: its id, its label (any case) or its 1-based
@@ -1041,9 +1044,36 @@ func findOption(q store.Question, ref string) *store.QuestionOption {
 }
 
 // resolveAnswer is the answer in names for q (choice and text only): an option it has,
-// typed text where q takes it, or both.
+// typed text where q takes it, or both. A question that takes any number of its options
+// (a prose "multi") is answered with the options picked, kept in the question's order.
 func resolveAnswer(q store.Question, in AnswerInput) (*store.QuestionAnswer, error) {
 	a := &store.QuestionAnswer{Text: strings.TrimSpace(in.Text)}
+	picked := in.OptionIDs
+	if isMultiQuestion(q) && in.OptionID != "" {
+		picked = append([]string{in.OptionID}, picked...)
+	}
+	switch {
+	case len(picked) > 0 && !isMultiQuestion(q):
+		return nil, errors.New("this question takes one option")
+	case len(picked) > 0:
+		chosen := map[string]bool{}
+		for _, ref := range picked {
+			o := findOption(q, ref)
+			if o == nil {
+				return nil, fmt.Errorf("unknown option %q", ref)
+			}
+			chosen[o.ID] = true
+		}
+		var labels []string
+		for _, o := range q.Options {
+			if chosen[o.ID] {
+				a.OptionIDs = append(a.OptionIDs, o.ID)
+				labels = append(labels, o.Label)
+			}
+		}
+		a.Label = strings.Join(labels, "; ")
+		return a, nil
+	}
 	if in.OptionID != "" {
 		o := findOption(q, in.OptionID)
 		if o == nil {
@@ -1347,6 +1377,9 @@ func (s *Service) afterQuestionClosed(ctx context.Context, q store.Question) {
 // ended: cancelled (the user stopped the turn, the chat was deleted) or kept open as
 // abandoned (the engine restarted), with the answer delivered as a note later.
 func (s *Service) EndChatQuestions(ctx context.Context, chatID string, cancel bool, why string) {
+	s.mu.Lock()
+	s.forgetProseAwait("chat:" + chatID)
+	s.mu.Unlock()
 	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{ChatID: chatID, Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated}})
 	if err != nil {
 		return
@@ -1878,24 +1911,28 @@ type View struct {
 	TurnID string `json:"turn_id,omitempty"` // prose questions: turn that ended with the question
 	// ProseRule and ProseShape say how a prose question was read (ParseProseCategory):
 	// the detector rule that found it and the kind of answer it wants.
-	ProseRule      ProseRule               `json:"prose_rule,omitempty"`
-	ProseShape     ProseShape              `json:"prose_shape,omitempty"`
-	ChatSID        string                  `json:"chat_sid,omitempty"`
-	ChatTitle      string                  `json:"chat_title,omitempty"`
-	TaskSID        string                  `json:"task_sid,omitempty"`
-	TaskTitle      string                  `json:"task_title,omitempty"`
-	Observed       bool                    `json:"observed,omitzero"`         // true when attached to an unadopted observed external session
-	ObservedClient string                  `json:"observed_client,omitempty"` // client app for observed sessions (e.g. "vscode-agent-host")
-	AdoptEligible  bool                    `json:"adopt_eligible,omitzero"`   // true when the observed session's agent can be adopted into Syre
-	IssueID        string                  `json:"issue_id,omitempty"`
-	IssueSID       string                  `json:"issue_sid,omitempty"`
-	ProjectID      string                  `json:"project_id,omitempty"`
-	ProjectName    string                  `json:"project_name,omitempty"`
-	MachineName    string                  `json:"machine_name,omitempty"`
-	AccountLabel   string                  `json:"account_label,omitempty"`
-	Orchestrator   bool                    `json:"orchestrator,omitzero"` // asked by an orchestrator chat
-	GroupLabel     string                  `json:"group_label,omitempty"`
-	Messages       []store.QuestionMessage `json:"messages"`
+	ProseRule  ProseRule  `json:"prose_rule,omitempty"`
+	ProseShape ProseShape `json:"prose_shape,omitempty"`
+	// ProseStakes says how much rides on a prose question's answer; ProseShapeSource who
+	// gave it its shape (the detector's rules, the classifier, or both agreeing).
+	ProseStakes      ProseStakes             `json:"prose_stakes,omitempty"`
+	ProseShapeSource ProseShapeSource        `json:"prose_shape_source,omitempty"`
+	ChatSID          string                  `json:"chat_sid,omitempty"`
+	ChatTitle        string                  `json:"chat_title,omitempty"`
+	TaskSID          string                  `json:"task_sid,omitempty"`
+	TaskTitle        string                  `json:"task_title,omitempty"`
+	Observed         bool                    `json:"observed,omitzero"`         // true when attached to an unadopted observed external session
+	ObservedClient   string                  `json:"observed_client,omitempty"` // client app for observed sessions (e.g. "vscode-agent-host")
+	AdoptEligible    bool                    `json:"adopt_eligible,omitzero"`   // true when the observed session's agent can be adopted into Syre
+	IssueID          string                  `json:"issue_id,omitempty"`
+	IssueSID         string                  `json:"issue_sid,omitempty"`
+	ProjectID        string                  `json:"project_id,omitempty"`
+	ProjectName      string                  `json:"project_name,omitempty"`
+	MachineName      string                  `json:"machine_name,omitempty"`
+	AccountLabel     string                  `json:"account_label,omitempty"`
+	Orchestrator     bool                    `json:"orchestrator,omitzero"` // asked by an orchestrator chat
+	GroupLabel       string                  `json:"group_label,omitempty"`
+	Messages         []store.QuestionMessage `json:"messages"`
 	// ThreadAccountLabel/ThreadMachineName say where the side conversation runs.
 	ThreadAccountLabel string `json:"thread_account_label,omitempty"`
 	ThreadMachineName  string `json:"thread_machine_name,omitempty"`
@@ -1978,7 +2015,8 @@ func (s *Service) View(ctx context.Context, v *ViewContext, q store.Question, wi
 	v.Load(ctx)
 	out := View{Question: q, MachineName: v.workers[q.WorkerID], Messages: []store.QuestionMessage{}}
 	if q.Source == store.QuestionSourceProse {
-		out.ProseRule, out.ProseShape, _ = ParseProseCategory(q.Category)
+		r, _ := ParseProseCategory(q.Category)
+		out.ProseRule, out.ProseShape, out.ProseStakes, out.ProseShapeSource = r.Rule, r.Shape, r.Stakes, r.Source
 	}
 	out.AccountLabel = v.accountLabel(q.AccountID, q.Agent)
 	if cs := v.Chat(ctx, q.ChatID); cs != nil {

@@ -28,9 +28,11 @@ export function QuestionInsights(props: QuestionInsightsProps) {
   const app = useApp();
 
   const [metrics, setMetrics] = createSignal<QuestionMetrics | null>(null);
-  // The settings this panel edits; the rest (category routes, hard-to-reverse) stay
-  // as the hub has them, since a PUT keeps every field it leaves out.
-  const [settings, setSettings] = createSignal<Omit<QuestionSettings, 'category_routes' | 'auto_answer_hard_to_reverse'>>({
+  // The settings this panel edits; the rest (category routes, hard-to-reverse, which agent
+  // reads questions) stay as the hub has them, since a PUT keeps every field it leaves out.
+  const [settings, setSettings] = createSignal<
+    Omit<QuestionSettings, 'category_routes' | 'auto_answer_hard_to_reverse' | 'prose_classifier' | 'prose_classifier_agent'>
+  >({
     autonomy_level: 'manual',
     answer_source: 'recommendation',
     safety_valve_categories: ['risk', 'policy'],

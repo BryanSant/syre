@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { useApp } from '../../../core/app-context';
 import { displayId } from '../../../shared/DisplayId';
 import { Tooltip } from '../../../shared/Tooltip';
-import { askKindLabel, askerName, spokenDuration } from '../question-shape';
+import { ELEVATED_STAKES_HINT, askKindLabel, askerName, spokenDuration } from '../question-shape';
 import type { QuestionCardState } from './question-card-state';
 
 interface QuestionHeaderProps {
@@ -32,6 +32,12 @@ export function QuestionHeader(props: QuestionHeaderProps) {
         <span class="sy-sr-only">Kind of ask: </span>
         {askKindLabel(props.card.layout().kind)}
       </span>
+      <Show when={q().prose_stakes === 'elevated'}>
+        <span class="sy-q-chip" data-stakes="elevated" data-testid="question-stakes" title={ELEVATED_STAKES_HINT}>
+          <span aria-hidden="true">elevated</span>
+          <span class="sy-sr-only">{ELEVATED_STAKES_HINT}</span>
+        </span>
+      </Show>
       <span class="sy-q-meta-text">
         <span data-testid="question-asker">{askerName(q())}</span>
         <Show when={session()}>

@@ -28,6 +28,9 @@ const (
 	proseRuleRecommendation ProseRule = "recommendation"
 	// proseRuleNextStep: the closing statement names the next step and stops.
 	proseRuleNextStep ProseRule = "next_step"
+	// proseRuleClassifier: no rule matched; the classifier found the ask
+	// (prose_classify.go).
+	proseRuleClassifier ProseRule = "classifier"
 )
 
 // ProseShape is the kind of answer a prose question wants.
@@ -39,6 +42,9 @@ const (
 	ProseShapeConfirm ProseShape = "confirm"
 	// ProseShapeChoice: the closing tail lists alternatives: one option each.
 	ProseShapeChoice ProseShape = "choice"
+	// ProseShapeMulti: the closing tail lists items of which any number may be picked:
+	// one checkbox each. Only the classifier gives this shape.
+	ProseShapeMulti ProseShape = "multi"
 	// ProseShapeOpen: anything else: a typed answer, or "You decide" to hand it back.
 	ProseShapeOpen ProseShape = "open"
 )
@@ -58,8 +64,22 @@ type proseMatch struct {
 	// Recommendation is the agent's sentence a confirm's "Go ahead" agrees to, verbatim
 	// ("" when none is identifiable).
 	Recommendation string
-	// Options are a choice's alternatives.
+	// Options are a choice's alternatives, or a multi's items.
 	Options []proseOption
+	// Ask is the whole sentence that asks (Prompt is it cleaned and clipped) and Tail
+	// the closing tail it was found in: what the stakes are read from.
+	Ask, Tail string
+	// Source says who gave the match its shape; ModelStakes is the stakes the
+	// classifier named ("" when it was not asked), which can only raise the code's.
+	Source      ProseShapeSource
+	ModelStakes ProseStakes
+}
+
+// stakes is the stakes of the question m becomes: elevated when the code's reading of
+// the ask and its tail, or the classifier, says so. checkout is the directory the agent
+// works in ("" when unknown).
+func (m proseMatch) stakes(checkout string) ProseStakes {
+	return raiseProseStakes(proseMatchStakes(m.Ask, m, m.Tail, checkout), m.ModelStakes)
 }
 
 const (
@@ -372,7 +392,10 @@ func findProseCandidate(text string) (proseCandidate, bool) {
 // of answer it wants, and what a confirm agrees to or a choice chooses from.
 func shapeProseCandidate(c proseCandidate) proseMatch {
 	prompt := textutil.Clip(cleanPromptSentence(c.ask().raw), prosePromptMax)
-	m := proseMatch{Prompt: prompt, Context: proseContext(c.tail, prompt), Rule: c.rule, Shape: ProseShapeOpen}
+	m := proseMatch{
+		Prompt: prompt, Context: proseContext(c.tail, prompt), Rule: c.rule, Shape: ProseShapeOpen,
+		Ask: c.ask().raw, Tail: proseTailText(c.tail), Source: ProseSourceDeterministic,
+	}
 	switch opts := proseChoiceOptions(c); {
 	case len(opts) > 0:
 		m.Shape, m.Options = ProseShapeChoice, opts
@@ -483,7 +506,7 @@ func proseAsksYesNo(c proseCandidate) bool {
 		return proseAffirmCueRe.MatchString(c.ask().scrubbed)
 	case proseRuleQuestionMark:
 		return proseWantsGoAhead(c)
-	case proseRuleRecommendation, proseRuleNextStep:
+	case proseRuleRecommendation, proseRuleNextStep, proseRuleClassifier:
 	}
 	return false
 }
@@ -513,6 +536,7 @@ func proseWantsGoAhead(c proseCandidate) bool {
 				return true
 			}
 		}
+	case proseRuleClassifier:
 	}
 	return false
 }
@@ -529,7 +553,7 @@ func proseRecommendationOf(c proseCandidate) string {
 	switch c.rule {
 	case proseRuleRecommendation, proseRuleNextStep:
 		return quote(c.ask())
-	case proseRuleQuestionMark, proseRuleHandoffPhrase:
+	case proseRuleQuestionMark, proseRuleHandoffPhrase, proseRuleClassifier:
 	}
 	states := func(i int) bool {
 		s := c.sents[i].scrubbed
@@ -1021,16 +1045,21 @@ func hasLetter(s string) bool {
 	return false
 }
 
-// proseContext builds Context from the closing tail when it adds information beyond the
-// single extracted prompt sentence (e.g. option bullets or a trailing recommendation).
-func proseContext(tail []prosePara, prompt string) string {
+// proseTailText is the closing tail as text.
+func proseTailText(tail []prosePara) string {
 	parts := make([]string, 0, len(tail))
 	for _, p := range tail {
 		if p.raw != "" {
 			parts = append(parts, p.raw)
 		}
 	}
-	full := strings.TrimSpace(strings.Join(parts, "\n\n"))
+	return strings.TrimSpace(strings.Join(parts, "\n\n"))
+}
+
+// proseContext builds Context from the closing tail when it adds information beyond the
+// single extracted prompt sentence (e.g. option bullets or a trailing recommendation).
+func proseContext(tail []prosePara, prompt string) string {
+	full := proseTailText(tail)
 	if full == "" || textutil.Clip(cleanPromptSentence(full), prosePromptMax) == textutil.Clip(prompt, prosePromptMax) {
 		return ""
 	}

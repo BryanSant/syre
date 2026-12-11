@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/BryanSant/syre/internal/hubchat"
+	"github.com/BryanSant/syre/internal/oneshot"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/question/questionhttp"
@@ -26,6 +27,7 @@ func newQuestionService(h *Hub) *question.Service {
 		Orchestrators: questionOrchestrators{h},
 		Background:    hubBackground{h},
 		Observed:      questionObserved{h},
+		OneShot:       questionOneShot{h},
 		Lifetime:      h.ctx,
 		AskTimeout:    h.askTimeout,
 		KaShow:        h.kaShow,
@@ -83,6 +85,20 @@ func (c questionChats) Forget(chatID string) {
 		rt.mu.Unlock()
 		closeMCPServerSessions(srv)
 	}
+}
+
+// questionOneShot runs the question queue's one-shot model turns (the prose-question
+// classifier) as ephemeral agent chats.
+type questionOneShot struct{ h *Hub }
+
+// Run runs one turn on an account of t's agent, the preferred machine and account
+// first, with the account's cheapest model at its lowest effort.
+func (o questionOneShot) Run(ctx context.Context, t question.ClassifierTarget, system, user string) (oneshot.Result, error) {
+	workerID, acct, ok := o.h.resolveOneShotTarget(ctx, oneShotTarget{Agent: t.Agent, WorkerID: t.WorkerID, AccountID: t.AccountID})
+	if !ok {
+		return oneshot.Result{}, oneshot.ErrUnavailable
+	}
+	return o.h.runOneShotTurn(ctx, workerID, acct, system, user)
 }
 
 // questionRuntime is one chat's runtime.

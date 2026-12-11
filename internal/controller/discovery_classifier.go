@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -9,12 +10,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 
 	"github.com/BryanSant/syre/internal/gitutil"
 	"github.com/BryanSant/syre/internal/hubapi"
 	"github.com/BryanSant/syre/internal/ids"
+	"github.com/BryanSant/syre/internal/oneshot"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store"
@@ -31,11 +32,6 @@ type ephemeralChatPart struct {
 // Optional low-effort LLM classifier for multi-repo project grouping, human-readable
 // naming, and shared-repo disambiguation. Always read-only preview / confirm-before-apply,
 // with strict timeout, strict JSON parsing, and graceful fallback to deterministic output.
-
-const defaultClassifierTimeout = 20 * time.Second
-
-// errClassifierUnavailable indicates no agent/model is configured or online for classification.
-var errClassifierUnavailable = errors.New("no classifier agent or model is configured")
 
 // DiscoveryClassifierFunc runs a bounded single-turn classification prompt and returns
 // the raw assistant text along with the model and effort used.
@@ -193,18 +189,82 @@ func pickCheapestModelAndEffort(acct protocol.AgentAccount) (model, effort strin
 	return model, effort
 }
 
-// runEphemeralClassifierTurn runs a single tool-free turn on the default Orchestrator agent
-// using its cheapest model and lowest effort, then immediately discards the ephemeral session.
-func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, userPrompt string) (string, string, string, error) {
+// oneShotTarget is the agent a one-shot turn should run on: an agent CLI, and the machine
+// and account preferred for it.
+type oneShotTarget struct {
+	Agent     string
+	WorkerID  string
+	AccountID string
+}
+
+// resolveOneShotTarget is the connected machine and usable account a one-shot turn for t
+// runs on: the preferred account on the preferred machine, else another account of the
+// same agent there, else the same agent on another connected machine. Disabled agents
+// and accounts are never chosen; an exhausted account only when no other is left.
+func (h *Hub) resolveOneShotTarget(ctx context.Context, t oneShotTarget) (string, protocol.AgentAccount, bool) {
+	if t.Agent == "" {
+		return "", protocol.AgentAccount{}, false
+	}
+	workers, err := h.store.ListWorkers(ctx)
+	if err != nil {
+		return "", protocol.AgentAccount{}, false
+	}
+	slices.SortStableFunc(workers, func(a, b store.Worker) int {
+		return cmp.Compare(btoi(b.ID == t.WorkerID), btoi(a.ID == t.WorkerID))
+	})
+	idx, _ := h.loadProviderIndex(ctx)
+	for _, allowExhausted := range []bool{false, true} {
+		usable := func(a protocol.AgentAccount) bool {
+			return a.Agent == t.Agent && a.ChatUsable() && !idx.AccountDisabled(a.ID) && !idx.AgentBlocked(a.Agent) &&
+				(allowExhausted || !accountExhausted(a))
+		}
+		for _, w := range workers {
+			if !h.IsWorkerConnected(w.ID) {
+				continue
+			}
+			accts := filterAccounts(h.subscriptions.WorkerAccounts(ctx, w.ID), usable)
+			if len(accts) == 0 {
+				continue
+			}
+			if w.ID == t.WorkerID {
+				if at := slices.IndexFunc(accts, func(a protocol.AgentAccount) bool { return a.ID == t.AccountID }); at >= 0 {
+					return w.ID, accts[at], true
+				}
+			}
+			if a, ok := bestAccountTiered(accts); ok {
+				return w.ID, a, true
+			}
+		}
+	}
+	return "", protocol.AgentAccount{}, false
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// runEphemeralClassifierTurn runs a one-shot turn on the default Orchestrator agent.
+func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, userPrompt string) (oneshot.Result, error) {
 	workerID, acct, ok := h.defaultAgentTarget(ctx)
 	if !ok || workerID == "" {
-		return "", "", "", errClassifierUnavailable
+		return oneshot.Result{}, oneshot.ErrUnavailable
 	}
+	return h.runOneShotTurn(ctx, workerID, acct, systemPrompt, userPrompt)
+}
+
+// runOneShotTurn runs a single tool-free turn of acct on workerID with the account's
+// cheapest model at its lowest effort (Syre's choice, never the user's), in an ephemeral
+// chat that is never persisted and is discarded when the turn ends.
+func (h *Hub) runOneShotTurn(ctx context.Context, workerID string, acct protocol.AgentAccount, systemPrompt, userPrompt string) (oneshot.Result, error) {
 	wc := h.workerConnFor(workerID)
 	if wc == nil {
-		return "", "", "", errClassifierUnavailable
+		return oneshot.Result{}, oneshot.ErrUnavailable
 	}
 	model, effort := pickCheapestModelAndEffort(acct)
+	res := oneshot.Result{Model: model, Effort: effort}
 	chatID := "classify-" + ids.UUID()
 	ch := h.registerEphemeralChat(chatID)
 	defer func() {
@@ -221,20 +281,21 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 		AccountID: acct.ID,
 		Model:     model,
 		Effort:    effort,
-		// The prompt carries untrusted repo text: the account's least-privileged mode, never
-		// its default, so the turn cannot edit or run anything on its say-so.
+		// The prompt carries untrusted text (a repo's, an agent's message): the account's
+		// least-privileged mode, never its default, so the turn cannot edit or run anything
+		// on its say-so.
 		ApprovalMode: question.ReadOnlyMode(acct),
 		Cwd:          "~",
 		SystemPrompt: systemPrompt,
 	}
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatOpen, open) {
-		return "", model, effort, errors.New("failed to open classifier session on worker")
+		return res, errors.New("failed to open classifier session on worker")
 	}
 	if !h.sendWorkerJSON(wc, protocol.MsgAgentChatPrompt, protocol.AgentChatPrompt{
 		ChatID: chatID,
 		Text:   userPrompt,
 	}) {
-		return "", model, effort, errors.New("failed to send classifier prompt to worker")
+		return res, errors.New("failed to send classifier prompt to worker")
 	}
 
 	var deltaBuf strings.Builder
@@ -242,7 +303,7 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 	for {
 		select {
 		case <-ctx.Done():
-			return "", model, effort, ctx.Err()
+			return res, ctx.Err()
 		case ev := <-ch:
 			switch ev.Kind {
 			case protocol.EventMessageDelta:
@@ -258,13 +319,13 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 				if ev.Error != nil && strings.TrimSpace(ev.Error.Message) != "" {
 					msg = ev.Error.Message
 				}
-				return "", model, effort, errors.New(msg)
+				return res, errors.New(msg)
 			case protocol.EventTurnEnd:
-				out := strings.TrimSpace(fullMsg)
-				if out == "" {
-					out = strings.TrimSpace(deltaBuf.String())
+				res.Raw = strings.TrimSpace(fullMsg)
+				if res.Raw == "" {
+					res.Raw = strings.TrimSpace(deltaBuf.String())
 				}
-				return out, model, effort, nil
+				return res, nil
 			case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta,
 				protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 				protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
@@ -278,7 +339,7 @@ func (h *Hub) runEphemeralClassifierTurn(ctx context.Context, systemPrompt, user
 func (s *Server) runDiscoveryClassifier(ctx context.Context, systemPrompt, userPrompt string) (string, string, string, error) {
 	timeout := s.discoveryClassifierTimeout
 	if timeout <= 0 {
-		timeout = defaultClassifierTimeout
+		timeout = oneshot.DefaultTimeout
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -287,16 +348,18 @@ func (s *Server) runDiscoveryClassifier(ctx context.Context, systemPrompt, userP
 		return s.discoveryClassifier(cctx, systemPrompt, userPrompt)
 	}
 	// Prefer the Orchestrator's configured agent CLI (cheapest model + lowest effort).
-	if raw, model, effort, err := s.hub.runEphemeralClassifierTurn(cctx, systemPrompt, userPrompt); err == nil {
-		return raw, model, effort, nil
-	} else if !errors.Is(err, errClassifierUnavailable) {
+	res, err := s.hub.runEphemeralClassifierTurn(cctx, systemPrompt, userPrompt)
+	if err == nil {
+		return res.Raw, res.Model, res.Effort, nil
+	}
+	if !errors.Is(err, oneshot.ErrUnavailable) {
 		// Agent was available but failed/timed out; try API-key fallback only if configured.
 		if s.orch != nil {
 			if apiRaw, apiModel, ok, apiErr := s.orch.CompleteOneShot(cctx, systemPrompt, userPrompt); ok && apiErr == nil {
 				return apiRaw, apiModel, "low", nil
 			}
 		}
-		return "", model, effort, err
+		return "", res.Model, res.Effort, err
 	}
 	// Fallback to the optional API-key orchestrator provider if configured.
 	if s.orch != nil {
@@ -304,32 +367,10 @@ func (s *Server) runDiscoveryClassifier(ctx context.Context, systemPrompt, userP
 			return raw, model, "low", err
 		}
 	}
-	return "", "", "", errClassifierUnavailable
+	return "", "", "", oneshot.ErrUnavailable
 }
 
-// --- JSON extraction & deterministic fallbacks ----------------------------------------------
-
-func extractJSONObject(raw string) string {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return ""
-	}
-	if strings.HasPrefix(s, "```") {
-		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
-			s = s[nl+1:]
-		}
-		if end := strings.LastIndex(s, "```"); end >= 0 {
-			s = s[:end]
-		}
-		s = strings.TrimSpace(s)
-	}
-	start := strings.IndexByte(s, '{')
-	end := strings.LastIndexByte(s, '}')
-	if start >= 0 && end > start {
-		return strings.TrimSpace(s[start : end+1])
-	}
-	return s
-}
+// --- deterministic fallbacks -----------------------------------------------------------------
 
 func buildDeterministicGroups(proposals []DiscoveredRepoProposal, existingByLower map[string]store.Project) []ClassifiedProjectGroup {
 	byLower := map[string]int{}
@@ -492,7 +533,7 @@ func (s *Server) handleClassifyProjectDiscovery(w http.ResponseWriter, r *http.R
 }
 
 func parseClassifiedGroups(raw string, proposals []DiscoveredRepoProposal, existingByLower map[string]store.Project) ([]ClassifiedProjectGroup, error) {
-	cleaned := extractJSONObject(raw)
+	cleaned := oneshot.ExtractJSONObject(raw)
 	if cleaned == "" {
 		return nil, errors.New("classifier returned empty response")
 	}
@@ -715,7 +756,7 @@ func (s *Server) sharedRepoCandidates(ctx context.Context, candidateIDs []string
 // (ambiguous), or the deterministic fallback when the answer is invalid or names an
 // unknown project.
 func sharedRepoDecision(raw, model, effort string, candidates []sharedRepoCandidate) SharedRepoDisambiguateResponse {
-	cleaned := extractJSONObject(raw)
+	cleaned := oneshot.ExtractJSONObject(raw)
 	var parsed llmDisambiguateOutput
 	if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
 		return SharedRepoDisambiguateResponse{

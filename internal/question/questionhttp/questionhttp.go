@@ -2,7 +2,7 @@
 //
 //	GET  /api/questions?status=open|all&chat_id=   the fleet-wide queue (sorted)
 //	GET  /api/questions/{id}                       one question with its side conversation
-//	POST /api/questions/{id}/answer   {option_id?, text?}
+//	POST /api/questions/{id}/answer   {option_id?, option_ids?, text?}  option_ids for a question that takes several
 //	POST /api/questions/{id}/revert   {option_id?, text?}  revert checkout to decision checkpoint & re-run
 //	POST /api/questions/{id}/ask      {text}        "Discuss in a side chat" (side conversation)
 //	POST /api/questions/{id}/delegate               "Let the orchestrator decide"
@@ -11,7 +11,7 @@
 //	POST /api/questions/{id}/resume                 resume a held hub-side auto-delivery countdown
 //	POST /api/questions/{id}/snooze   {minutes}     (0 = unsnooze)
 //	POST /api/questions/{id}/dismiss                dismiss a prose, observed, or abandoned question ("not waiting on me")
-//	POST /api/questions/{id}/adopt-reply {option_id?, text?, force_stop?}  adopt an observed session and send the reply
+//	POST /api/questions/{id}/adopt-reply {option_id?, option_ids?, text?, force_stop?}  adopt an observed session and send the reply
 //	                                                (409 with {adopt} while its CLI is live, {error} otherwise)
 //	GET  /api/questions/metrics?days=7
 //	GET/PUT /api/questions/settings
@@ -310,6 +310,10 @@ type settingsPutRequest struct {
 	AutoDelegate                 []string          `json:"auto_delegate"`
 	DelegationGraceSeconds       *int              `json:"delegation_grace_seconds"`
 	AutoPermissionTimeoutSeconds *int              `json:"auto_permission_timeout_seconds"`
+	// ProseClassifier left out keeps the classifier's agent as it is; given, it is saved
+	// with ProseClassifierAgent (the agent of named_agent, empty otherwise).
+	ProseClassifier      question.ProseClassifierMode `json:"prose_classifier"`
+	ProseClassifierAgent string                       `json:"prose_classifier_agent"`
 }
 
 func (h *Handler) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -324,6 +328,9 @@ func (h *Handler) putSettings(w http.ResponseWriter, r *http.Request) {
 		SafetyValveCategories: raw.SafetyValveCategories,
 		CategoryRoutes:        raw.CategoryRoutes,
 		AutoDelegate:          raw.AutoDelegate,
+
+		ProseClassifier:      raw.ProseClassifier,
+		ProseClassifierAgent: raw.ProseClassifierAgent,
 	}
 	if raw.AutoAnswerHardToReverse != nil {
 		body.AutoAnswerHardToReverse = *raw.AutoAnswerHardToReverse

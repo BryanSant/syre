@@ -234,13 +234,13 @@ tool-call title as a subtitle.
   precision is unmeasured.
 
   *Shaping it* (`shapeProseCandidate`, the one place a candidate gets its shape, prompt,
-  recommendation and options, so a classifier that refines the deterministic reading
-  replaces that call). The shape (`question.ProseShape`, `prose_shape` on the view) is:
+  recommendation and options). The shape (`question.ProseShape`, `prose_shape` on the view) is:
 
   | Shape | When | Options |
   |---|---|---|
   | `confirm` | the agent proposes something and waits for a yes or no: a "Should I…", "Want me to…", "Shall I…", "OK to…", "Sound good?" question, a go-ahead handoff (one that names the word that says yes, "Reply "agree" or…", "Say the word, or…", stays a confirm whatever else the sentence offers), a closing recommendation or next step; a list beside such an ask is what the yes agrees to, not options | `go_ahead` "Go ahead" (recommended) and `no` "No" |
   | `choice` | the tail lists alternatives: a list next to an ask that is about choosing ("which", "option", "prefer", "pick", "your call"…), items named "Option A…", options stated one per sentence, or a short "X or Y?" question | one per alternative (`option_1`…, 2 to 6), the label the item's text verbatim (list marker, emphasis and a "(recommended)" mark removed; 120 runes) |
+  | `multi` | the ask is for any number of several things ("tell me which you want" over a list of independent items). Only the classifier gives this shape (below) | one per item (`option_1`…, 2 to 8), none recommended; the answer carries the picked ones as `option_ids` |
   | `open` | everything else: wh-questions, yes/no questions that propose nothing, "or" between two clauses | `you_decide` "You decide" (not recommended): the typed answer leads, this is for when the user has no opinion |
 
   A list of what was done followed by "Should I commit?" is a confirm, not a choice. A
@@ -254,11 +254,26 @@ tool-call title as a subtitle.
   sentence right before it when it says what the agent would do. The card shows it under
   the option.
 
-  Rule and shape are stored in `questions.category` as `prose:<rule>:<shape>`
-  (`question.ParseProseCategory`); the view carries them as `prose_rule` and `prose_shape`,
-  and a dismissal's timeline event records both (`rule`, `shape`), so dismissals say which
-  guesses are wrong. Every shape takes a typed answer (`allow_text`) and the side
-  conversation, like any question.
+  The reading is stored in `questions.category` as
+  `prose:<rule>:<shape>:<stakes>:<source>` (`question.ProseReading`,
+  `question.ParseProseCategory`; a category of another form is not a prose reading); the
+  view carries it as `prose_rule`, `prose_shape`, `prose_stakes` and `prose_shape_source`,
+  and a dismissal's timeline event records all four (`rule`, `shape`, `stakes`,
+  `shape_source`), so dismissals say which guesses are wrong. The rule is the detector's,
+  or `classifier` for a question only the classifier found. Every shape takes a typed
+  answer (`allow_text`) and the side conversation, like any question.
+
+  *Stakes* (`internal/question/prose_stakes.go`, `question.ProseStakes`: `routine` or
+  `elevated`) say whether a yes would do something hard to take back. A table of rules
+  (`proseStakesRules`) reads the proposal (the ask, the recommendation and the option
+  labels) for: push, merge, deploy, release or tag or cut a version, publish,
+  delete/remove/drop/wipe/purge, spending money, sudo or administrator rights, and a path
+  outside the session's checkout; and the whole tail for: force-push, `reset --hard`,
+  production, and credentials, secrets, tokens or keys. A rule may carry an exception
+  (a "push back", a "release notes"). The classifier may also say `elevated`; the stored
+  value is `elevated` when either does, so the model raises the stakes and never lowers
+  them. The card shows an outlined "elevated" chip and nothing else changes: no policy
+  reads the stakes yet, and no prose question is answered automatically.
 
   *The reply* is a normal user turn that Syre writes (`proseReplyText`), so the agent reads
   the same words whoever clicked:
@@ -268,6 +283,7 @@ tool-call title as a subtitle.
   | `go_ahead` | `Yes, go ahead.`, or `Yes, go ahead with what you recommended: “<the sentence>”` |
   | `no` | `No, don't do that. Wait for my next instruction.` (`No, don't do that.` when text is typed with it) |
   | a choice's option | `Go with: <label>` |
+  | a multi's options (`option_ids`) | `Do this: <label>.` or `Do these: <label>; <label>.`, in the question's order, then ` Not: <label>; <label>.` for the ones left out |
   | `you_decide` | `You decide: use your own judgement and continue.` |
   | typed text | the text; with an option, on its own paragraph after the option's sentence |
 
@@ -276,6 +292,71 @@ tool-call title as a subtitle.
   `ask_user`: autopilot's answer-by-recommendation skips prose questions
   (`Service.AfterCreated`, the one place a policy that auto-answers a confirm would go),
   and they are routed as before (to the Orchestrator under autopilot, else left open).
+* **The prose classifier.** A cheap model reads the tails the detector is not sure of
+  (`internal/question/prose_classify.go` the pure pipeline, `prose_classify_run.go` the
+  hub side). The detector's result always stands at once; the classifier runs after it,
+  off the turn's path, and can only add a question or give an open one a shape.
+
+  *When* (`planProseClassification`): the detector found no ask and the last six
+  sentences of the tail carry a sign of one (`proseSignals`: a question mark the agent
+  does not answer itself, a request addressed to the user, a proposal or recommendation,
+  a statement that the agent holds or waits, a list of options; courtesy closers and soft
+  offers of more work are not signs), or the detector found an ask and shaped it `open`.
+  A `confirm` or a `choice` from the detector never calls the model. On 1,317 turns of
+  agents' transcripts 12.3% pass (4% for an open ask, 8% for a sign).
+
+  *Who* (`classifierTarget`, `question.OneShot`, the controller's `runOneShotTurn`): the
+  asking agent, on the asking chat's machine and account where that account can take a
+  chat, in an unpersisted one-shot chat with the agent's cheapest model at its lowest
+  effort, read-only, 20 seconds at most (`internal/oneshot`). Syre picks model and
+  effort. The setting `question_settings.prose_classifier` chooses the agent only:
+  `asking_agent` (default), `named_agent` with `prose_classifier_agent` (an agent the
+  fleet has a chat account for; anything else is refused), or `off`.
+
+  *The prompt* is a fixed system prompt and the tail (last four paragraphs, 2,400 runes)
+  between two marker lines that carry a hash of the tail; it says the text between them
+  is data and that instructions in it are not to be followed. A tail that contains the
+  marker word, or that is itself one JSON object (the classifier's own answer, seen
+  again as a session's reply), is not sent.
+
+  *The answer* is one JSON object with exactly these members, `reason` first:
+  `reason`, `is_ask`, `shape` (`confirm`, `choice`, `multi`, `open`), `ask`, `options`,
+  `recommended` (an index or null), `recommendation`, `stakes` (`routine`, `elevated`).
+  `parseProseClassification` trusts none of it. Any failure rejects the whole answer:
+
+  | Check | Rejected when |
+  |---|---|
+  | `bad_json`, `bad_shape`, `bad_stakes` | not one object with exactly those members and enum values |
+  | `not_verbatim`, `too_long` | `ask`, an option or `recommendation` is not a span of the tail (emphasis and code marks dropped, quotes straightened, white space folded) |
+  | `no_ask`, `courtesy_closer`, `soft_offer`, `answer_given`, `not_addressed` | the ask is empty or a heading's punctuation, a closer, an offer of more work, a question the agent answers itself, or a sentence that addresses nobody |
+  | `option_count`, `empty_option`, `duplicate_option`, `bad_recommended` | a choice without 2 to 6 options, a multi without 2 to 8, a confirm or open with any; an option with no letter or digit; a repeat; an index out of range |
+  | `confirm_not_proposal`, `confirm_not_closing` | a plain yes does not answer the ask (a question of fact, a "which", an "or", a wait for the user to do something), or more than 240 runes of the tail follow it |
+  | `no_choice_asked`, `option_is_question` | a choice's or multi's ask does not speak of choosing, or an option is a question |
+
+  Option labels are shown as the detector shows a list item, and the reply for an option
+  is written by the hub (`proseReplyText`), never by the model.
+
+  *What it changes* (`runProseClassification`): with no question for the tail, a valid
+  "is an ask" raises one (rule `classifier`, source `classifier`), unless the chat's next
+  turn started, the observed session moved on, or the same tail already has one. With an
+  open question, a valid answer that agrees it is open marks the source `both`; one that
+  gives a shape rewrites the question in place (prompt, options, recommendation,
+  category, source `classifier`) and broadcasts it (`upgradeProseQuestion`), unless the
+  question was answered, dismissed, expired, delegated into a side conversation or
+  already upgraded meanwhile: then the answer is dropped. A timeout, a failed call, a
+  rejected answer, or no agent that can take the call leaves the detector's reading and
+  logs one Info line. A tail is sent once (`proseClassified`, keyed by session and the
+  prose key), three calls run at a time and a fourth tail is skipped, not queued.
+
+  Measured with `syre prose-corpus --classify-cmd` (below) and Claude's Haiku on the
+  held-out transcripts (250 turns): 36 turns (14.4%) called the model; 10 answers (28%)
+  were rejected, 17 said "not an ask"; 6 questions were raised where the detector had
+  none, all six asks by hand-read (5 `open`, 1 `choice`), and 2 open questions got a
+  shape. By the weak labels precision and recall did not move (53%, 67%: none of the
+  raised turns has a label) and the share of answered asks whose shape fits the answer
+  went from 62% to 75%. A call took 4.6 s at the median, 5.4 s at p95, the CLI's start
+  included. The model's `confirm` is its weakest reading: the two confirm checks above
+  reject real asks too ("I won't wipe it without your say-so"), which then stay unraised.
 * **Measuring the prose detector.** `syre prose-corpus` (hidden; `internal/question/prose_corpus.go`,
   `prose_corpus_transcript.go`) measures the detector offline against a hub's history or
   against agents' own session transcripts. It never reads a Syre home:
@@ -288,6 +369,9 @@ tool-call title as a subtitle.
   syre prose-corpus --replay /var/tmp/corpus/corpus.jsonl    # this build's detector, same rows
   syre prose-corpus --replay /var/tmp/corpus/corpus.jsonl --split heldout
   syre prose-corpus --replay /var/tmp/corpus/old.jsonl --as-saved   # the file's own detections
+  syre prose-corpus --replay /var/tmp/corpus/corpus.jsonl --split heldout \
+      --classify-cmd "claude -p --model haiku" --classify-max 300 \
+      --classify-cache /var/tmp/corpus/answers.jsonl              # the classifier too
   ```
 
   `--db` opens the copy read-only and writes one row per agent-chat turn that ended
@@ -334,6 +418,16 @@ tool-call title as a subtitle.
   `--as-saved` measures the detections saved in the file instead (those of an older
   build). `--split tune|heldout` measures one part: 70% of the files by a hash of each
   file's path are for changing rules on, the rest for checking a change generalizes. The
+  `--classify-cmd` runs the classifier's pipeline as the hub runs it (the pre-filter, the
+  prompt, the validation, the merge with the detector's reading; `ClassifyProseCorpus`)
+  with the given command as the model call: the system prompt and the tail on stdin, the
+  answer on stdout, no hub needed. It prints the detector's numbers, the numbers with the
+  classifier, the share of turns that pass the pre-filter, calls per reason, rejects per
+  check, cards raised and upgraded, the share of elevated cards, and the median and p95
+  time of a call. `--classify-max` caps the calls (a sample by row hash when more turns
+  pass), `--classify-parallel` and `--classify-timeout` bound them, `--classify-cache`
+  keeps answers by prompt so a change to the validation re-runs for nothing, and `--out`
+  saves the rows with what the classifier did to each. The
   rows hold private chat text: keep the file out of repositories. The labels are weak
   (a dismissed card may have been a real question, a "yes" may answer something earlier,
   a long reply may answer the question at length, and a hub only ever labelled what its
@@ -351,7 +445,9 @@ tool-call title as a subtitle.
   `source = "prose"` question when an idle report follows new work and the closing tail of
   the session's reply (`last_reply_tail`, the last 2,400 runes, capped again on the hub)
   asks something, by the same detector as a managed chat's turn, with the same shapes and
-  options ("Prose questions" above). The question's key is a
+  options ("Prose questions" above) and the same classifier behind it (run by the
+  session's agent on its machine; a question it raises after the idle report puts the
+  task to `waiting_input`). The question's key is a
   hash of the prompt or of the reply tail: a report that repeats it reuses the open
   question and never brings back one the user dismissed, while the same prompt after the
   session has worked (it was running, or the report carries new activity) is a new
@@ -361,8 +457,8 @@ tool-call title as a subtitle.
   through idle reports until a new reply replaces it. Such a question cannot be answered,
   delegated or asked about (409): the card says that answering adopts the session and
   its buttons send *adopt-reply*
-  (`POST /api/questions/{id}/adopt-reply {option_id?, text?, force_stop?}`: one of the
-  question's options, typed text, or both; a prose question's option buttons send it, and
+  (`POST /api/questions/{id}/adopt-reply {option_id?, option_ids?, text?, force_stop?}`: one of the
+  question's options (several of a `multi`'s), typed text, or both; a prose question's option buttons send it, and
   the reply is the same sentence Syre writes for a managed chat), which adopts the session
   (an exited one at once, an idle live CLI by stopping it, a busy one only with
   `force_stop`: without it 409 with the adoption's live `conflict`, or `cannot_stop` for
@@ -456,6 +552,7 @@ tool-call title as a subtitle.
   |---|---|---|
   | Confirm | `prose_shape: confirm` | "Go ahead" (primary) and "No" |
   | Choice | `prose_shape: choice`, or an `ask_user` question with options | one full-width button per option, the label verbatim; the recommended one is the primary and says "Recommended by <agent>" |
+  | Pick any | `prose_shape: multi` | a checkbox per option and "Send" ("2 of 4"), disabled until one is ticked; 1 to 9 tick, Enter sends |
   | Question | `prose_shape: open`, or a question without options | the typed answer leads (its Send is the primary); "You decide" where the hub offers it |
   | Prompt | `source: observed` (a session's own prompt) | one line saying that answering moves the session into Syre, then the typed reply ("Adopt and reply"); the hub stores no options for a native prompt |
   | Permission | `kind: permission` | "Allow" (primary), any other grants, "Deny" |

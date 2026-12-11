@@ -30,7 +30,8 @@ export interface QuestionCardProps {
   layout?: 'detail' | 'inline';
   /**
    * The card answers to the keyboard and shows the keys: Enter the primary action, N the
-   * option that says no, D the side chat, 1–9 a choice's options, O the orchestrator.
+   * option that says no, D the side chat, 1–9 a choice's options (a multi: 1–9 tick and
+   * untick its items, Enter sends the ones ticked), O the orchestrator.
    * Never while typing in a field. For the one card the Decisions dialog shows.
    */
   shortcuts?: boolean;

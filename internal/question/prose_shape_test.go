@@ -56,7 +56,7 @@ func TestProseFixtures(t *testing.T) {
 // allowed, and a category that reads back as its rule and shape.
 func TestProseQuestionOptions(t *testing.T) {
 	t.Parallel()
-	confirm := proseQuestion(proseMatch{Prompt: "Sound good?", Rule: proseRuleQuestionMark, Shape: ProseShapeConfirm, Recommendation: "I'd rename the package."})
+	confirm := proseQuestion(proseMatch{Prompt: "Sound good?", Rule: proseRuleQuestionMark, Shape: ProseShapeConfirm, Recommendation: "I'd rename the package.", Source: ProseSourceDeterministic}, "")
 	if len(confirm.Options) != 2 || confirm.Options[0].ID != proseOptionGoAhead || confirm.Options[1].ID != proseOptionNo {
 		t.Fatalf("confirm options = %+v", confirm.Options)
 	}
@@ -64,11 +64,11 @@ func TestProseQuestionOptions(t *testing.T) {
 		t.Errorf("go ahead = %+v, recommendation %q", o, confirm.Recommendation)
 	}
 	choice := proseQuestion(proseMatch{Prompt: "Which?", Rule: proseRuleHandoffPhrase, Shape: ProseShapeChoice,
-		Options: []proseOption{{Label: "Retry the dial"}, {Label: "Replace the fake clock", Recommended: true}}})
+		Options: []proseOption{{Label: "Retry the dial"}, {Label: "Replace the fake clock", Recommended: true}}, Source: ProseSourceDeterministic}, "")
 	if len(choice.Options) != 2 || choice.Options[1].ID != "option_2" || !choice.Options[1].Recommended || choice.Options[0].Recommended || choice.Recommendation != "option_2" {
 		t.Errorf("choice options = %+v, recommendation %q", choice.Options, choice.Recommendation)
 	}
-	open := proseQuestion(proseMatch{Prompt: "Which database?", Rule: proseRuleQuestionMark, Shape: ProseShapeOpen})
+	open := proseQuestion(proseMatch{Prompt: "Which database?", Rule: proseRuleQuestionMark, Shape: ProseShapeOpen, Source: ProseSourceDeterministic}, "")
 	if len(open.Options) != 1 || open.Options[0].ID != proseOptionYouDecide || open.Options[0].Label != "You decide" || open.Options[0].Recommended || open.Recommendation != "" {
 		t.Errorf("open options = %+v, recommendation %q", open.Options, open.Recommendation)
 	}
@@ -77,12 +77,14 @@ func TestProseQuestionOptions(t *testing.T) {
 			t.Errorf("%s: allow_text %v source %s", q.Category, q.AllowText, q.Source)
 		}
 	}
-	rule, shape, ok := ParseProseCategory(choice.Category)
-	if !ok || rule != proseRuleHandoffPhrase || shape != ProseShapeChoice {
-		t.Errorf("ParseProseCategory(%q) = %s, %s, %v", choice.Category, rule, shape, ok)
+	want := ProseReading{Rule: proseRuleHandoffPhrase, Shape: ProseShapeChoice, Stakes: ProseStakesRoutine, Source: ProseSourceDeterministic}
+	if r, ok := ParseProseCategory(choice.Category); !ok || r != want || choice.Category != "prose:handoff_phrase:choice:routine:deterministic" {
+		t.Errorf("ParseProseCategory(%q) = %+v, %v", choice.Category, r, ok)
 	}
-	for _, c := range []string{"", "observed", "prose:", "prose:question_mark", "prose:question_mark:maybe", "prose:hunch:open"} {
-		if _, _, ok := ParseProseCategory(c); ok {
+	for _, c := range []string{"", "observed", "prose:", "prose:question_mark", "prose:question_mark:confirm", "prose:question_mark:maybe:routine:deterministic",
+		"prose:hunch:open:routine:deterministic", "prose:question_mark:open:dire:deterministic", "prose:question_mark:open:routine:oracle",
+		"prose:question_mark:open:routine:deterministic:more"} {
+		if _, ok := ParseProseCategory(c); ok {
 			t.Errorf("ParseProseCategory(%q) is a prose category", c)
 		}
 	}
@@ -95,10 +97,12 @@ func TestProseQuestionOptions(t *testing.T) {
 // typed text, or both.
 func TestProseReplyText(t *testing.T) {
 	t.Parallel()
-	withRec := proseQuestion(proseMatch{Shape: ProseShapeConfirm, Rule: proseRuleRecommendation, Recommendation: "I recommend we move the cache first."})
-	plain := proseQuestion(proseMatch{Shape: ProseShapeConfirm, Rule: proseRuleQuestionMark})
-	choice := proseQuestion(proseMatch{Shape: ProseShapeChoice, Rule: proseRuleQuestionMark, Options: []proseOption{{Label: "Option A: fast"}, {Label: "Option B: thorough"}}})
-	open := proseQuestion(proseMatch{Shape: ProseShapeOpen, Rule: proseRuleQuestionMark})
+	withRec := proseQuestion(proseMatch{Shape: ProseShapeConfirm, Rule: proseRuleRecommendation, Recommendation: "I recommend we move the cache first.", Source: ProseSourceDeterministic}, "")
+	plain := proseQuestion(proseMatch{Shape: ProseShapeConfirm, Rule: proseRuleQuestionMark, Source: ProseSourceDeterministic}, "")
+	choice := proseQuestion(proseMatch{Shape: ProseShapeChoice, Rule: proseRuleQuestionMark, Options: []proseOption{{Label: "Option A: fast"}, {Label: "Option B: thorough"}}, Source: ProseSourceDeterministic}, "")
+	multi := proseQuestion(proseMatch{Shape: ProseShapeMulti, Rule: proseRuleClassifier, Source: ProseSourceClassifier,
+		Options: []proseOption{{Label: "Fix the flaky test."}, {Label: "Update the docs", Recommended: true}, {Label: "Bump the linter"}}}, "")
+	open := proseQuestion(proseMatch{Shape: ProseShapeOpen, Rule: proseRuleQuestionMark, Source: ProseSourceDeterministic}, "")
 	cases := []struct {
 		name string
 		q    store.Question
@@ -116,6 +120,11 @@ func TestProseReplyText(t *testing.T) {
 		{"typed text on an open question", open, AnswerInput{Text: "Use the staging database."}, "Use the staging database."},
 		{"you decide", open, AnswerInput{OptionID: proseOptionYouDecide}, "You decide: use your own judgement and continue."},
 		{"you decide with a note", open, AnswerInput{OptionID: proseOptionYouDecide, Text: "Keep it short."}, "You decide: use your own judgement and continue.\n\nKeep it short."},
+		{"a multi's picks, in the question's order", multi, AnswerInput{OptionIDs: []string{"option_3", "option_1"}}, "Do these: Fix the flaky test; Bump the linter. Not: Update the docs."},
+		{"one pick of a multi, with a note", multi, AnswerInput{OptionIDs: []string{"option_2"}, Text: "after lunch"}, "Do this: Update the docs. Not: Fix the flaky test; Bump the linter.\n\nafter lunch"},
+		{"every item of a multi", multi, AnswerInput{OptionIDs: []string{"1", "2", "3"}}, "Do these: Fix the flaky test; Update the docs; Bump the linter."},
+		{"a multi answered through option_id", multi, AnswerInput{OptionID: "option_1"}, "Do this: Fix the flaky test. Not: Update the docs; Bump the linter."},
+		{"typed text on a multi", multi, AnswerInput{Text: "None of them yet."}, "None of them yet."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -129,6 +138,27 @@ func TestProseReplyText(t *testing.T) {
 				t.Errorf("reply = %q, want %q", got, c.want)
 			}
 		})
+	}
+	// A multi stores what was picked, in the question's order, and no single option;
+	// its marked item is a hint, not the question's recommendation.
+	if a, err := resolveAnswer(multi, AnswerInput{OptionIDs: []string{"option_3", "option_1", "option_3"}}); err != nil ||
+		!slices.Equal(a.OptionIDs, []string{"option_1", "option_3"}) || a.OptionID != "" || a.Label != "Fix the flaky test.; Bump the linter" {
+		t.Errorf("multi answer = %+v, %v", a, err)
+	}
+	if multi.Recommendation != "" || !multi.Options[1].Recommended || len(multi.Options) != 3 || !multi.AllowText {
+		t.Errorf("multi question = %+v", multi)
+	}
+	for name, in := range map[string]AnswerInput{
+		"several options of a choice": {OptionIDs: []string{"option_1", "option_2"}},
+		"an option a multi lacks":     {OptionIDs: []string{"option_9"}},
+	} {
+		q := choice
+		if name == "an option a multi lacks" {
+			q = multi
+		}
+		if _, err := resolveAnswer(q, in); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 	q := plain
 	q.Answer = &store.QuestionAnswer{OptionID: proseOptionGoAhead, Label: "Go ahead", Summary: "The agent confirmed the tests cover it."}

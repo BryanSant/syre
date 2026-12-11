@@ -86,6 +86,16 @@ describe('MobileInbox (wired to full AppContainer)', () => {
     app.questions.apply(confirm('a', 4));
     app.questions.apply(confirm('b', 9, { project_name: 'kanartist' }));
     app.questions.apply(confirm('c', 1, { observed: true, adopt_eligible: true, chat_id: '', task_id: 't-c' }));
+    app.questions.apply(
+      confirm('m', 2, {
+        prose_shape: 'multi',
+        prose_stakes: 'elevated',
+        options: [
+          { id: 'option_1', label: 'Tag the release' },
+          { id: 'option_2', label: 'Publish the notes' },
+        ],
+      }),
+    );
     flush();
 
     const { unmount } = render(() => (
@@ -100,9 +110,14 @@ describe('MobileInbox (wired to full AppContainer)', () => {
       'Outside Syre',
     ]);
     const rows = screen.getAllByTestId('decision-item');
-    expect(rows.map((el) => el.getAttribute('data-question'))).toEqual(['sb', 'sa', 'sc']);
+    expect(rows.map((el) => el.getAttribute('data-question'))).toEqual(['sb', 'sa', 'sm', 'sc']);
     expect(rows[1]).toHaveTextContent('Claude · desk · waiting 4m');
     expect(rows[1]).toHaveTextContent('confirm');
+    expect(rows[1].querySelector('[data-testid="decision-stakes-badge"]')).toBeNull();
+    // A multi: named "pick any", marked when a yes is not routine, and not one of the confirms.
+    expect(rows[2]).toHaveTextContent('pick any');
+    expect(rows[2].querySelector('[data-testid="decision-stakes-badge"]')).toHaveTextContent('elevated');
+    expect(rows[2]).toHaveAccessibleName(/^Pick any .*Elevated stakes: a yes could publish, delete or spend something\.$/);
     expect(screen.getByTestId('mobile-batch-open')).toHaveTextContent('Go ahead on all 2 confirms…');
 
     fireEvent.click(screen.getByTestId('mobile-batch-open'));

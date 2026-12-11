@@ -77,7 +77,8 @@
   background: var(--sy-blue-soft);
   color: var(--sy-blue);
 }
-.sy-q-chip[data-kind='choice'] {
+.sy-q-chip[data-kind='choice'],
+.sy-q-chip[data-kind='multi'] {
   background: var(--sy-violet-soft);
   color: var(--sy-violet);
 }
@@ -85,6 +86,15 @@
 .sy-q-chip[data-kind='attention'] {
   background: var(--sy-amber-soft);
   color: var(--sy-amber-fg);
+}
+/* What a yes could do, beside the kind: quieter than the kind, an outline only. */
+.sy-q-chip[data-stakes='elevated'] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--sy-amber-border);
+  color: var(--sy-amber-fg);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .sy-q-chip[data-kind='alert'] {
   background: var(--sy-red-soft);
@@ -295,6 +305,55 @@
   opacity: 0.72;
 }
 
+/* A multi's item: a checkbox and its label as the agent wrote it, the whole row the target. */
+.sy-q-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sy-q-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: var(--sy-radius-md);
+  font-size: calc(var(--sy-fs) * 13.5);
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color var(--sy-dur-fast) var(--sy-ease-out);
+}
+.sy-q-check:hover:not([data-disabled]),
+.sy-q-check:has(.sy-q-check-box:checked) {
+  background: var(--sy-raised);
+}
+.sy-q-check:has(.sy-q-check-box:focus-visible) {
+  box-shadow: 0 0 0 2px var(--sy-surface-2), 0 0 0 4px var(--sy-blue);
+}
+.sy-q-check[data-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+.sy-q-check-box {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--sy-blue);
+  cursor: inherit;
+}
+.sy-q-check-box:focus-visible {
+  outline: none;
+}
+/* How many are ticked, on Send. */
+.sy-q-count {
+  font-size: calc(var(--sy-fs) * 12);
+  font-weight: 500;
+  opacity: 0.8;
+}
+
 /* A key hint on a button or beside a link. */
 .sy-q-key {
   flex: none;
@@ -427,6 +486,16 @@
   .sy-q[data-layout='detail'] .sy-q-option {
     justify-content: flex-start;
     min-height: 52px;
+  }
+  .sy-q[data-layout='detail'] .sy-q-check {
+    min-height: 52px;
+    padding-block: 14px;
+    font-size: 15px;
+  }
+  .sy-q[data-layout='detail'] .sy-q-check-box {
+    width: 20px;
+    height: 20px;
+    margin-top: 0;
   }
   .sy-q[data-layout='detail'] .sy-q-field {
     height: 48px;

@@ -343,7 +343,7 @@ func TestObservedAdoptAndReplyFlowAndConflict(t *testing.T) {
 
 	// The reply asks for a go-ahead: the question offers it as an option, and an option
 	// the question does not have is refused before the session is touched.
-	if len(q.Options) != 2 || q.Options[0].ID != "go_ahead" || q.Options[1].ID != "no" || q.Category != "prose:question_mark:confirm" {
+	if len(q.Options) != 2 || q.Options[0].ID != "go_ahead" || q.Options[1].ID != "no" || q.Category != "prose:question_mark:confirm:elevated:deterministic" {
 		t.Fatalf("observed confirm: category %q options %+v", q.Category, q.Options)
 	}
 	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q.ID+"/adopt-reply", map[string]any{"option_id": "option_9", "force_stop": true}); code != http.StatusBadRequest || sawForceStop.Load() {

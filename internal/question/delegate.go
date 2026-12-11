@@ -37,6 +37,8 @@ const (
 	settingQuestionAutoPermTimeout         = "question_auto_permission_timeout"     // seconds: 0, 10, 30, 60, 90, 120, 300
 	settingQuestionCategoryRoutes          = "question_category_routes"             // JSON map[category]route
 	settingQuestionAutoAnswerHardToReverse = "question_auto_answer_hard_to_reverse" // "true" | "false"
+	settingQuestionProseClassifier         = "question_prose_classifier"            // asking_agent | named_agent | off
+	settingQuestionProseClassifierAgent    = "question_prose_classifier_agent"      // the agent of named_agent
 )
 
 // Decision route targets for tiered question routing (docs/design/autopilot-plan.md §3.2).
@@ -118,6 +120,26 @@ type Settings struct {
 	// count down before auto-approving with allow_once. 0 disables auto-approval (Off).
 	// Valid presets: 0, 10, 30, 60, 90 (default), 120, 300.
 	AutoPermissionTimeoutSeconds int `json:"auto_permission_timeout_seconds"`
+	// ProseClassifier is which agent reads the closing tails the prose-question detector
+	// is unsure of: the agent that asked (default), one named agent, or none. Syre picks
+	// that agent's cheapest model at its lowest effort.
+	ProseClassifier ProseClassifierMode `json:"prose_classifier"`
+	// ProseClassifierAgent is the agent of ProseClassifierNamedAgent ("claude", "codex",
+	// …): one the fleet has a chat account for. Empty in the other modes.
+	ProseClassifierAgent string `json:"prose_classifier_agent"`
+}
+
+// classifierAgents are the agents that can classify: those the fleet has an account
+// for that takes chats, sorted.
+func (s *Service) classifierAgents(ctx context.Context) []string {
+	var out []string
+	for _, a := range s.accounts.Fleet(ctx) {
+		if a.ChatSupported && a.Agent != "" && !slices.Contains(out, a.Agent) {
+			out = append(out, a.Agent)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (s *Service) Settings(ctx context.Context) Settings {
@@ -130,8 +152,17 @@ func (s *Service) Settings(ctx context.Context) Settings {
 		AutoDelegate:                 []string{},
 		DelegationGraceSeconds:       int(defaultDelegationGrace / time.Second),
 		AutoPermissionTimeoutSeconds: DefaultAutoPermissionTimeoutSeconds,
+		ProseClassifier:              ProseClassifierAskingAgent,
 	}
 	saved, _ := s.store.GetAllSettings(ctx)
+	switch mode := ProseClassifierMode(saved[settingQuestionProseClassifier]); mode {
+	case ProseClassifierAskingAgent, ProseClassifierOff:
+		out.ProseClassifier = mode
+	case ProseClassifierNamedAgent:
+		if agent := saved[settingQuestionProseClassifierAgent]; agent != "" {
+			out.ProseClassifier, out.ProseClassifierAgent = mode, agent
+		}
+	}
 	if lvl := store.NormalizeQuestionAutonomy(saved[settingQuestionAutonomyLevel]); lvl != "" && store.ValidQuestionAutonomy(lvl) {
 		out.AutonomyLevel = lvl
 	}
@@ -239,7 +270,25 @@ func (s *Service) SaveSettings(ctx context.Context, in Settings) (Settings, erro
 	if !ValidAutoPermissionTimeout(in.AutoPermissionTimeoutSeconds) {
 		return in, errors.New("auto_permission_timeout_seconds must be one of 0, 10, 30, 60, 90, 120, 300")
 	}
+	classifier, classifierAgent := in.ProseClassifier, ""
+	switch classifier {
+	case "":
+		classifier, classifierAgent = cur.ProseClassifier, cur.ProseClassifierAgent
+	case ProseClassifierAskingAgent, ProseClassifierOff:
+		if strings.TrimSpace(in.ProseClassifierAgent) != "" {
+			return in, errors.New("prose_classifier_agent goes with prose_classifier named_agent only")
+		}
+	case ProseClassifierNamedAgent:
+		classifierAgent = strings.ToLower(strings.TrimSpace(in.ProseClassifierAgent))
+		if agents := s.classifierAgents(ctx); !slices.Contains(agents, classifierAgent) {
+			return in, fmt.Errorf("prose_classifier_agent %q is not an agent the fleet has a chat account for (have: %s)", classifierAgent, strings.Join(agents, ", "))
+		}
+	default:
+		return in, errors.New("prose_classifier must be asking_agent, named_agent, or off")
+	}
 	if err := s.store.SetSettings(ctx, map[string]string{
+		settingQuestionProseClassifier:         string(classifier),
+		settingQuestionProseClassifierAgent:    classifierAgent,
 		settingQuestionAutonomyLevel:           level,
 		settingQuestionAnswerSource:            source,
 		settingQuestionSafetyValve:             strings.Join(safety, ","),

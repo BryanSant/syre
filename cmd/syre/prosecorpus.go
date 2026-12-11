@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,9 +12,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/BryanSant/syre/internal/executil"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/question"
 	"github.com/BryanSant/syre/internal/store/sqlite"
@@ -29,6 +34,7 @@ func newProseCorpusCmd() *cobra.Command {
 		dbPath, out, replay, split string
 		claudeDirs, codexDirs      []string
 		asSaved                    bool
+		classify                   corpusClassifyFlags
 	)
 	cmd := &cobra.Command{
 		Use:    "prose-corpus",
@@ -51,6 +57,13 @@ func newProseCorpusCmd() *cobra.Command {
 			"with --as-saved the file's own detections are measured, e.g. those of an older build.\n\n" +
 			"--split measures one part of the corpus: tune (70% of the files, by a hash of each\n" +
 			"file's path) to change rules on, heldout (the rest) to check a change generalizes.\n\n" +
+			"--classify-cmd runs the classifier pipeline the hub runs (the pre-filter, the prompt, the\n" +
+			"model call, the validation, the merge with the detector's reading) over the rows of\n" +
+			"the split, and prints the numbers before and after it. The model call is the command\n" +
+			"given: it gets the prompt on stdin and prints the model's answer on stdout (e.g.\n" +
+			"\"claude -p --model haiku\"); no hub is needed. --classify-max caps the rows sent to the\n" +
+			"model, --classify-cache keeps the answers so a re-run costs nothing, and --out then\n" +
+			"saves the split's rows with what the classifier did to each.\n\n" +
 			"The labels are weak: read a sample by hand before trusting the numbers.",
 		Args: cobra.NoArgs,
 		// Touches no home: it reads the files it is given.
@@ -105,7 +118,10 @@ func newProseCorpusCmd() *cobra.Command {
 				}
 				rows = append(rows, more...)
 			}
-			if out != "" {
+			save := func(rows []question.CorpusRow) error {
+				if out == "" {
+					return nil
+				}
 				f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 				if err != nil {
 					return err
@@ -113,10 +129,56 @@ func newProseCorpusCmd() *cobra.Command {
 				if err := errors.Join(question.WriteProseCorpus(f, rows), f.Close()); err != nil {
 					return fmt.Errorf("%s: %w", out, err)
 				}
+				return nil
 			}
-			return question.SummarizeProseCorpus(question.FilterProseCorpus(rows, part)).Write(cmd.OutOrStdout())
+			w := cmd.OutOrStdout()
+			if classify.cmd == "" {
+				if err := save(rows); err != nil {
+					return err
+				}
+				return question.SummarizeProseCorpus(question.FilterProseCorpus(rows, part)).Write(w)
+			}
+			if asSaved {
+				return errors.New("--classify-cmd runs this build's pipeline: it does not go with --as-saved")
+			}
+			rows = question.FilterProseCorpus(rows, part)
+			call, stats, err := classify.modelCall()
+			if err != nil {
+				return err
+			}
+			question.ClassifyProseCorpus(cmd.Context(), rows, question.CorpusClassifyOptions{
+				Call: call, MaxCalls: classify.max, Parallel: classify.parallel,
+				Progress: func(done, total int) {
+					if done%10 == 0 || done == total {
+						fmt.Fprintf(cmd.ErrOrStderr(), "classified %d of %d\n", done, total)
+					}
+				},
+			})
+			if err := save(rows); err != nil {
+				return err
+			}
+			fmt.Fprintln(w, "== the detector alone ==")
+			if err := question.SummarizeProseCorpus(rows).Write(w); err != nil {
+				return err
+			}
+			fmt.Fprintln(w, "\n== with the classifier ==")
+			if err := question.SummarizeProseCorpus(question.AfterClassifier(rows)).Write(w); err != nil {
+				return err
+			}
+			fmt.Fprintln(w)
+			if err := question.SummarizeProseClassifier(rows).Write(w); err != nil {
+				return err
+			}
+			made, cached := stats()
+			fmt.Fprintf(w, "model calls made: %d (%d more answered from the cache)\n", made, cached)
+			return nil
 		},
 	}
+	cmd.Flags().StringVar(&classify.cmd, "classify-cmd", "", "Run the classifier pipeline with this command as the model call (prompt on stdin, answer on stdout)")
+	cmd.Flags().IntVar(&classify.max, "classify-max", 300, "With --classify-cmd: most rows sent to the model (0: no cap)")
+	cmd.Flags().IntVar(&classify.parallel, "classify-parallel", 4, "With --classify-cmd: model calls that run at once")
+	cmd.Flags().StringVar(&classify.cache, "classify-cache", "", "With --classify-cmd: file that keeps the model's answers by prompt (private: keep it out of repositories)")
+	cmd.Flags().DurationVar(&classify.timeout, "classify-timeout", 2*time.Minute, "With --classify-cmd: longest one model call may take")
 	cmd.Flags().StringVar(&dbPath, "db", "", "Copy of a hub database to read (never a running hub's file)")
 	cmd.Flags().StringArrayVar(&claudeDirs, "claude-projects", nil, "Claude Code projects directory whose session transcripts to read (repeatable)")
 	cmd.Flags().StringArrayVar(&codexDirs, "codex-sessions", nil, "Codex sessions directory whose rollouts to read (repeatable)")
@@ -125,6 +187,92 @@ func newProseCorpusCmd() *cobra.Command {
 	cmd.Flags().StringVar(&split, "split", string(question.CorpusSplitAll), "Part of the corpus to measure: all, tune or heldout")
 	cmd.Flags().StringVar(&out, "out", "", "Write the corpus rows here as JSONL (private: keep it out of repositories)")
 	return cmd
+}
+
+// corpusClassifyFlags are the --classify-* flags.
+type corpusClassifyFlags struct {
+	cmd, cache    string
+	max, parallel int
+	timeout       time.Duration
+}
+
+// corpusCachedAnswer is one line of the --classify-cache file.
+type corpusCachedAnswer struct {
+	Prompt string `json:"prompt"` // a hash of the system and user prompt
+	Raw    string `json:"raw"`
+	Millis int64  `json:"millis"`
+}
+
+// modelCall is the model call the flags name: the command, run once per prompt with the
+// system prompt and the user message on stdin, behind the answer cache. stats reports
+// how many calls ran the command and how many the cache answered.
+func (f corpusClassifyFlags) modelCall() (call question.CorpusModelCall, stats func() (made, cached int), err error) {
+	argv := strings.Fields(f.cmd)
+	if len(argv) == 0 {
+		return nil, nil, errors.New("--classify-cmd is empty")
+	}
+	var (
+		mu           sync.Mutex
+		answers      = map[string]corpusCachedAnswer{}
+		nMade, nHits int
+		cacheFile    *os.File
+	)
+	if f.cache != "" {
+		if b, err := os.ReadFile(f.cache); err == nil {
+			for _, line := range strings.Split(string(b), "\n") {
+				var a corpusCachedAnswer
+				if strings.TrimSpace(line) != "" && json.Unmarshal([]byte(line), &a) == nil {
+					answers[a.Prompt] = a
+				}
+			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, err
+		}
+		if cacheFile, err = os.OpenFile(f.cache, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600); err != nil {
+			return nil, nil, err
+		}
+	}
+	call = func(ctx context.Context, system, user string) (string, time.Duration, error) {
+		sum := sha256.Sum256([]byte(system + "\x00" + user))
+		key := hex.EncodeToString(sum[:])
+		mu.Lock()
+		a, hit := answers[key]
+		if hit {
+			nHits++
+		}
+		mu.Unlock()
+		if hit {
+			return a.Raw, time.Duration(a.Millis) * time.Millisecond, nil
+		}
+		cctx, cancel := context.WithTimeout(ctx, f.timeout)
+		defer cancel()
+		c := executil.CommandContext(cctx, argv[0], argv[1:]...)
+		c.Stdin = strings.NewReader(system + "\n\n" + user)
+		var stderr strings.Builder
+		c.Stderr = &stderr
+		start := time.Now()
+		outb, err := c.Output()
+		took := time.Since(start)
+		mu.Lock()
+		defer mu.Unlock()
+		nMade++
+		if err != nil {
+			return "", took, fmt.Errorf("%s: %w: %s", argv[0], err, strings.TrimSpace(stderr.String()))
+		}
+		a = corpusCachedAnswer{Prompt: key, Raw: string(outb), Millis: took.Milliseconds()}
+		answers[key] = a
+		if cacheFile != nil {
+			if line, err := json.Marshal(a); err == nil {
+				_, _ = cacheFile.Write(append(line, '\n')) // a lost line only costs a repeated call
+			}
+		}
+		return a.Raw, took, nil
+	}
+	return call, func() (int, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		return nMade, nHits
+	}, nil
 }
 
 // transcriptCorpus is the corpus rows of the session transcripts under Claude Code's

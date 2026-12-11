@@ -35,9 +35,10 @@ var ErrAdoptInProgress = errors.New("this session is already being adopted")
 // answer (one of the question's options, typed text, or both, as AnswerInput) and
 // whether a live external CLI may be stopped for it.
 type AdoptReplyInput struct {
-	OptionID  string `json:"option_id,omitempty"`
-	Text      string `json:"text,omitempty"`
-	ForceStop bool   `json:"force_stop,omitzero"`
+	OptionID  string   `json:"option_id,omitempty"`
+	OptionIDs []string `json:"option_ids,omitempty"`
+	Text      string   `json:"text,omitempty"`
+	ForceStop bool     `json:"force_stop,omitzero"`
 }
 
 // AdoptReplyResult is returned by AdoptAndReply (200 on success, 409 on live conflict).
@@ -68,28 +69,89 @@ func observedKey(prefix, s string) string {
 // a question (pending, or dismissed, answered or expired) never gets a second one, so a
 // report that repeats the reply cannot bring a dismissed card back. Returns (question,
 // true) when a pending question is open for this reply.
+//
+// Where the detector is not sure (an ask it left open, or none found in a tail that
+// shows signs of one) the classifier is asked in the background; its answer upgrades
+// the open question or raises the missed one (raiseObservedProse, markObservedWaiting).
 func (s *Service) createObservedProse(ctx context.Context, t store.Task, account, replyTail string) (store.Question, bool) {
-	match, ok := detectProseQuestion(replyTail)
-	if !ok {
+	match, matched := detectProseQuestion(replyTail)
+	key := observedKey(observedProsePrefix, replyTail)
+	ctx = context.WithoutCancel(ctx)
+	scope := "task:" + t.ID
+	var (
+		q       store.Question
+		pending bool
+	)
+	if matched {
+		var fresh bool
+		if q, pending, fresh = s.raiseObservedProse(ctx, t, account, key, match, ""); !fresh {
+			return q, pending
+		}
+	} else if e, ok := s.observedQuestionByKey(ctx, t.ID, key); ok {
+		// The classifier raised this reply's question on an earlier report.
+		return e, e.Pending()
+	}
+	plan, call := planProseClassification(replyTail, match, matched)
+	if !call {
+		return q, pending
+	}
+	job := proseClassifyJob{
+		scope: scope, key: key, plan: plan,
+		target: ClassifierTarget{Agent: t.Agent, WorkerID: t.WorkerID, AccountID: account},
+	}
+	if matched {
+		job.det, job.questionID = &match, q.ID
+	} else {
+		job.raise = func(ctx context.Context, m proseMatch) {
+			if raised, _, fresh := s.raiseObservedProse(ctx, t, account, key, m, key); fresh {
+				s.markObservedWaiting(ctx, raised)
+			}
+		}
+	}
+	s.startProseClassification(ctx, job)
+	return q, pending
+}
+
+// observedQuestionByKey is the question of observed task taskID keyed key, if it has one.
+func (s *Service) observedQuestionByKey(ctx context.Context, taskID, key string) (store.Question, bool) {
+	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{TaskID: taskID, Limit: 50})
+	if err != nil {
 		return store.Question{}, false
 	}
-	key := observedKey(observedProsePrefix, replyTail)
+	for _, e := range existing {
+		if e.ElicitationID == key {
+			return e, true
+		}
+	}
+	return store.Question{}, false
+}
 
-	ctx = context.WithoutCancel(ctx)
+// raiseObservedProse stores match as the prose question keyed key of observed task t,
+// expiring the task's pending question for an earlier reply. It returns the question,
+// whether it is pending, and whether this call created it (false when the reply already
+// had one, or nothing was stored). await, when set, is the prose key the session must
+// still stand at (proseAwaits): a match the classifier found is dropped once the
+// session moved on.
+func (s *Service) raiseObservedProse(ctx context.Context, t store.Task, account, key string, match proseMatch, await string) (q store.Question, pending, fresh bool) {
 	s.mu.Lock()
+	if await != "" && !s.proseAwaits("task:"+t.ID, await) {
+		s.mu.Unlock()
+		s.logger.Info("prose classifier: answer dropped, the session moved on", "task_id", t.ID)
+		return store.Question{}, false, false
+	}
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		TaskID: t.ID,
 		Limit:  50,
 	})
 	if err != nil {
 		s.mu.Unlock()
-		return store.Question{}, false
+		return store.Question{}, false, false
 	}
 	var stale []store.Question
 	for _, e := range existing {
 		if e.ElicitationID == key {
 			s.mu.Unlock()
-			return e, e.Pending()
+			return e, e.Pending(), false
 		}
 		if e.Pending() {
 			stale = append(stale, e)
@@ -104,11 +166,11 @@ func (s *Service) createObservedProse(ctx context.Context, t store.Task, account
 			s.logger.Warn("expire prior observed prose question failed", "question", stale[i].SID, "err", err)
 		}
 	}
-	q := proseQuestion(match)
-	q.TaskID, q.WorkerID, q.Agent, q.AccountID, q.ElicitationID = t.ID, t.WorkerID, t.Agent, account, key
-	q.Refs = s.Refs(ctx, q.Prompt, q.Context, strings.Join(optionLabels(q.Options), " "))
-	q.GroupKey = questionGroupKey(q, store.ChatSession{})
-	created, err := s.store.CreateQuestion(ctx, q)
+	nq := proseQuestion(match, "")
+	nq.TaskID, nq.WorkerID, nq.Agent, nq.AccountID, nq.ElicitationID = t.ID, t.WorkerID, t.Agent, account, key
+	nq.Refs = s.Refs(ctx, nq.Prompt, nq.Context, strings.Join(optionLabels(nq.Options), " "))
+	nq.GroupKey = questionGroupKey(nq, store.ChatSession{})
+	created, err := s.store.CreateQuestion(ctx, nq)
 	s.mu.Unlock()
 
 	for _, old := range stale {
@@ -117,10 +179,10 @@ func (s *Service) createObservedProse(ctx context.Context, t store.Task, account
 	}
 	if err != nil {
 		s.logger.Warn("store observed prose question failed", "task_id", t.ID, "err", err)
-		return store.Question{}, false
+		return store.Question{}, false, false
 	}
 	s.AfterCreated(created)
-	return created, true
+	return created, true, true
 }
 
 // idleKeepsObservedQuestion reports whether pending, an observed task's open question,
@@ -274,6 +336,8 @@ func (s *Service) CloseObservedQuestions(ctx context.Context, taskID, reason str
 	}
 	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
+	// The session moved on: a classifier answer about its last reply no longer applies.
+	s.forgetProseAwait("task:" + taskID)
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		TaskID:   taskID,
 		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
@@ -337,6 +401,8 @@ func (s *Service) TransferObservedToChat(ctx context.Context, taskID string, cs 
 	}
 	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
+	// The observed task is retired: nothing more is raised on it.
+	s.forgetProseAwait("task:" + taskID)
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		TaskID:   taskID,
 		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
@@ -430,7 +496,7 @@ func bindObservedToChat(q *store.Question, cs store.ChatSession) {
 // is busy or cannot be stopped, and an error with its status otherwise. One adoption
 // runs per session: a second call while the first is in flight is ErrAdoptInProgress.
 func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInput) (AdoptReplyResult, int, error) {
-	if in.OptionID == "" && strings.TrimSpace(in.Text) == "" {
+	if in.OptionID == "" && len(in.OptionIDs) == 0 && strings.TrimSpace(in.Text) == "" {
 		return AdoptReplyResult{}, http.StatusBadRequest, errors.New("choose an option or type a reply")
 	}
 	if s.observed == nil {
@@ -453,7 +519,7 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 	// not have adopts nothing.
 	var answer *store.QuestionAnswer
 	if err == nil {
-		if answer, err = resolveAnswer(q, AnswerInput{OptionID: in.OptionID, Text: in.Text}); err != nil {
+		if answer, err = resolveAnswer(q, AnswerInput{OptionID: in.OptionID, OptionIDs: in.OptionIDs, Text: in.Text}); err != nil {
 			code = http.StatusBadRequest
 		}
 	}

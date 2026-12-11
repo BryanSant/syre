@@ -294,7 +294,8 @@ export class QuestionsStore {
 
   /**
    * Adopts an observed session into a managed chat and sends the answer (one of the
-   * question's options, typed text, or both) as the user's reply.
+   * question's options, the options ticked of a multi, typed text, or text with either) as
+   * the user's reply.
    * Returns the server result: the answered `question`, or the `adopt` conflict of a 409
    * when the external CLI is busy or cannot be stopped. Null when it failed otherwise (the
    * question closed meanwhile, its machine is offline, another adoption is running), with
@@ -302,17 +303,19 @@ export class QuestionsStore {
    */
   async adoptReply(
     q: QuestionView,
-    answer: { optionId?: string; text?: string },
+    answer: { optionId?: string; optionIds?: string[]; text?: string },
     forceStop = false,
   ): Promise<QuestionAdoptReplyResult | null> {
     const trimmed = answer.text?.trim() ?? '';
-    if ((!trimmed && !answer.optionId) || this.busyIds.has(q.id)) return null;
+    const optionIds = answer.optionIds?.length ? answer.optionIds : undefined;
+    if ((!trimmed && !answer.optionId && !optionIds) || this.busyIds.has(q.id)) return null;
     this.busyIds.add(q.id);
     this.busy.add(q.id);
     this.error.set('');
     try {
       const res = await this.api.adoptReplyQuestion(q.id, {
         option_id: answer.optionId,
+        option_ids: optionIds,
         text: trimmed || undefined,
         force_stop: forceStop || undefined,
       });

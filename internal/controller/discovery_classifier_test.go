@@ -276,7 +276,7 @@ func TestDiscoveryClassifierTurnOpensReadOnly(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _, _, _ = cs.h.runEphemeralClassifierTurn(ctx, "system", "untrusted repo text")
+		_, _ = cs.h.runEphemeralClassifierTurn(ctx, "system", "untrusted repo text")
 	}()
 	open, err := protocol.DecodePayload[protocol.AgentChatOpen](w.expect(protocol.MsgAgentChatOpen, 5*time.Second))
 	if err != nil || open.ApprovalMode != "plan" {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import { flush } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer } from '../../core/app-context';
@@ -74,6 +74,11 @@ const choiceOptions = [
   { id: 'option_1', label: 'Redis, shared across hub replicas', recommended: true },
   { id: 'option_2', label: 'In-process token bucket' },
   { id: 'option_3', label: 'SQLite table with a sweep' },
+];
+const multiOptions = [
+  { id: 'option_1', label: 'Fix the flaky test' },
+  { id: 'option_2', label: 'Bump the lockfile', recommended: true },
+  { id: 'option_3', label: 'Update the changelog' },
 ];
 const youDecide = [
   { id: 'you_decide', label: 'You decide', consequence: 'Tells the agent to use its own judgement and continue.' },
@@ -483,9 +488,163 @@ describe('QuestionCard (the four kinds of ask)', () => {
   });
 });
 
+describe('QuestionCard (multi: any of the listed items)', () => {
+  const multi = (over: Partial<QuestionView> = {}) =>
+    managed({ prose_shape: 'multi', prompt: 'Which of these should I do?', agent: 'codex', options: multiOptions, ...over });
+
+  it('one labelled checkbox per item in a group named by the ask, a recommended one marked but not ticked', () => {
+    const t = mount(multi());
+
+    expect(screen.getByTestId('question-kind')).toHaveTextContent('Pick any');
+    const group = screen.getByRole('group', { name: 'Pick any: Which of these should I do?' });
+    const boxes = within(group).getAllByRole('checkbox');
+    expect(boxes).toHaveLength(3);
+    for (const o of multiOptions) {
+      expect(screen.getByLabelText(new RegExp(`^${o.label}`))).toBe(screen.getByTestId(`question-check-${o.id}`));
+    }
+    for (const box of boxes) expect(box).not.toBeChecked();
+    expect(screen.getAllByTestId('question-option-recommended')).toHaveLength(1);
+    expect(screen.getByTestId('question-option-recommended')).toHaveTextContent('Recommended by Codex');
+    expect(screen.queryByTestId('question-option-option_1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('question-reply-input')).toHaveAttribute('placeholder', 'Add a note, or type your own answer…');
+
+    t.done();
+  });
+
+  it('Send is off until a box is ticked, and posts the ticked ids in the question’s order', async () => {
+    const q = multi();
+    const t = mount(q);
+
+    const send = screen.getByTestId('question-send-picked');
+    expect(send).toBeDisabled();
+    await fireEvent.click(screen.getByTestId('question-check-option_3'));
+    await fireEvent.click(screen.getByTestId('question-check-option_1'));
+    flush();
+    expect(send).toBeEnabled();
+    expect(screen.getByTestId('question-picked-count')).toHaveTextContent('2 of 3');
+    await fireEvent.click(screen.getByTestId('question-check-option_1'));
+    await fireEvent.click(screen.getByTestId('question-check-option_2'));
+    flush();
+    expect(screen.getByTestId('question-check-option_1')).not.toBeChecked();
+
+    await fireEvent.click(send);
+    await waitFor(() => expect(t.answer).toHaveBeenCalledWith(q.id, { option_ids: ['option_2', 'option_3'] }));
+
+    t.done();
+  });
+
+  it('sends what is typed with the ticked items, and typed text alone as a free-text answer', async () => {
+    const q = multi();
+    const t = mount(q);
+    await fireEvent.click(screen.getByTestId('question-check-option_2'));
+    await fireEvent.input(screen.getByTestId('question-reply-input'), { target: { value: 'on a branch' } });
+    await fireEvent.click(screen.getByTestId('question-send-picked'));
+    await waitFor(() =>
+      expect(t.answer).toHaveBeenCalledWith(q.id, { option_ids: ['option_2'], text: 'on a branch' }),
+    );
+    t.done();
+
+    const t2 = mount(q);
+    await fireEvent.input(screen.getByTestId('question-reply-input'), { target: { value: 'none of them' } });
+    expect(screen.getByTestId('question-send-picked')).toBeDisabled();
+    await fireEvent.click(screen.getByTestId('question-reply-send'));
+    await waitFor(() => expect(t2.answer).toHaveBeenCalledWith(q.id, { text: 'none of them' }));
+    t2.done();
+  });
+
+  it('an observed session’s multi goes through adopt-reply', async () => {
+    const q = observedQuestion({ prose_shape: 'multi', options: multiOptions });
+    const t = mount(q);
+    const adoptSpy = vi
+      .spyOn(t.app.api, 'adoptReplyQuestion')
+      .mockResolvedValue({ question: { ...q, status: 'answered' } });
+
+    expect(screen.getByTestId('question-send-picked')).toHaveTextContent('Adopt and send');
+    await fireEvent.click(screen.getByTestId('question-check-option_3'));
+    await fireEvent.click(screen.getByTestId('question-check-option_1'));
+    await fireEvent.click(screen.getByTestId('question-send-picked'));
+    await waitFor(() =>
+      expect(adoptSpy).toHaveBeenCalledWith(q.id, {
+        option_id: undefined,
+        option_ids: ['option_1', 'option_3'],
+        text: undefined,
+        force_stop: undefined,
+      }),
+    );
+    expect(t.answer).not.toHaveBeenCalled();
+
+    t.done();
+  });
+
+  it('an answered multi’s receipt shows the joined labels', () => {
+    const t = mount(
+      multi({
+        status: 'answered',
+        answer: {
+          option_ids: ['option_1', 'option_3'],
+          label: 'Fix the flaky test; Update the changelog',
+          by: { actor: 'user' },
+          at: new Date().toISOString(),
+          delivered_at: new Date().toISOString(),
+        },
+      }),
+    );
+
+    expect(screen.getByTestId('question-receipt')).toHaveTextContent('Fix the flaky test; Update the changelog');
+
+    t.done();
+  });
+});
+
+describe('QuestionCard (stakes)', () => {
+  it('marks a prose question whose yes is not routine, and no other', () => {
+    const elevated = mount(managed({ prose_shape: 'confirm', options: confirmOptions, prose_stakes: 'elevated' }));
+    const chip = screen.getByTestId('question-stakes');
+    expect(chip).toHaveTextContent('elevated');
+    expect(chip).toHaveAttribute('title', 'Elevated stakes: a yes could publish, delete or spend something');
+    expect(chip).toHaveTextContent('Elevated stakes: a yes could publish, delete or spend something');
+    // Beside the kind chip.
+    expect(screen.getByTestId('question-kind').nextElementSibling).toBe(chip);
+    elevated.done();
+
+    const routine = mount(managed({ prose_shape: 'confirm', options: confirmOptions, prose_stakes: 'routine' }));
+    expect(screen.queryByTestId('question-stakes')).not.toBeInTheDocument();
+    routine.done();
+
+    const notProse = mount(
+      managed({ source: 'ask_user', prose_rule: undefined, options: [{ id: 'yes', label: 'Yes' }] }),
+    );
+    expect(screen.queryByTestId('question-stakes')).not.toBeInTheDocument();
+    notProse.done();
+  });
+});
+
 describe('QuestionCard (keyboard, in the Decisions dialog)', () => {
   const key = (init: KeyboardEventInit, target: Element = document.body) =>
     fireEvent.keyDown(target, { bubbles: true, ...init });
+
+  it('a multi: 1-9 tick and untick its items and Enter sends the ones ticked, from a checkbox too', async () => {
+    const q = managed({ prose_shape: 'multi', options: multiOptions });
+    const t = mount(q, { layout: 'detail', shortcuts: true });
+
+    // Nothing ticked: Enter sends nothing.
+    key({ key: 'Enter' });
+    key({ key: '3' });
+    key({ key: '1' });
+    key({ key: '2' });
+    key({ key: '2' });
+    key({ key: '9' });
+    flush();
+    expect(t.answer).not.toHaveBeenCalled();
+    expect(screen.getByTestId('question-check-option_1')).toBeChecked();
+    expect(screen.getByTestId('question-check-option_2')).not.toBeChecked();
+    expect(screen.getByTestId('question-check-option_3')).toBeChecked();
+
+    key({ key: 'Enter' }, screen.getByTestId('question-check-option_3'));
+    await waitFor(() => expect(t.answer).toHaveBeenCalledWith(q.id, { option_ids: ['option_1', 'option_3'] }));
+
+    t.done();
+  });
 
   it('Enter is the primary and N the option that says no; a held key never answers', async () => {
     const q = managed({ prose_shape: 'confirm', options: confirmOptions });

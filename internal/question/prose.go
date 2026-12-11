@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,53 +27,87 @@ import (
 // proseTurnPrefix starts the ElicitationID of a prose question raised for a chat turn.
 const proseTurnPrefix = "prose:"
 
-// proseCategoryPrefix starts the Category of a prose question: "prose:<rule>:<shape>".
+// proseCategoryPrefix starts the Category of a prose question:
+// "prose:<rule>:<shape>:<stakes>:<source>" (ProseReading).
 const proseCategoryPrefix = "prose:"
 
-// The option ids of a confirm, and the one option of an open question. A choice's
-// options are "option_1", "option_2", ….
+// The option ids of a confirm, and the one option of an open question. The options of
+// a choice and of a multi are "option_1", "option_2", ….
 const (
 	proseOptionGoAhead   = "go_ahead"
 	proseOptionNo        = "no"
 	proseOptionYouDecide = "you_decide"
 )
 
-// proseCategory is the Category of a prose question found by rule with shape.
-func proseCategory(rule ProseRule, shape ProseShape) string {
-	return proseCategoryPrefix + string(rule) + ":" + string(shape)
+// ProseReading is how a prose question was read, kept in its Category: the rule that
+// found it, the kind of answer it wants, how much rides on the answer, and who gave it
+// its shape.
+type ProseReading struct {
+	Rule   ProseRule
+	Shape  ProseShape
+	Stakes ProseStakes
+	Source ProseShapeSource
 }
 
-// ParseProseCategory reads the rule and shape of a prose question from its Category
-// (ok false when category is not a prose question's).
-func ParseProseCategory(category string) (rule ProseRule, shape ProseShape, ok bool) {
+// category is the Category of a prose question read as r.
+func (r ProseReading) category() string {
+	return proseCategoryPrefix + strings.Join([]string{string(r.Rule), string(r.Shape), string(r.Stakes), string(r.Source)}, ":")
+}
+
+// ParseProseCategory reads how a prose question was read from its Category (ok false
+// when category is not a prose question's).
+func ParseProseCategory(category string) (ProseReading, bool) {
 	rest, found := strings.CutPrefix(category, proseCategoryPrefix)
 	if !found {
-		return "", "", false
+		return ProseReading{}, false
 	}
-	r, s, _ := strings.Cut(rest, ":")
-	switch rule = ProseRule(r); rule {
-	case proseRuleQuestionMark, proseRuleHandoffPhrase, proseRuleRecommendation, proseRuleNextStep:
+	parts := strings.Split(rest, ":")
+	if len(parts) != 4 {
+		return ProseReading{}, false
+	}
+	r := ProseReading{Rule: ProseRule(parts[0]), Shape: ProseShape(parts[1]), Stakes: ProseStakes(parts[2]), Source: ProseShapeSource(parts[3])}
+	switch r.Rule {
+	case proseRuleQuestionMark, proseRuleHandoffPhrase, proseRuleRecommendation, proseRuleNextStep, proseRuleClassifier:
 	default:
-		return "", "", false
+		return ProseReading{}, false
 	}
-	switch shape = ProseShape(s); shape {
-	case ProseShapeConfirm, ProseShapeChoice, ProseShapeOpen:
-		return rule, shape, true
+	switch r.Shape {
+	case ProseShapeConfirm, ProseShapeChoice, ProseShapeMulti, ProseShapeOpen:
+	default:
+		return ProseReading{}, false
 	}
-	return "", "", false
+	switch r.Stakes {
+	case ProseStakesRoutine, ProseStakesElevated:
+	default:
+		return ProseReading{}, false
+	}
+	switch r.Source {
+	case ProseSourceDeterministic, ProseSourceClassifier, ProseSourceBoth:
+	default:
+		return ProseReading{}, false
+	}
+	return r, true
+}
+
+// isMultiQuestion reports whether q is a prose question that takes any number of its
+// options.
+func isMultiQuestion(q store.Question) bool {
+	r, ok := ParseProseCategory(q.Category)
+	return ok && q.Source == store.QuestionSourceProse && r.Shape == ProseShapeMulti
 }
 
 // proseQuestion is the question a detected prose question is stored as, without where
-// it was asked: prompt, context, category (rule and shape) and the one-click options.
-// A typed answer is always accepted.
-func proseQuestion(m proseMatch) store.Question {
+// it was asked: prompt, context, category (ProseReading) and the one-click options.
+// checkout is the directory the agent works in ("" when unknown), for the stakes. A
+// typed answer is always accepted.
+func proseQuestion(m proseMatch, checkout string) store.Question {
 	q := store.Question{
 		Kind:      store.QuestionKindQuestion,
 		Source:    store.QuestionSourceProse,
 		Prompt:    m.Prompt,
 		Context:   m.Context,
 		AllowText: true,
-		Category:  proseCategory(m.Rule, m.Shape),
+		Category:  ProseReading{Rule: m.Rule, Shape: m.Shape, Stakes: m.stakes(checkout), Source: m.Source}.category(),
 	}
 	switch m.Shape {
 	case ProseShapeConfirm:
@@ -83,11 +118,12 @@ func proseQuestion(m proseMatch) store.Question {
 			{ID: proseOptionNo, Label: "No", Consequence: "Tells the agent not to, and to wait for your next instruction."},
 		}
 		q.Recommendation = proseOptionGoAhead
-	case ProseShapeChoice:
+	case ProseShapeChoice, ProseShapeMulti:
 		for i, o := range m.Options {
 			id := fmt.Sprintf("option_%d", i+1)
 			q.Options = append(q.Options, store.QuestionOption{ID: id, Label: o.Label, Recommended: o.Recommended})
-			if o.Recommended {
+			// A choice has one recommended answer; a multi's marked items are a hint each.
+			if o.Recommended && m.Shape == ProseShapeChoice {
 				q.Recommendation = id
 			}
 		}
@@ -164,13 +200,46 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 	if strings.TrimSpace(text) == "" {
 		return
 	}
-	match, ok := detectProseQuestion(text)
-	if !ok {
-		return
+	match, matched := detectProseQuestion(text)
+	ctx = context.WithoutCancel(ctx)
+	var created store.Question
+	if matched {
+		var ok bool
+		if created, ok = s.raiseChatProse(ctx, cs, ev.TurnID, match, ""); !ok {
+			return
+		}
 	}
 
-	ctx = context.WithoutCancel(ctx)
+	// The detector's reading stands. Where it is not sure (an ask it left open, or none
+	// found in a tail that shows signs of one), the classifier is asked in the background.
+	plan, call := planProseClassification(text, match, matched)
+	if !call || (!matched && s.HasPending(ctx, cs.ID)) {
+		return
+	}
+	job := proseClassifyJob{
+		scope: "chat:" + cs.ID, key: proseTailKey(ev.TurnID, plan.Tail), plan: plan,
+		target: ClassifierTarget{Agent: cs.Agent, WorkerID: cs.WorkerID, AccountID: cs.AccountID}, checkout: cs.Cwd,
+	}
+	if matched {
+		job.det, job.questionID = &match, created.ID
+	} else {
+		job.raise = func(ctx context.Context, m proseMatch) { s.raiseChatProse(ctx, cs, ev.TurnID, m, job.key) }
+	}
+	s.startProseClassification(ctx, job)
+}
+
+// raiseChatProse stores match as the prose question of cs's turn turnID, expiring the
+// chat's prose question of an earlier turn, and runs the follow-ups of a new question.
+// It raises nothing beside an open ask_user question or prompt of the agent's own. await,
+// when set, is the prose key the chat must still stand at (proseAwaits): a match the
+// classifier found is dropped once a new turn began or the chat ended.
+func (s *Service) raiseChatProse(ctx context.Context, cs store.ChatSession, turnID string, match proseMatch, await string) (store.Question, bool) {
 	s.mu.Lock()
+	if await != "" && !s.proseAwaits("chat:"+cs.ID, await) {
+		s.mu.Unlock()
+		s.logger.Info("prose classifier: answer dropped, the chat moved on", "chat_id", cs.ID)
+		return store.Question{}, false
+	}
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		ChatID:   cs.ID,
 		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
@@ -178,14 +247,14 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 	})
 	if err != nil {
 		s.mu.Unlock()
-		return
+		return store.Question{}, false
 	}
 	var staleProse []store.Question
 	for _, e := range existing {
 		if e.Source != store.QuestionSourceProse {
 			// An explicit ask_user or native elicitation is already open: don't duplicate.
 			s.mu.Unlock()
-			return
+			return store.Question{}, false
 		}
 		staleProse = append(staleProse, e)
 	}
@@ -202,10 +271,10 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 		}
 	}
 
-	q := proseQuestion(match)
+	q := proseQuestion(match, cs.Cwd)
 	q.ChatID, q.TaskID, q.WorkerID, q.Agent, q.AccountID = cs.ID, cs.TaskID, cs.WorkerID, cs.Agent, cs.AccountID
-	if ev.TurnID != "" {
-		q.ElicitationID = proseTurnPrefix + ev.TurnID
+	if turnID != "" {
+		q.ElicitationID = proseTurnPrefix + turnID
 	}
 	q.Blocks = s.derivedBlocks(ctx, cs)
 	q.Refs = s.Refs(ctx, q.Prompt, q.Context, strings.Join(optionLabels(q.Options), " "))
@@ -219,10 +288,11 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 	}
 	if err != nil {
 		s.logger.Warn("store prose question failed", "chat_id", cs.ID, "err", err)
-		return
+		return store.Question{}, false
 	}
 	s.AfterCreated(created)
 	s.markChatWaitingForQuestion(ctx, created)
+	return created, true
 }
 
 // CloseProseOnTurnStart closes any open prose questions on chatID when a new turn
@@ -232,6 +302,8 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 func (s *Service) CloseProseOnTurnStart(ctx context.Context, chatID, text string, causedBy store.Cause) {
 	ctx = context.WithoutCancel(ctx)
 	s.mu.Lock()
+	// The chat moved on: a classifier answer about its last tail no longer applies.
+	s.forgetProseAwait("chat:" + chatID)
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		ChatID:   chatID,
 		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
@@ -378,8 +450,8 @@ func (s *Service) deliverProseAnswer(ctx context.Context, q store.Question) {
 // found it and the shape it was given, so the dismissals say which guesses are wrong.
 func dismissalMeta(q store.Question) map[string]any {
 	meta := map[string]any{"question_sid": q.SID, "source": q.Source, "abandoned": q.Abandoned, "category": q.Category, "prompt": textutil.Clip(q.Prompt, 240)}
-	if rule, shape, ok := ParseProseCategory(q.Category); ok {
-		meta["rule"], meta["shape"] = rule, shape
+	if r, ok := ParseProseCategory(q.Category); ok {
+		meta["rule"], meta["shape"], meta["stakes"], meta["shape_source"] = r.Rule, r.Shape, r.Stakes, r.Source
 	}
 	return meta
 }
@@ -406,35 +478,65 @@ func proseAnswerMessage(q store.Question) string {
 // agrees, quoting the agent's recommendation when the question kept one; "No" tells it
 // to stop and wait; "You decide" hands an open question back to the agent; Allow and Deny
 // on an observed session's permission prompt say what was approved or declined
-// (observed_allow.go); a choice's option is named by its label. What the user typed follows the option's sentence, or
-// stands alone.
+// (observed_allow.go); a choice's option is named by its label; a multi's picked items
+// are listed by their labels ("Do these: A; B."). What the user typed follows the
+// option's sentence, or stands alone.
 func proseReplyText(q store.Question, a store.QuestionAnswer) string {
 	note := strings.TrimSpace(a.Text)
 	var reply string
-	switch a.OptionID {
-	case "":
+	switch {
+	case len(a.OptionIDs) > 0:
+		reply = proseMultiReply(q, a.OptionIDs)
+	case a.OptionID == "":
 		return note
-	case proseOptionGoAhead:
+	case a.OptionID == proseOptionGoAhead:
 		reply = "Yes, go ahead."
 		if o := findOption(q, a.OptionID); o != nil && strings.TrimSpace(o.Consequence) != "" {
 			reply = fmt.Sprintf("Yes, go ahead with what you recommended: “%s”", strings.TrimSpace(o.Consequence))
 		}
-	case proseOptionNo:
+	case a.OptionID == proseOptionNo:
 		reply = "No, don't do that."
 		if note == "" {
 			reply += " Wait for my next instruction."
 		}
-	case proseOptionYouDecide:
+	case a.OptionID == proseOptionYouDecide:
 		reply = "You decide: use your own judgement and continue."
-	case observedOptionAllow:
+	case a.OptionID == observedOptionAllow:
 		reply = observedAllowReply(q)
-	case observedOptionDeny:
+	case a.OptionID == observedOptionDeny:
 		reply = observedDenyReply(q, note)
 	default:
 		reply = "Go with: " + textutil.FirstNonBlank(a.Label, a.OptionID)
 	}
 	if note != "" {
 		reply += "\n\n" + note
+	}
+	return reply
+}
+
+// proseMultiReply is the sentence for the items picked of a multi, in the question's
+// order: "Do this: A." for one, "Do these: A; B." for more, and, when the question has
+// other items, which were left out.
+func proseMultiReply(q store.Question, picked []string) string {
+	var chosen, left []string
+	for _, o := range q.Options {
+		label := strings.TrimRight(strings.TrimSpace(o.Label), ".;")
+		if slices.Contains(picked, o.ID) {
+			chosen = append(chosen, label)
+		} else {
+			left = append(left, label)
+		}
+	}
+	if len(chosen) == 0 {
+		return ""
+	}
+	reply := "Do these: "
+	if len(chosen) == 1 {
+		reply = "Do this: "
+	}
+	reply += strings.Join(chosen, "; ") + "."
+	if len(left) > 0 {
+		reply += " Not: " + strings.Join(left, "; ") + "."
 	}
 	return reply
 }

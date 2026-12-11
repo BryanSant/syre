@@ -22,6 +22,7 @@ export function QuestionReply(props: QuestionReplyProps) {
     if (props.card.adopting() && layout().kind === 'permission') return 'Add a note, or reply instead…';
     if (props.card.adopting()) return hasButtons() ? 'Reply instead…' : 'Type your reply…';
     if (leads()) return 'Type your answer…';
+    if (layout().checks) return 'Add a note, or type your own answer…';
     return layout().list ? 'Or something else…' : 'Or type your own answer…';
   };
   const sendLabel = () => (props.card.adopting() && !hasButtons() ? 'Adopt and reply' : 'Send');

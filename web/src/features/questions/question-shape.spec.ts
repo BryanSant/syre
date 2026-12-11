@@ -5,6 +5,8 @@ import {
   OBSERVED_ALLOW_OPTION,
   OBSERVED_DENY_OPTION,
   askKind,
+  askKindLabel,
+  askKindRowLabel,
   askLayout,
   askerName,
   inConfirmBatch,
@@ -124,6 +126,25 @@ describe('question shape', () => {
     expect(inConfirmBatch({ ...confirm, snoozed_until: new Date(Date.now() + 60_000).toISOString() })).toBe(false);
     expect(inConfirmBatch({ ...confirm, options: [{ id: 'option_1', label: 'Yes' }, no] })).toBe(false);
     expect(inConfirmBatch(q({ prose_shape: 'choice', options: [goAhead] }))).toBe(false);
+    expect(inConfirmBatch(q({ prose_shape: 'multi', options: [goAhead, no] }))).toBe(false);
+  });
+
+  it('a multi lists every option as a checkbox, with no primary and no option that says no', () => {
+    const options = [
+      { id: 'option_1', label: 'Fix the flaky test', recommended: true },
+      { id: 'option_2', label: 'Bump the lockfile' },
+      { id: 'option_3', label: 'Update the changelog' },
+    ];
+    const multi = q({ prose_shape: 'multi', options });
+    expect(askKind(multi)).toBe('multi');
+    expect(askKindLabel('multi')).toBe('Pick any');
+    expect(askKindRowLabel('multi')).toBe('pick any');
+    expect(askKindRowLabel('confirm')).toBe('confirm');
+    expect(askLayout(multi)).toEqual({ kind: 'multi', others: options, list: false, checks: true });
+    expect(askLayout(q({ prose_shape: 'choice', options })).checks).toBe(false);
+    // An observed session's multi keeps its shape.
+    expect(askKind(q({ prose_shape: 'multi', options, observed: true, adopt_eligible: true }))).toBe('multi');
+    expect(recommendationText(multi, askLayout(multi))).toBe('');
   });
 
   it("lays out an observed session's permission prompt as a permission and never batches it", () => {

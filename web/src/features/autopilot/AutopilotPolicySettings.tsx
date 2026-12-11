@@ -27,6 +27,8 @@ import {
 import {
   AUTO_PERMISSION_TIMEOUT_OPTIONS,
   type DecisionRouteTarget,
+  PROSE_CLASSIFIER_OPTIONS,
+  type ProseClassifierMode,
   QUESTION_AUTONOMY_OPTIONS,
   type QuestionSettings,
   SAFETY_VALVE_CATEGORIES,
@@ -53,13 +55,16 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
   auto_delegate: [],
   delegation_grace_seconds: 600,
   auto_permission_timeout_seconds: 90,
+  prose_classifier: 'asking_agent',
+  prose_classifier_agent: '',
 };
 
 /**
  * Two-Track Autopilot Policy Settings UI (SYR-8D5WZ):
  * - Track 1 · Queue & Routing: `dispatch_unit`, `epic_affinity`, per-stage `routing_policy`, `recovery_policy` ladders.
  * - Track 2 · Decisions: `autonomy_level`, `delegation_grace_seconds`, `auto_permission_timeout_seconds`,
- *   `category_routes`, `auto_answer_hard_to_reverse`, `safety_valve_categories`.
+ *   `category_routes`, `auto_answer_hard_to_reverse`, `safety_valve_categories`, and which agent reads
+ *   the closing messages the question detector is unsure of (`prose_classifier`, `prose_classifier_agent`).
  * Supports fleet default and per-project scopes plus declarative JSON Export / Import.
  */
 export function AutopilotPolicySettings() {
@@ -173,9 +178,14 @@ export function AutopilotPolicySettings() {
   }
 
   async function savePolicy(): Promise<void> {
-    setSaving(true);
     setError('');
     setNotice('');
+    const qs = questionSettings();
+    if (!selectedProjectId() && qs.prose_classifier === 'named_agent' && !qs.prose_classifier_agent) {
+      setError('Question reading: pick the agent that reads for all, or choose another option.');
+      return;
+    }
+    setSaving(true);
     try {
       const pid = selectedProjectId() || undefined;
       const saved = await app.api.putAutopilotPolicy(buildUpdatePayload(), pid);
@@ -312,6 +322,20 @@ export function AutopilotPolicySettings() {
 
   function patchQuestionSettings(patch: Partial<QuestionSettings>): void {
     setQuestionSettings((cur) => ({ ...cur, ...patch }));
+  }
+
+  /** The agents that can read questions: those the fleet has a chat account for. */
+  const classifierAgents = createMemo<string[]>(() => {
+    const agents = new Set<string>();
+    for (const a of app.agentAccounts.accounts()) {
+      if (a.chat_supported && a.agent) agents.add(a.agent);
+    }
+    return [...agents].sort();
+  });
+
+  /** The mode is saved with its agent: the one picked for `named_agent`, none otherwise. */
+  function setProseClassifier(mode: ProseClassifierMode): void {
+    patchQuestionSettings({ prose_classifier: mode, prose_classifier_agent: '' });
   }
 
   function categoryRouteFor(cat: string): DecisionRouteTarget {
@@ -709,6 +733,89 @@ export function AutopilotPolicySettings() {
                   </div>
                 </div>
               </fieldset>
+
+              {/* Which agent reads the closing messages the detector is unsure of */}
+              <Show when={!selectedProjectId()}>
+                <fieldset
+                  class="space-y-2 pt-3 border-t border-[var(--sy-hairline)]"
+                  data-testid="ap-prose-classifier"
+                >
+                  <legend class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
+                    Question reading
+                  </legend>
+                  <p class="fs-11 text-[var(--sy-text-muted)] m-0" id="ap-prose-classifier-hint">
+                    When the built-in detector is unsure whether an agent's closing message asks you something,
+                    an agent reads it. Syre uses that agent's cheapest model at its lowest effort; it runs only
+                    then.
+                  </p>
+                  <div
+                    class="flex flex-col gap-1.5"
+                    role="radiogroup"
+                    aria-label="Question reading"
+                    aria-describedby="ap-prose-classifier-hint"
+                  >
+                    <For each={PROSE_CLASSIFIER_OPTIONS}>
+                      {(opt) => (
+                        <div class="flex flex-wrap items-center gap-2">
+                          <label class="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="radio"
+                              name="ap-prose-classifier"
+                              value={opt.value}
+                              data-testid={`ap-prose-classifier-${opt.value}`}
+                              checked={questionSettings().prose_classifier === opt.value}
+                              onChange={() => setProseClassifier(opt.value)}
+                            />
+                            <span class="text-[var(--sy-text)]">{opt.label}</span>
+                          </label>
+                          <Show when={opt.value === 'named_agent'}>
+                            <select
+                              class="sy-field sy-field-sm"
+                              data-testid="ap-prose-classifier-agent"
+                              aria-label="The agent that reads for all"
+                              aria-invalid={
+                                questionSettings().prose_classifier === 'named_agent' &&
+                                !questionSettings().prose_classifier_agent
+                                  ? 'true'
+                                  : undefined
+                              }
+                              disabled={questionSettings().prose_classifier !== 'named_agent'}
+                              onChange={(e) =>
+                                patchQuestionSettings({ prose_classifier_agent: e.currentTarget.value })
+                              }
+                            >
+                              <option value="" selected={!questionSettings().prose_classifier_agent}>
+                                Pick an agent…
+                              </option>
+                              <For each={classifierAgents()}>
+                                {(agent) => (
+                                  <option
+                                    value={agent}
+                                    selected={agent === questionSettings().prose_classifier_agent}
+                                  >
+                                    {agent}
+                                  </option>
+                                )}
+                              </For>
+                              {/* The saved agent stays shown when its account is gone; the hub refuses it on save. */}
+                              <Show
+                                when={
+                                  questionSettings().prose_classifier_agent &&
+                                  !classifierAgents().includes(questionSettings().prose_classifier_agent)
+                                }
+                              >
+                                <option value={questionSettings().prose_classifier_agent} selected>
+                                  {questionSettings().prose_classifier_agent} (no chat account)
+                                </option>
+                              </Show>
+                            </select>
+                          </Show>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </fieldset>
+              </Show>
 
               {/* Tiered Category Routing */}
               <fieldset

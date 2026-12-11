@@ -12,13 +12,26 @@ export type QuestionStatus = 'open' | 'answered' | 'delegated' | 'expired' | 'ca
 export type QuestionSource = 'ask_user' | 'elicitation' | 'prose' | 'observed';
 
 /** The detector rule that found a prose question (question.ProseRule). */
-export type ProseRule = 'question_mark' | 'handoff_phrase' | 'recommendation' | 'next_step';
+export type ProseRule = 'question_mark' | 'handoff_phrase' | 'recommendation' | 'next_step' | 'classifier';
 
 /**
  * The kind of answer a prose question wants (question.ProseShape): a yes or no to what
- * the agent proposes ("Go ahead" / "No"), a pick of one listed alternative, or words.
+ * the agent proposes ("Go ahead" / "No"), a pick of one listed alternative, any number of
+ * the listed items, or words.
  */
-export type ProseShape = 'confirm' | 'choice' | 'open';
+export type ProseShape = 'confirm' | 'choice' | 'multi' | 'open';
+
+/** What a yes to a prose question could do (question.ProseStakes): elevated when it could publish, delete or spend something. */
+export type ProseStakes = 'routine' | 'elevated';
+
+/** Who gave a prose question its shape (question.ProseShapeSource): the built-in detector, the classifier, or both agreeing. */
+export type ProseShapeSource = 'deterministic' | 'classifier' | 'both';
+
+/**
+ * Which agent reads the closing tails the built-in detector is unsure of
+ * (question.ProseClassifierMode): the agent that asked, one named agent, or none.
+ */
+export type ProseClassifierMode = 'asking_agent' | 'named_agent' | 'off';
 
 export type QuestionImpact = 'low' | 'medium' | 'high';
 
@@ -52,6 +65,8 @@ export interface QuestionCause {
 
 export interface QuestionAnswer {
   option_id?: string;
+  /** A multi: the options picked, in the question's order (`label` is their labels joined with "; "). */
+  option_ids?: string[];
   label?: string;
   text?: string;
   summary?: string;
@@ -182,6 +197,8 @@ export interface QuestionView extends Question {
   /** Prose questions: the detector rule that found it and the kind of answer it wants. */
   prose_rule?: ProseRule;
   prose_shape?: ProseShape;
+  prose_stakes?: ProseStakes;
+  prose_shape_source?: ProseShapeSource;
   chat_sid?: string;
   chat_title?: string;
   task_sid?: string;
@@ -204,12 +221,15 @@ export interface QuestionView extends Question {
 
 export interface QuestionAnswerRequest {
   option_id?: string;
+  /** A multi: the options picked (the hub composes the reply to the agent). */
+  option_ids?: string[];
   text?: string;
 }
 
-/** The answer "Adopt and reply" sends: one of the question's options, typed text, or both. */
+/** The answer "Adopt and reply" sends: one of the question's options (a multi: any of them), typed text, or both. */
 export interface QuestionAdoptReplyRequest {
   option_id?: string;
+  option_ids?: string[];
   text?: string;
   force_stop?: boolean;
 }
@@ -280,9 +300,15 @@ export interface QuestionSettings {
   auto_delegate: string[];
   delegation_grace_seconds: number;
   auto_permission_timeout_seconds: number;
+  prose_classifier: ProseClassifierMode;
+  /** The agent of `named_agent` ("claude", "codex", …); empty in the other modes. */
+  prose_classifier_agent: string;
 }
 
-/** PUT /api/questions/settings: a field left out keeps the hub's current value. */
+/**
+ * PUT /api/questions/settings: a field left out keeps the hub's current value.
+ * `prose_classifier`, when given, is sent with `prose_classifier_agent`.
+ */
 export type QuestionSettingsUpdate = Partial<QuestionSettings>;
 
 export const AUTO_PERMISSION_TIMEOUT_OPTIONS: ReadonlyArray<{
@@ -297,6 +323,12 @@ export const AUTO_PERMISSION_TIMEOUT_OPTIONS: ReadonlyArray<{
   { value: 90, label: '90s (default)', shortLabel: '90s' },
   { value: 120, label: '2m', shortLabel: '2m' },
   { value: 300, label: '5m', shortLabel: '5m' },
+];
+
+export const PROSE_CLASSIFIER_OPTIONS: ReadonlyArray<{ value: ProseClassifierMode; label: string }> = [
+  { value: 'asking_agent', label: 'The agent that asked (default)' },
+  { value: 'named_agent', label: 'One agent for all' },
+  { value: 'off', label: 'Off' },
 ];
 
 export const QUESTION_AUTONOMY_OPTIONS: ReadonlyArray<{

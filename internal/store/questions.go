@@ -86,8 +86,12 @@ type QuestionRef struct {
 // QuestionAnswer is how a question was answered and delivered.
 type QuestionAnswer struct {
 	OptionID string `json:"option_id,omitempty"`
-	Label    string `json:"label,omitempty"` // the option's label (empty for free text)
-	Text     string `json:"text,omitempty"`  // free text (or a note added to an option)
+	// OptionIDs are the options picked of a question that takes any number of them (a
+	// prose "multi"), in the question's order; OptionID is then empty and Label lists
+	// their labels.
+	OptionIDs []string `json:"option_ids,omitempty"`
+	Label     string   `json:"label,omitempty"` // the option's label (empty for free text)
+	Text      string   `json:"text,omitempty"`  // free text (or a note added to an option)
 	// Summary of the side conversation, delivered with the answer.
 	Summary string    `json:"summary,omitempty"`
 	By      Cause     `json:"by"`

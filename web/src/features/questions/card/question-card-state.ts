@@ -32,6 +32,8 @@ export interface AdoptConflict {
   error?: string;
   /** The option whose click hit the conflict: "Stop CLI & reply" sends it again. */
   optionId?: string;
+  /** A multi: the options that were ticked. */
+  optionIds?: string[];
 }
 
 /**
@@ -73,13 +75,21 @@ export interface QuestionCardState {
   clearConflict: () => void;
   /** Answers with an option (and what is typed, as a note). */
   choose: (o: QuestionOption) => void;
-  /** Enter: the primary action (while a proposal waits for review: accept it). */
+  /** A multi: the ids of the options ticked (once answered: the ones that were sent). */
+  picked: Accessor<ReadonlySet<string>>;
+  /** A multi: ticks or unticks an option. */
+  toggle: (o: QuestionOption) => void;
+  /** A multi: at least one option is ticked and can be sent. */
+  canSendPicked: Accessor<boolean>;
+  /** A multi: answers with the options ticked, in the question's order (and what is typed, as a note). */
+  sendPicked: () => boolean;
+  /** Enter: the primary action (a multi: send the ticked options; while a proposal waits for review: accept it). */
   primary: () => boolean;
   /** Commits the proposed answer now. */
   acceptProposal: () => void;
   /** N: the option that says no. */
   negative: () => boolean;
-  /** 1–9: a choice's option. */
+  /** 1–9: a choice's option (a multi: ticks or unticks it). */
   pick: (index: number) => boolean;
   /** Sends what is typed as the answer. */
   sendText: () => void;
@@ -99,6 +109,8 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
   const [typed, setTyped] = createSignal({ id: '', text: '' });
   const [conflictFor, setConflictFor] = createSignal<({ id: string } & AdoptConflict) | null>(null);
   const [vetoFor, setVetoFor] = createSignal('');
+  // What is ticked belongs to one question too.
+  const [ticked, setTicked] = createSignal<{ id: string; ids: ReadonlySet<string> }>({ id: '', ids: new Set() });
 
   const text = () => (typed().id === question().id ? typed().text : '');
   const setText = (value: string) => {
@@ -133,15 +145,28 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
   const grace = createMemo(() => graceCountdown(question(), app.questions.now()));
   const graceHeld = createMemo(() => !!question().delegation?.held_at);
   const ready = () => canAct() && !busy() && (!hasProposal() || vetoOpen());
+  // Until the user ticks something, an answered multi shows what was sent.
+  const picked = createMemo<ReadonlySet<string>>(() => {
+    const t = ticked();
+    if (t.id === question().id) return t.ids;
+    return new Set(pending() ? [] : (question().answer?.option_ids ?? []));
+  });
+  /** The ticked options' ids, in the question's order. */
+  const pickedIds = () => (question().options ?? []).filter((o) => picked().has(o.id)).map((o) => o.id);
+  const clearEntered = (id: string) => {
+    setTyped((cur) => (cur.id === id ? { id, text: '' } : cur));
+    setTicked((cur) => (cur.id === id ? { id: '', ids: new Set<string>() } : cur));
+  };
 
-  const adoptReply = (forceStop: boolean, optionId?: string) => {
+  const adoptReply = (forceStop: boolean, picks: { optionId?: string; optionIds?: string[] } = {}) => {
     const q = question();
     const note = text().trim();
-    if (!note && !optionId) return;
-    void app.questions.adoptReply(q, { optionId, text: note }, forceStop).then((res) => {
+    const { optionId, optionIds } = picks;
+    if (!note && !optionId && !optionIds?.length) return;
+    void app.questions.adoptReply(q, { optionId, optionIds, text: note }, forceStop).then((res) => {
       if (!res) return;
       if (res.question) {
-        setTyped((cur) => (cur.id === q.id ? { id: q.id, text: '' } : cur));
+        clearEntered(q.id);
         setConflictFor(null);
         if (res.adopt?.chat_sid) {
           const did =
@@ -155,7 +180,7 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
         return;
       }
       if (res.adopt && !res.adopt.ok) {
-        setConflictFor({ id: q.id, adopt: res.adopt, error: res.error, optionId });
+        setConflictFor({ id: q.id, adopt: res.adopt, error: res.error, optionId, optionIds });
       }
     });
   };
@@ -164,13 +189,45 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
     if (!ready()) return;
     const q = question();
     if (observed()) {
-      adoptReply(false, o.id);
+      adoptReply(false, { optionId: o.id });
       return;
     }
     const note = q.allow_text ? text().trim() : '';
     void app.questions.answer(q, note ? { option_id: o.id, text: note } : { option_id: o.id }).then((ok) => {
       if (ok) setTyped((cur) => (cur.id === q.id ? { id: q.id, text: '' } : cur));
     });
+  };
+
+  const toggle = (o: QuestionOption) => {
+    if (!ready() || !layout().checks) return;
+    const id = question().id;
+    const shown = picked();
+    // From the latest ticks, so two keys in a row both count.
+    setTicked((cur) => {
+      const ids = new Set(cur.id === id ? cur.ids : shown);
+      if (!ids.delete(o.id)) ids.add(o.id);
+      return { id, ids };
+    });
+    if (conflictFor()) setConflictFor(null);
+  };
+
+  const canSendPicked = createMemo(() => layout().checks && ready() && pickedIds().length > 0);
+
+  const sendPicked = (): boolean => {
+    if (!canSendPicked()) return false;
+    const q = question();
+    const optionIds = pickedIds();
+    if (observed()) {
+      adoptReply(false, { optionIds });
+      return true;
+    }
+    const note = q.allow_text ? text().trim() : '';
+    void app.questions
+      .answer(q, note ? { option_ids: optionIds, text: note } : { option_ids: optionIds })
+      .then((ok) => {
+        if (ok) clearEntered(q.id);
+      });
+    return true;
   };
 
   const chooseIf = (o: QuestionOption | undefined): boolean => {
@@ -211,20 +268,34 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
     conflict,
     clearConflict: () => setConflictFor(null),
     choose,
+    picked,
+    toggle,
+    canSendPicked,
+    sendPicked,
     primary: () => {
       if (hasProposal() && !vetoOpen()) {
         if (busy()) return false;
         void app.questions.accept(question());
         return true;
       }
-      return chooseIf(layout().primary);
+      return layout().checks ? sendPicked() : chooseIf(layout().primary);
     },
     acceptProposal: () => void app.questions.accept(question()),
     negative: () => chooseIf(layout().negative),
-    pick: (index) => (layout().list ? chooseIf(layout().others[index]) : false),
+    pick: (index) => {
+      const o = layout().others[index];
+      if (layout().checks) {
+        if (!o || !ready()) return false;
+        toggle(o);
+        return true;
+      }
+      return layout().list ? chooseIf(o) : false;
+    },
     sendText: () => {
       const note = text().trim();
       if (!note || !canAct() || busy()) return;
+      // A multi with options ticked: the text goes with them, as a note.
+      if (sendPicked()) return;
       const q = question();
       if (observed()) {
         adoptReply(false);
@@ -234,7 +305,7 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
         if (ok) setTyped((cur) => (cur.id === q.id ? { id: q.id, text: '' } : cur));
       });
     },
-    forceAdopt: () => adoptReply(true, conflict()?.optionId),
+    forceAdopt: () => adoptReply(true, { optionId: conflict()?.optionId, optionIds: conflict()?.optionIds }),
     discuss: () => {
       if (!pending() || observed()) return false;
       openHere();

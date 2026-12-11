@@ -13,9 +13,10 @@ import { observedClientLabel } from '../../core/state/work-logic';
 
 /**
  * The kind of ask, as its chip and its queue row name it: a yes or no to a proposal, a
- * pick of listed alternatives, words, an observed session's own prompt, or a permission.
+ * pick of one listed alternative, any number of the listed items, words, an observed
+ * session's own prompt, or a permission.
  */
-export type AskKind = 'confirm' | 'choice' | 'open' | 'prompt' | 'permission';
+export type AskKind = 'confirm' | 'choice' | 'multi' | 'open' | 'prompt' | 'permission';
 
 /** The chip's text for a kind. */
 export function askKindLabel(kind: AskKind): string {
@@ -24,6 +25,8 @@ export function askKindLabel(kind: AskKind): string {
       return 'Confirm';
     case 'choice':
       return 'Choice';
+    case 'multi':
+      return 'Pick any';
     case 'open':
       return 'Question';
     case 'prompt':
@@ -33,12 +36,20 @@ export function askKindLabel(kind: AskKind): string {
   }
 }
 
+/** A kind as a queue row names it, in lower case: the kind's own word, a multi "pick any". */
+export function askKindRowLabel(kind: AskKind): string {
+  return kind === 'multi' ? 'pick any' : kind;
+}
+
 export function askKind(q: Pick<QuestionView, 'kind' | 'source' | 'prose_shape' | 'options'>): AskKind {
   if (q.kind === 'permission') return 'permission';
   if (q.source === 'observed') return 'prompt';
   if (q.prose_shape) return q.prose_shape;
   return q.options?.length ? 'choice' : 'open';
 }
+
+/** What the "elevated" chip says of a prose question whose yes is not routine (`prose_stakes`). */
+export const ELEVATED_STAKES_HINT = 'Elevated stakes: a yes could publish, delete or spend something';
 
 /** The option ids the hub gives a prose question (internal/question/prose.go). */
 export const GO_AHEAD_OPTION = 'go_ahead';
@@ -65,12 +76,14 @@ export interface AskLayout {
   /** The option that says no (N): "No", "Deny". */
   negative?: QuestionOption;
   /**
-   * A choice: every option, in order, numbered 1–9. Otherwise the options that are neither
-   * the primary nor the negative (a permission's "Always allow").
+   * A choice and a multi: every option, in order, numbered 1–9. Otherwise the options that
+   * are neither the primary nor the negative (a permission's "Always allow").
    */
   others: QuestionOption[];
   /** A choice: one full-width button per option. */
   list: boolean;
+  /** A multi: one checkbox per option and a Send for the ones ticked. */
+  checks: boolean;
 }
 
 export function askLayout(q: Pick<QuestionView, 'kind' | 'source' | 'prose_shape' | 'options'>): AskLayout {
@@ -80,19 +93,21 @@ export function askLayout(q: Pick<QuestionView, 'kind' | 'source' | 'prose_shape
     case 'permission': {
       const negative = options.find(isReject);
       const primary = options.find((o) => o.kind === 'allow_once') ?? options.find((o) => o !== negative);
-      return { kind, primary, negative, others: options.filter((o) => o !== primary && o !== negative), list: false };
+      return { kind, primary, negative, others: options.filter((o) => o !== primary && o !== negative), list: false, checks: false };
     }
     case 'confirm': {
       const primary = options.find((o) => o.id === GO_AHEAD_OPTION) ?? options.find((o) => o.recommended) ?? options[0];
       const negative = options.find((o) => o.id === NO_OPTION) ?? options.find((o) => o !== primary);
-      return { kind, primary, negative, others: options.filter((o) => o !== primary && o !== negative), list: false };
+      return { kind, primary, negative, others: options.filter((o) => o !== primary && o !== negative), list: false, checks: false };
     }
     case 'choice':
-      return { kind, primary: options.find((o) => o.recommended), others: options, list: true };
+      return { kind, primary: options.find((o) => o.recommended), others: options, list: true, checks: false };
+    case 'multi':
+      return { kind, others: options, list: false, checks: true };
     case 'open':
     case 'prompt': {
       const primary = options.find((o) => o.id === YOU_DECIDE_OPTION);
-      return { kind, primary, others: options.filter((o) => o !== primary), list: options.length > (primary ? 1 : 0) };
+      return { kind, primary, others: options.filter((o) => o !== primary), list: options.length > (primary ? 1 : 0), checks: false };
     }
   }
 }

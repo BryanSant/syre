@@ -11,6 +11,7 @@ import {
   resourceLabel,
 } from '../models/control.models';
 import {
+  type ProseStakes,
   type QuestionImpact,
   type QuestionReversibility,
   type QuestionView,
@@ -51,6 +52,7 @@ import { type PrepareFailure, prepareFailures } from '../../features/checkout/ch
 import {
   GO_AHEAD_OPTION,
   askKind,
+  askKindRowLabel,
   askerName,
   inConfirmBatch,
 } from '../../features/questions/question-shape';
@@ -109,8 +111,10 @@ export interface DecisionEntry {
   at: string;
   /** The queue section it is listed under: its project, "Outside Syre", or "No project". */
   section: string;
-  /** Its kind as the queue row names it: confirm, choice, open, prompt, permission, request… */
+  /** Its kind as the queue row names it: confirm, choice, pick any, open, prompt, permission, request… */
   kindLabel: string;
+  /** A prose question: what a yes could do ('elevated': publish, delete or spend something). */
+  stakes?: ProseStakes;
   /** Who asks: "Claude", "Orchestrator", "Claude in a terminal". */
   who: string;
   /** The machine it waits on, when it has one. */
@@ -955,7 +959,8 @@ export class DecisionsStore {
       meta: [who, q.chat_sid || q.task_sid, q.machine_name, decidedSummary].filter(Boolean).join(' · '),
       at: pending ? q.blocked_since : q.answer?.at || q.closed_at || q.updated_at || q.blocked_since,
       section: q.observed ? OUTSIDE_SECTION : q.project_name || item?.projectName || NO_PROJECT_SECTION,
-      kindLabel: askKind(q),
+      kindLabel: askKindRowLabel(askKind(q)),
+      stakes: q.prose_stakes,
       who: askerName(q),
       machine: q.machine_name || undefined,
       sid: q.sid,

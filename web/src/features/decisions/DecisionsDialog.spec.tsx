@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import { Show, createSignal, flush } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer } from '../../core/app-context';
@@ -413,6 +413,38 @@ describe('DecisionsDialog (go ahead on all confirms)', () => {
     expect(screen.queryByTestId('decisions-batch')).not.toBeInTheDocument();
     expect(rows()).toEqual(['sx', 'sb', 'sc', 'so']);
     expect(screen.getByTestId('question-card')).toBeInTheDocument();
+
+    t.done();
+  });
+
+  it('a multi is answered from its own card with the items ticked, never by the confirm batch', async () => {
+    const t = mountDialog([
+      question('m', 9, {
+        prose_shape: 'multi',
+        prose_stakes: 'elevated',
+        options: [
+          { id: 'option_1', label: 'Tag the release' },
+          { id: 'option_2', label: 'Publish the notes' },
+        ],
+      }),
+      confirm('a', 6),
+      confirm('b', 3),
+    ]);
+
+    expect(screen.getByTestId('decisions-batch-open')).toHaveTextContent('2 confirms');
+    expect(shown()).toBe('sm');
+    expect(screen.getByTestId('question-kind')).toHaveTextContent('Pick any');
+    expect(screen.getByTestId('question-stakes')).toHaveTextContent('elevated');
+    const row = screen.getAllByTestId('decision-item')[0];
+    expect(row).toHaveTextContent('pick any');
+    expect(within(row).getByTestId('decision-stakes-badge')).toHaveTextContent('elevated');
+    expect(within(screen.getAllByTestId('decision-item')[1]).queryByTestId('decision-stakes-badge')).toBeNull();
+
+    fireEvent.keyDown(document.body, { key: '2', bubbles: true });
+    flush();
+    expect(screen.getByTestId('question-check-option_2')).toBeChecked();
+    fireEvent.keyDown(document.body, { key: 'Enter', bubbles: true });
+    await waitFor(() => expect(t.answer).toHaveBeenCalledWith('m', { option_ids: ['option_2'] }));
 
     t.done();
   });

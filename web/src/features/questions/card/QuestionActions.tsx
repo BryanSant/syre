@@ -99,8 +99,9 @@ export function QuestionAdoptNote(props: { card: QuestionCardState }) {
 /**
  * The action row. A confirm, a permission and an observed prompt: one primary (Enter) and
  * the option that says no (N) beside it. A choice: one button per option with the label as
- * the agent wrote it (1–9), the recommended one primary. An open question: "You decide".
- * "Discuss in a side chat" is always on the row.
+ * the agent wrote it (1–9), the recommended one primary. A multi: one checkbox per item
+ * (1–9 tick and untick), and Send (Enter) for the ones ticked. An open question: "You
+ * decide". "Discuss in a side chat" is always on the row.
  */
 export function QuestionActions(props: QuestionActionsProps) {
   const q = () => props.card.question();
@@ -165,8 +166,60 @@ export function QuestionActions(props: QuestionActionsProps) {
         </div>
       </Show>
 
+      <Show when={layout().checks}>
+        <div class="sy-q-checks" role="group" aria-label={`Pick any: ${q().prompt}`} data-testid="question-checks">
+          <For each={layout().others}>
+            {(o, i) => (
+              <label class="sy-q-check" data-option={o.id} data-disabled={disabled() ? '' : undefined}>
+                <input
+                  type="checkbox"
+                  class="sy-q-check-box"
+                  data-testid={`question-check-${o.id}`}
+                  checked={props.card.picked().has(o.id)}
+                  disabled={disabled()}
+                  aria-keyshortcuts={props.keys && i() < 9 ? String(i() + 1) : undefined}
+                  onChange={() => props.card.toggle(o)}
+                />
+                <span class="sy-q-option-text">
+                  {o.label}
+                  <Show when={o.consequence}>
+                    {(consequence) => <span class="sy-q-option-sub">{consequence()}</span>}
+                  </Show>
+                  <Show when={o.recommended}>
+                    <span class="sy-q-option-sub" data-testid="question-option-recommended">
+                      Recommended by {q().orchestrator ? 'the orchestrator' : agentName(q())}
+                    </span>
+                  </Show>
+                </span>
+                <KeyHint show={props.keys && i() < 9}>{String(i() + 1)}</KeyHint>
+              </label>
+            )}
+          </For>
+        </div>
+      </Show>
+
       <div class="sy-q-row" data-testid="question-action-row">
-        <Show when={!layout().list}>
+        <Show when={layout().checks}>
+          <button
+            type="button"
+            class="sy-btn sy-btn-primary sy-q-btn"
+            disabled={!props.card.canSendPicked()}
+            data-primary=""
+            data-testid="question-send-picked"
+            aria-keyshortcuts={props.keys ? 'Enter' : undefined}
+            onKeyDown={onKeyDown}
+            onClick={() => props.card.sendPicked()}
+          >
+            {props.card.adopting() ? 'Adopt and send' : 'Send'}
+            <Show when={props.card.picked().size > 0}>
+              <span class="sy-q-count" data-testid="question-picked-count">
+                {props.card.picked().size} of {layout().others.length}
+              </span>
+            </Show>
+            <KeyHint show={props.keys}>⏎</KeyHint>
+          </button>
+        </Show>
+        <Show when={!layout().list && !layout().checks}>
           <Show when={layout().primary}>
             {(o) => (
               <button
@@ -264,7 +317,10 @@ export function QuestionActions(props: QuestionActionsProps) {
                       type="button"
                       class="sy-btn sy-btn-sm sy-btn-danger"
                       data-testid="question-adopt-force"
-                      disabled={(!props.card.text().trim() && !conflict().optionId) || props.card.busy()}
+                      disabled={
+                        (!props.card.text().trim() && !conflict().optionId && !conflict().optionIds?.length) ||
+                        props.card.busy()
+                      }
                       onClick={() => props.card.forceAdopt()}
                     >
                       Stop CLI &amp; reply

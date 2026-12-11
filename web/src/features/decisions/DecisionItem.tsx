@@ -4,7 +4,7 @@ import { answerLabel } from '../../core/state/questions-logic';
 import { useApp } from '../../core/app-context';
 import { elapsedSince } from '../../shared/duration';
 import { Icon } from '../../shared/Icon';
-import { spokenDuration } from '../questions/question-shape';
+import { ELEVATED_STAKES_HINT, spokenDuration } from '../questions/question-shape';
 import './DecisionItem.css';
 
 export interface DecisionItemProps {
@@ -69,7 +69,8 @@ export function DecisionItem(props: DecisionItemProps) {
           : KIND_NAMES[e().kind];
     const waited = e().pending && e().question ? `, waiting ${spokenDuration(waitedMs())}` : '';
     const from = e().question ? [e().who, e().machine].filter(Boolean).join(', ') : e().meta;
-    return `${kind} (${decisionOwnershipLabel(e().ownership)}): ${e().title}. ${from}${waited}.`;
+    const stakes = e().stakes === 'elevated' ? ` ${ELEVATED_STAKES_HINT}.` : '';
+    return `${kind} (${decisionOwnershipLabel(e().ownership)}): ${e().title}. ${from}${waited}.${stakes}`;
   });
 
   return (
@@ -113,6 +114,7 @@ export function DecisionItem(props: DecisionItemProps) {
           when={
             e().questionImpact === 'high' ||
             e().reversibility === 'hard_to_reverse' ||
+            e().stakes === 'elevated' ||
             (e().blocksCount ?? 0) > 0 ||
             e().hardStop
           }
@@ -126,6 +128,11 @@ export function DecisionItem(props: DecisionItemProps) {
             <Show when={e().reversibility === 'hard_to_reverse'}>
               <span class="sy-dec-pill sy-dec-pill-reversibility" data-testid="decision-reversibility-badge">
                 Hard to reverse
+              </span>
+            </Show>
+            <Show when={e().stakes === 'elevated'}>
+              <span class="sy-dec-pill" data-testid="decision-stakes-badge" title={ELEVATED_STAKES_HINT}>
+                elevated
               </span>
             </Show>
             <Show when={(e().blocksCount ?? 0) > 0}>

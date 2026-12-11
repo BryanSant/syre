@@ -20,6 +20,13 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	cs := newChatServer(t)
 	w := cs.connectAgentWorker(t, "worker-prose", "prose-box", claudeAccount("claude", true))
 	chat := cs.createChat(t, map[string]any{"title": "prose test"})
+	// The worker here is scripted message by message: the classifier's own one-shot chat
+	// would arrive between the ones it expects.
+	set := cs.h.questions.Settings(ctx)
+	set.ProseClassifier = question.ProseClassifierOff
+	if _, err := cs.h.questions.SaveSettings(ctx, set); err != nil {
+		t.Fatal(err)
+	}
 
 	// 1. A turn ending with a prose question (even followed by reasoning) creates a Needs-you prose question.
 	turn1 := "turn-prose-1"
@@ -45,7 +52,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	if !strings.Contains(q.Context, "I think it is the correct thing to do.") {
 		t.Fatalf("expected context to carry reasoning, got %q", q.Context)
 	}
-	if q.Category != "prose:question_mark:confirm" {
+	if q.Category != "prose:question_mark:confirm:routine:deterministic" {
 		t.Fatalf("category = %q, want prose:question_mark:confirm", q.Category)
 	}
 	if len(q.Options) != 2 || q.Options[0].ID != "go_ahead" || !q.Options[0].Recommended || q.Options[1].ID != "no" {
@@ -85,7 +92,7 @@ func TestProseQuestionLifecycle(t *testing.T) {
 	}, hubchat.EmitOpts{})
 
 	qs, _ = cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
-	if len(qs) != 1 || qs[0].Category != "prose:handoff_phrase:open" || len(qs[0].Options) != 1 || qs[0].Options[0].ID != "you_decide" {
+	if len(qs) != 1 || qs[0].Category != "prose:handoff_phrase:open:routine:deterministic" || len(qs[0].Options) != 1 || qs[0].Options[0].ID != "you_decide" {
 		t.Fatalf("expected 1 handoff prose question, got %+v", qs)
 	}
 	q2 := qs[0]
@@ -327,7 +334,7 @@ func TestProseQuestionOptionsAnswerInOneClick(t *testing.T) {
 	}
 
 	qs := turn("t1", "The three commits fix the same bug. I recommend squashing them before the merge. Want me to do that?")
-	if len(qs) != 1 || qs[0].Category != "prose:question_mark:confirm" || qs[0].Answer != nil || qs[0].Options[0].Consequence != "I recommend squashing them before the merge." {
+	if len(qs) != 1 || qs[0].Category != "prose:question_mark:confirm:elevated:deterministic" || qs[0].Answer != nil || qs[0].Options[0].Consequence != "I recommend squashing them before the merge." {
 		t.Fatalf("confirm under autopilot: %+v", qs)
 	}
 	if got, want := answer(qs[0], map[string]any{"option_id": "go_ahead"}), "Yes, go ahead with what you recommended: “I recommend squashing them before the merge.”"; got != want {
@@ -338,7 +345,7 @@ func TestProseQuestionOptionsAnswerInOneClick(t *testing.T) {
 	}
 
 	qs = turn("t2", "Which approach do you prefer?\n\n- Option A: fast\n- Option B: thorough\n\nI recommend Option A.")
-	if len(qs) != 1 || qs[0].Category != "prose:question_mark:choice" || len(qs[0].Options) != 2 || !qs[0].Options[0].Recommended || qs[0].Recommendation != "option_1" || qs[0].Answer != nil {
+	if len(qs) != 1 || qs[0].Category != "prose:question_mark:choice:routine:deterministic" || len(qs[0].Options) != 2 || !qs[0].Options[0].Recommended || qs[0].Recommendation != "option_1" || qs[0].Answer != nil {
 		t.Fatalf("choice under autopilot: %+v", qs)
 	}
 	if got, want := answer(qs[0], map[string]any{"option_id": "option_2", "text": "and time it"}), "Go with: Option B: thorough\n\nand time it"; got != want {
@@ -370,7 +377,7 @@ func TestProseQuestionSideConversationThenOption(t *testing.T) {
 	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "tp", Text: "I recommend squashing the commits before the merge. Want me to do that?"}, hubchat.EmitOpts{})
 	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "tp", StopReason: protocol.StopEndTurn}, hubchat.EmitOpts{})
 	q := cs.waitQuestion(t, chat.ID, "the prose confirm", func(x store.Question) bool {
-		return x.Pending() && x.Category == "prose:question_mark:confirm"
+		return x.Pending() && x.Category == "prose:question_mark:confirm:elevated:deterministic"
 	})
 
 	cs.postQuestion(t, q, "ask", map[string]any{"text": "Why squash them?"})

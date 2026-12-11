@@ -315,10 +315,14 @@ export function sentMessage(q: QuestionView): string {
   return `${by} ${what}${summary}${how}`;
 }
 
-/** True when a key event comes from a text field (the queue's keys must not fire). */
+/**
+ * True when a key event comes from a text field (the queue's keys must not fire). A
+ * checkbox is not typed into: the keys work from it.
+ */
 export function fromTextField(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el || typeof el.tagName !== 'string') return false;
   const tag = el.tagName.toLowerCase();
+  if (tag === 'input' && (el as HTMLInputElement).type === 'checkbox') return false;
   return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
 }

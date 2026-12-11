@@ -16889,6 +16889,10 @@
         "type": "string",
         "optional": true
       },
+      "option_ids": {
+        "type": "[]string",
+        "optional": true
+      },
       "text": {
         "type": "string",
         "optional": true
@@ -16934,6 +16938,10 @@
     "question.AnswerInput": {
       "option_id": {
         "type": "string",
+        "optional": true
+      },
+      "option_ids": {
+        "type": "[]string",
         "optional": true
       },
       "text": {
@@ -16995,6 +17003,41 @@
         "optional": true
       }
     },
+    "question.CorpusClassification": {
+      "after": {
+        "type": "question.CorpusDetection"
+      },
+      "called": {
+        "type": "bool"
+      },
+      "error": {
+        "type": "string",
+        "optional": true
+      },
+      "is_ask": {
+        "type": "bool",
+        "optional": true
+      },
+      "millis": {
+        "type": "int64",
+        "optional": true
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "reject": {
+        "type": "string",
+        "optional": true
+      },
+      "signal": {
+        "type": "string",
+        "optional": true
+      },
+      "why": {
+        "type": "string"
+      }
+    },
     "question.CorpusDetection": {
       "matched": {
         "type": "bool"
@@ -17022,6 +17065,14 @@
       "shape": {
         "type": "question.ProseShape",
         "optional": true
+      },
+      "source": {
+        "type": "question.ProseShapeSource",
+        "optional": true
+      },
+      "stakes": {
+        "type": "question.ProseStakes",
+        "optional": true
       }
     },
     "question.CorpusRow": {
@@ -17039,6 +17090,10 @@
       },
       "chat": {
         "type": "string",
+        "optional": true
+      },
+      "classifier": {
+        "type": "*question.CorpusClassification",
         "optional": true
       },
       "detector": {
@@ -17218,6 +17273,12 @@
       "delegation_grace_seconds": {
         "type": "int"
       },
+      "prose_classifier": {
+        "type": "question.ProseClassifierMode"
+      },
+      "prose_classifier_agent": {
+        "type": "string"
+      },
       "safety_valve_categories": {
         "type": "[]string"
       }
@@ -17386,6 +17447,14 @@
         "type": "question.ProseShape",
         "optional": true
       },
+      "prose_shape_source": {
+        "type": "question.ProseShapeSource",
+        "optional": true
+      },
+      "prose_stakes": {
+        "type": "question.ProseStakes",
+        "optional": true
+      },
       "rationale": {
         "type": "string",
         "optional": true
@@ -17467,6 +17536,32 @@
         "type": "string"
       }
     },
+    "question.proseClassifierOutput": {
+      "ask": {
+        "type": "string"
+      },
+      "is_ask": {
+        "type": "bool"
+      },
+      "options": {
+        "type": "[]string"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "recommendation": {
+        "type": "string"
+      },
+      "recommended": {
+        "type": "*int"
+      },
+      "shape": {
+        "type": "string"
+      },
+      "stakes": {
+        "type": "string"
+      }
+    },
     "question/questionhttp.settingsPutRequest": {
       "answer_source": {
         "type": "string"
@@ -17488,6 +17583,12 @@
       },
       "delegation_grace_seconds": {
         "type": "*int"
+      },
+      "prose_classifier": {
+        "type": "question.ProseClassifierMode"
+      },
+      "prose_classifier_agent": {
+        "type": "string"
       },
       "safety_valve_categories": {
         "type": "[]string"
@@ -21612,6 +21713,10 @@
         "type": "string",
         "optional": true
       },
+      "option_ids": {
+        "type": "[]string",
+        "optional": true
+      },
       "preparing": {
         "type": "bool",
         "optional": true
@@ -24386,7 +24491,13 @@
       "cannot_stop",
       "conflict"
     ],
+    "question.ProseClassifierMode": [
+      "asking_agent",
+      "named_agent",
+      "off"
+    ],
     "question.ProseRule": [
+      "classifier",
       "handoff_phrase",
       "next_step",
       "question_mark",
@@ -24395,7 +24506,21 @@
     "question.ProseShape": [
       "choice",
       "confirm",
+      "multi",
       "open"
+    ],
+    "question.ProseShapeSource": [
+      "both",
+      "classifier",
+      "deterministic"
+    ],
+    "question.ProseStakes": [
+      "elevated",
+      "routine"
+    ],
+    "question.proseClassifyWhy": [
+      "open",
+      "signal"
     ],
     "registry.Action": [
       "delete",

@@ -69,6 +69,7 @@ func TestAutopilotPolicyFleetGetPutAndImportRoundTrip(t *testing.T) {
 			"delegation_grace_seconds":        300,
 			"auto_permission_timeout_seconds": 60,
 			"auto_answer_hard_to_reverse":     true,
+			"prose_classifier":                "off",
 			"safety_valve_categories":         []string{"risk", "policy", "architecture"},
 			"category_routes": map[string]string{
 				"implementation": "local_recommendation",
@@ -98,6 +99,7 @@ func TestAutopilotPolicyFleetGetPutAndImportRoundTrip(t *testing.T) {
 		updated.QuestionSettings.DelegationGraceSeconds != 300 ||
 		updated.QuestionSettings.AutoPermissionTimeoutSeconds != 60 ||
 		!updated.QuestionSettings.AutoAnswerHardToReverse ||
+		updated.QuestionSettings.ProseClassifier != question.ProseClassifierOff ||
 		updated.QuestionSettings.CategoryRoutes["architecture"] != question.DecisionRouteOrchestrator {
 		t.Fatalf("updated question_settings = %+v", updated.QuestionSettings)
 	}
@@ -159,6 +161,28 @@ func TestAutopilotPolicyValidationRejectsInvalidBundlesAtomically(t *testing.T) 
 					"autonomy_level":                  "manual",
 					"delegation_grace_seconds":        600,
 					"auto_permission_timeout_seconds": 45,
+				},
+			},
+		},
+		{
+			name: "invalid question_settings prose_classifier",
+			payload: map[string]any{
+				"question_settings": map[string]any{
+					"autonomy_level":                  "manual",
+					"delegation_grace_seconds":        600,
+					"auto_permission_timeout_seconds": 90,
+					"prose_classifier":                "cheapest",
+				},
+			},
+		},
+		{
+			name: "question_settings prose_classifier named_agent without an agent",
+			payload: map[string]any{
+				"question_settings": map[string]any{
+					"autonomy_level":                  "manual",
+					"delegation_grace_seconds":        600,
+					"auto_permission_timeout_seconds": 90,
+					"prose_classifier":                "named_agent",
 				},
 			},
 		},

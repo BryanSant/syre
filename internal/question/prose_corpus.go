@@ -91,6 +91,9 @@ type CorpusDetection struct {
 	Options        []string   `json:"options,omitempty"`
 	// Recommended is the label of the option marked recommended.
 	Recommended string `json:"recommended,omitempty"`
+	// Stakes and Source are the question's stakes and who gave it its shape.
+	Stakes ProseStakes      `json:"stakes,omitempty"`
+	Source ProseShapeSource `json:"source,omitempty"`
 }
 
 // CorpusRow is one reply of the corpus.
@@ -116,6 +119,9 @@ type CorpusRow struct {
 	// Raised is the category of the question the hub raised at the time, "" when none.
 	Raised   string          `json:"raised,omitempty"`
 	Detector CorpusDetection `json:"detector"`
+	// Classifier is what the classifier pipeline did with the row (ClassifyProseCorpus);
+	// nil when the pre-filter did not send it to the model, or the pipeline was not run.
+	Classifier *CorpusClassification `json:"classifier,omitempty"`
 }
 
 // corpusTailParas is how many closing paragraphs a row keeps: one more than the
@@ -533,7 +539,7 @@ func (s CorpusSummary) Precision() (float64, bool) {
 func (s CorpusSummary) Recall() (float64, bool) { return ratio(s.MatchedAsked, s.Asked) }
 
 // ShapeAccuracy is, of the matched asks answered with a yes, a no or a pick, the share
-// whose shape fits the answer: confirm for a yes or a no, choice for a pick.
+// whose shape fits the answer: confirm for a yes or a no, choice or multi for a pick.
 func (s CorpusSummary) ShapeAccuracy() (float64, bool) {
 	fit, all := 0, 0
 	for _, a := range corpusAnswers {
@@ -542,7 +548,7 @@ func (s CorpusSummary) ShapeAccuracy() (float64, bool) {
 				continue
 			}
 			all += n
-			if (a == CorpusAnswerPick) == (shape == ProseShapeChoice) && shape != ProseShapeOpen {
+			if (a == CorpusAnswerPick) == (shape == ProseShapeChoice || shape == ProseShapeMulti) && shape != ProseShapeOpen {
 				fit += n
 			}
 		}
@@ -657,15 +663,15 @@ func (s CorpusSummary) Write(w io.Writer) error {
 	fmt.Fprintf(&b, "detector: precision %s (%d of %d labelled matches were asks), recall %s (%d of %d asks matched)\n",
 		pct(s.Precision()), s.MatchedAsked, s.MatchedAsked+s.MatchedNotAsked, pct(s.Recall()), s.MatchedAsked, s.Asked)
 	fmt.Fprintf(&b, "one click: %d of %d asks answered with a yes, no or pick get options\n", s.OneClick, s.DecisionReplies)
-	b.WriteString("answers of the asks against the shape the detector gave (rows, unmatched, confirm, choice, open):\n")
+	b.WriteString("answers of the asks against the shape the detector gave (rows, unmatched, confirm, choice, multi, open):\n")
 	for _, a := range corpusAnswers {
 		sh, n := s.Answers[a], 0
 		for _, c := range sh {
 			n += c
 		}
-		fmt.Fprintf(&b, "  %-6s %5d %5d %5d %5d %5d\n", a, n, sh[""], sh[ProseShapeConfirm], sh[ProseShapeChoice], sh[ProseShapeOpen])
+		fmt.Fprintf(&b, "  %-6s %5d %5d %5d %5d %5d %5d\n", a, n, sh[""], sh[ProseShapeConfirm], sh[ProseShapeChoice], sh[ProseShapeMulti], sh[ProseShapeOpen])
 	}
-	fmt.Fprintf(&b, "shape accuracy: %s of the matched asks answered yes, no or pick (confirm for yes and no, choice for a pick)\n", pct(s.ShapeAccuracy()))
+	fmt.Fprintf(&b, "shape accuracy: %s of the matched asks answered yes, no or pick (confirm for yes and no, choice or multi for a pick)\n", pct(s.ShapeAccuracy()))
 	b.WriteString("per rule (matches, asks, not asks, precision, share of all asks, shapes):\n")
 	for _, r := range s.Rules {
 		shapes := make([]string, 0, len(r.Shapes))
@@ -691,12 +697,20 @@ func corpusDetect(text string) CorpusDetection {
 	if !ok {
 		return CorpusDetection{}
 	}
-	d := CorpusDetection{Matched: true, Rule: m.Rule, Shape: m.Shape, Prompt: m.Prompt, Recommendation: m.Recommendation}
+	return corpusDetection(m)
+}
+
+// corpusDetection is match m as a corpus row keeps it.
+func corpusDetection(m proseMatch) CorpusDetection {
+	d := CorpusDetection{
+		Matched: true, Rule: m.Rule, Shape: m.Shape, Prompt: m.Prompt, Recommendation: m.Recommendation,
+		Stakes: m.stakes(""), Source: m.Source,
+	}
 	if m.Shape == ProseShapeOpen {
 		// "You decide" answers nothing the user would have said: an open ask has no options.
 		return d
 	}
-	for _, o := range proseQuestion(m).Options {
+	for _, o := range proseQuestion(m, "").Options {
 		d.Options = append(d.Options, o.Label)
 		if o.Recommended {
 			d.Recommended = o.Label

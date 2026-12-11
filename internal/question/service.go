@@ -210,6 +210,9 @@ type Deps struct {
 	Background    Background
 	// Observed is optional: nil when observed external task integration is unavailable.
 	Observed ObservedTasks
+	// OneShot runs the prose-question classifier's model call; optional: nil leaves
+	// every prose question as the detector read it.
+	OneShot OneShot
 	// Lifetime ends when the hub shuts down: a waiting ask_user call then returns.
 	Lifetime context.Context
 	// AskTimeout is how long ask_user waits for the user before the agent's own call
@@ -236,6 +239,7 @@ type Service struct {
 	orchestrators Orchestrators
 	bg            Background
 	observed      ObservedTasks
+	oneShot       OneShot
 	life          context.Context
 	askTimeout    func() time.Duration
 	kaShow        func(ctx context.Context, id string) ([]byte, error)
@@ -275,6 +279,16 @@ type Service struct {
 	autoPermTimeoutOverride time.Duration
 	// refCache caches resolved references briefly.
 	refCache map[string]refCacheEntry
+	// proseClassified: the tails sent to the prose classifier ("<scope>|<prose key>"), so
+	// each is sent once; proseAwait: session scope -> the prose key of the tail it still
+	// stands at (dropped when a turn begins or the session ends), so an answer for a
+	// session that moved on is dropped.
+	proseClassified map[string]time.Time
+	proseAwait      map[string]string
+	// proseSlots bounds the classifications that run at once; classifyTimeout overrides
+	// oneshot.DefaultTimeout in tests.
+	proseSlots      chan struct{}
+	classifyTimeout time.Duration
 }
 
 // New builds the Service.
@@ -282,7 +296,7 @@ func New(d Deps) *Service {
 	return &Service{
 		store: d.Store, links: d.Links, chats: d.Chats, timeline: d.Timeline, updates: d.Updates,
 		activity: d.Activity, accounts: d.Accounts, work: d.Work, orchestrators: d.Orchestrators,
-		bg: d.Background, observed: d.Observed, life: d.Lifetime, askTimeout: d.AskTimeout, kaShow: d.KaShow, ghPRView: d.GHPRView,
+		bg: d.Background, observed: d.Observed, oneShot: d.OneShot, life: d.Lifetime, askTimeout: d.AskTimeout, kaShow: d.KaShow, ghPRView: d.GHPRView,
 		logger:         cmp.Or(d.Logger, slog.Default()),
 		threadText:     map[string][]threadMsg{},
 		summaryWaiters: map[string]chan string{},
@@ -291,6 +305,10 @@ func New(d Deps) *Service {
 		adopting:       map[string]bool{},
 		preapproved:    map[string]observedPreapproval{},
 		refCache:       map[string]refCacheEntry{},
+
+		proseClassified: map[string]time.Time{},
+		proseAwait:      map[string]string{},
+		proseSlots:      make(chan struct{}, proseClassifyParallel),
 	}
 }
 
