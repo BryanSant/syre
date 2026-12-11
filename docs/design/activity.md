@@ -699,7 +699,9 @@ Fleet (`PipelineFleet.tsx`; shown while the fleet has a machine) has no avatar o
 Its first row, "Total Load", reads like a project's: the name in bold, the fleet's load
 percent right after it in the load's colour (left out when the fleet has no load), and at
 the right the tasks running across the fleet (`fleetCapacity().active_sessions`: "1 task",
-"3 tasks", "0 tasks"). Under it are at most four machines, then "N more", a link to the
+"3 tasks", "0 tasks"). Under it are the fleet's meters (`fleetMeters`: every online machine
+added up, the compact meters of the Fleet header, whose card opens upward; left out while no
+machine has reported any). Under them are at most four machines, then "N more", a link to the
 Fleet view, when the fleet has more. Which four (`rankFleetMachines`): online machines
 before the others, then the most loaded first, then by name and id. Load compares in whole
 percent, what the row shows, so a score that moves by less swaps no rows; a machine with
@@ -721,7 +723,7 @@ that line is amber for a hold the hub or the policy set and muted for one the us
 heartbeat said: "offline", "starting" or "reconnecting" (the hub just woke from sleep), with
 a flat grey avatar. The row's tooltip has the machine's name, load level, active sessions,
 free memory and free CPU (normalized over all cores). The Fleet view is the one arranged by
-machine, with every machine and its meters.
+machine, with every machine and its own meters.
 
 The spinner and the load avatar are also used in
 Fleet's machine rows and session cards, Observe tile headers, Plan cards, the session strip,
