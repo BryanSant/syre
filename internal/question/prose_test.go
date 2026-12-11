@@ -1,8 +1,12 @@
 package question
 
 import (
+	"encoding/json/v2"
 	"strings"
 	"testing"
+
+	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/store"
 )
 
 func TestDetectProseQuestion(t *testing.T) {
@@ -253,5 +257,42 @@ func TestDetectProseQuestion(t *testing.T) {
 				t.Errorf("context = %q, want substring %q", got.Context, c.wantContext)
 			}
 		})
+	}
+}
+
+// The walk back for a turn's last answer stops where the turn began: at the note of a
+// turn Syre started as at a user's message, so the turn before is not read as this one's.
+func TestTurnAssistantTextStopsAtASyreStartedTurn(t *testing.T) {
+	t.Parallel()
+	s, st := newTestService(t)
+	chat := newTestChat(t, st, "orchestrator")
+	seq := int64(0)
+	add := func(ev protocol.AgentChatEvent) {
+		t.Helper()
+		seq++
+		ev.ChatID, ev.Seq = chat.ID, seq
+		raw, err := json.Marshal(ev, protocol.JSONOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AppendChatEvent(t.Context(), store.ChatEvent{ChatID: chat.ID, Seq: seq, TurnID: ev.TurnID, Kind: ev.Kind, JSON: string(raw)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := func() protocol.AgentChatEvent {
+		return protocol.AgentChatEvent{ChatID: chat.ID, Seq: seq + 1, Kind: protocol.EventTurnEnd}
+	}
+	// A turn that was cut off with its answer and no turn end, then a turn Syre started.
+	add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: "ship it"})
+	add(protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "Shall I push?"})
+	add(protocol.AgentChatEvent{Kind: protocol.EventSyreNote, Text: "[SYRE PULSE | autopilot on | 14:32]", StartsTurn: true})
+	if got := s.TurnAssistantText(t.Context(), chat.ID, end()); got != "" {
+		t.Fatalf("a Syre-started turn with no answer = %q, want none", got)
+	}
+	// A note that goes with the turn starts nothing: the walk passes it.
+	add(protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "No action needed."})
+	add(protocol.AgentChatEvent{Kind: protocol.EventSyreNote, Text: "[Syre] steered in"})
+	if got := s.TurnAssistantText(t.Context(), chat.ID, end()); got != "No action needed." {
+		t.Fatalf("the Syre-started turn's answer = %q", got)
 	}
 }

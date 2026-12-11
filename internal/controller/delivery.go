@@ -465,7 +465,8 @@ func (h *Hub) undeliveredEvents(ctx context.Context, cs store.ChatSession) []sto
 // yet: commitNote records it as told only as the turn's prompt goes out, so a send that
 // is refused leaves the events (and the vetoes in them) to the next turn.
 type eventNote struct {
-	text  string
+	text string
+	// pulse is the board pulse in text (nil: none), for the transcript to show.
 	pulse *protocol.BoardPulse
 	// cursor is the chat's notes cursor once the note is told.
 	cursor int64

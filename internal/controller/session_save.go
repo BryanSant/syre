@@ -674,6 +674,8 @@ type mdTurnBlock struct {
 
 type mdTurnBuf struct {
 	userText string
+	// syreText is the note that began a turn Syre started (such a turn has no userText).
+	syreText string
 	blocks   []mdTurnBlock
 	msgIdx   map[string]int
 	toolIdx  map[string]int
@@ -681,13 +683,14 @@ type mdTurnBuf struct {
 
 func (tb *mdTurnBuf) reset() {
 	tb.userText = ""
+	tb.syreText = ""
 	tb.blocks = tb.blocks[:0]
 	clear(tb.msgIdx)
 	clear(tb.toolIdx)
 }
 
 func (tb *mdTurnBuf) empty() bool {
-	return tb.userText == "" && len(tb.blocks) == 0
+	return tb.userText == "" && tb.syreText == "" && len(tb.blocks) == 0
 }
 
 func (tb *mdTurnBuf) addDelta(msgID, text string) {
@@ -809,17 +812,25 @@ func (m *chatMarkdown) addFile(p string) {
 }
 
 // onEvent buffers a top-level chat event into the current turn, writing the turn out
-// when a new user message starts or the turn ends.
+// when a new turn begins (a user message, or the note of a turn Syre started) or the
+// turn ends.
 func (m *chatMarkdown) onEvent(ev protocol.AgentChatEvent) error {
 	if ev.ParentToolCallID != "" {
 		return nil
 	}
 	switch ev.Kind {
-	case protocol.EventUserMessage:
+	case protocol.EventUserMessage, protocol.EventSyreNote:
+		if !ev.BeginsTurn() {
+			return nil // a note with a prompt or steered into a turn is not saved
+		}
 		if err := m.flush(); err != nil {
 			return err
 		}
-		m.tb.userText = strings.TrimSpace(ev.Text)
+		if ev.Kind == protocol.EventSyreNote {
+			m.tb.syreText = strings.TrimSpace(ev.Text)
+		} else {
+			m.tb.userText = strings.TrimSpace(ev.Text)
+		}
 	case protocol.EventMessageDelta:
 		m.tb.addDelta(ev.MessageID, ev.Text)
 	case protocol.EventMessage:
@@ -833,19 +844,24 @@ func (m *chatMarkdown) onEvent(ev protocol.AgentChatEvent) error {
 	case protocol.EventSessionReady, protocol.EventStatus, protocol.EventThoughtDelta, protocol.EventPlan,
 		protocol.EventElicitation, protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit,
 		protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
-		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
+		protocol.EventNotice, protocol.EventSteerHeard, protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 	return nil
 }
 
-// flush writes the buffered turn (the user's message, then the agent's text and tool
-// calls) and empties the buffer.
+// flush writes the buffered turn (what started it: the user's message or Syre's note;
+// then the agent's text and tool calls) and empties the buffer.
 func (m *chatMarkdown) flush() error {
 	if m.tb.empty() {
 		return nil
 	}
 	if m.tb.userText != "" {
 		if _, err := fmt.Fprintf(m.w, "## You\n\n%s\n\n", m.tb.userText); err != nil {
+			return err
+		}
+	}
+	if m.tb.syreText != "" {
+		if _, err := fmt.Fprintf(m.w, "## Syre\n\n%s\n\n", m.tb.syreText); err != nil {
 			return err
 		}
 	}

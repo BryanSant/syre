@@ -9814,6 +9814,10 @@
       "seq": {
         "type": "int64"
       },
+      "starts_turn": {
+        "type": "bool",
+        "optional": true
+      },
       "status": {
         "type": "protocol.ChatStatus",
         "optional": true

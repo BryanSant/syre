@@ -83,7 +83,7 @@ var TaskEventKeepKinds = []string{
 // changes are dropped.
 var ChatEventKeepKinds = []string{
 	"user_message", // the user's prompt (hub-generated)
-	"syre_note",    // fleet note prepended to a prompt (hub-generated)
+	"syre_note",    // what Syre told the agent: with a prompt, or starting a turn of its own (hub-generated)
 	"message",      // the agent's complete reply
 	"session_ready",
 	"turn_end",

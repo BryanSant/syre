@@ -129,6 +129,8 @@ export interface SyreNoteItem {
   turnId: string;
   text: string;
   pulse?: BoardPulse;
+  /** The note began a turn Syre started (no user prompt): a turn boundary, as a prompt is. */
+  startsTurn?: boolean;
   at: string;
   seqs?: number[];
 }
@@ -452,10 +454,13 @@ export function applyEvent(state: TranscriptState, ev: AgentChatEvent): Transcri
         turnId,
         text,
         pulse: ev.pulse,
+        startsTurn: ev.starts_turn || undefined,
         at,
         seqs: ev.seq > 0 ? [ev.seq] : undefined,
       };
-      return { ...s, items: [...s.items, item] };
+      const next = { ...s, items: [...s.items, item] };
+      // A turn Syre started begins here, as a user's turn begins at its prompt.
+      return ev.starts_turn ? { ...next, currentTurnId: turnId, status: 'working', subtitle: '' } : next;
     }
 
     case AGENT_EVENT.notice:

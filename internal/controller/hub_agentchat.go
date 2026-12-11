@@ -175,8 +175,14 @@ type AgentAccountView struct {
 func (h *Hub) emitChatEvent(ctx context.Context, chatID string, ev protocol.AgentChatEvent, o hubchat.EmitOpts) (protocol.AgentChatEvent, bool) {
 	ctx = context.WithoutCancel(ctx)
 	cs, out, ok := h.emitChatEventLocked(ctx, chatID, ev, o)
-	if ok && out.Kind == protocol.EventUserMessage && cs.QuestionID == "" {
-		h.questions.CloseProseOnTurnStart(ctx, chatID, out.Text, cause.From(ctx))
+	if ok && out.BeginsTurn() && cs.QuestionID == "" {
+		// Only a person's message can be the reply to a guessed question: a turn Syre
+		// started has no reply text.
+		reply := ""
+		if out.Kind == protocol.EventUserMessage {
+			reply = out.Text
+		}
+		h.questions.CloseProseOnTurnStart(ctx, chatID, reply, cause.From(ctx))
 	}
 	if ok && out.Kind == protocol.EventTurnEnd && cs.QuestionID == "" {
 		h.questions.CreateFromProse(ctx, cs, out)
@@ -400,7 +406,11 @@ func (e *chatEmit) persist(ctx context.Context, cs store.ChatSession) bool {
 // question) know when the engine turn is actually idle and ready to be woken.
 func (rt *agentChatRT) trackTurn(ev protocol.AgentChatEvent) {
 	switch ev.Kind {
-	case protocol.EventUserMessage:
+	case protocol.EventUserMessage, protocol.EventSyreNote:
+		// A note that goes with a prompt or into a running turn starts nothing.
+		if !ev.BeginsTurn() {
+			return
+		}
 		rt.turnActive = true
 		if ev.TurnID != "" && rt.turnID == "" {
 			rt.turnID = ev.TurnID
@@ -427,7 +437,7 @@ func (rt *agentChatRT) trackTurn(ev protocol.AgentChatEvent) {
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
 		protocol.EventJob, protocol.EventTitle, protocol.EventNotice, protocol.EventSteerHeard,
-		protocol.EventSyreNote, protocol.EventMachineSwitched, protocol.EventContinued:
+		protocol.EventMachineSwitched, protocol.EventContinued:
 	}
 }
 
@@ -1345,40 +1355,36 @@ func (h *Hub) sendAgentChatNote(ctx context.Context, cs store.ChatSession, req h
 	if err != nil {
 		return err
 	}
-	if told != nil {
-		noteEv := protocol.AgentChatEvent{
-			Kind:   protocol.EventSyreNote,
-			TurnID: turnID,
-			Text:   req.Content,
-			Pulse:  told.pulse,
-		}
-		h.emitChatEvent(ctx, cs.ID, noteEv, hubchat.EmitOpts{
-			Update: func(s *store.ChatSession) {
-				s.Status = protocol.ChatStatusWorking
-				s.LastErrorJSON = ""
-			},
-		})
-	} else {
-		userEv := protocol.AgentChatEvent{
-			Kind:        protocol.EventUserMessage,
-			TurnID:      turnID,
-			Text:        req.Content,
-			Attachments: req.Attachments,
-			Images:      h.stagedImages.Lookup(req.Attachments),
-		}
-		h.emitChatEvent(ctx, cs.ID, userEv, hubchat.EmitOpts{
-			Update: func(s *store.ChatSession) {
-				s.Status = protocol.ChatStatusWorking
-				s.LastErrorJSON = ""
-				if chatTitleAcceptsPrompt(*s) {
-					if title := chatTitleFromPrompt(req.Content, req.Attachments); title != "" {
-						s.Title = title
-						s.TitleSource = store.ChatTitleSourcePrompt
-					}
-				}
-			},
-		})
+	// What starts the turn: the user's message, or Syre's note for a turn of its own.
+	startEv := protocol.AgentChatEvent{
+		Kind:        protocol.EventUserMessage,
+		TurnID:      turnID,
+		Text:        req.Content,
+		Attachments: req.Attachments,
+		Images:      h.stagedImages.Lookup(req.Attachments),
 	}
+	if told != nil {
+		startEv = protocol.AgentChatEvent{
+			Kind:       protocol.EventSyreNote,
+			TurnID:     turnID,
+			Text:       req.Content,
+			Pulse:      told.pulse,
+			StartsTurn: true,
+		}
+	}
+	h.emitChatEvent(ctx, cs.ID, startEv, hubchat.EmitOpts{
+		Update: func(s *store.ChatSession) {
+			s.Status = protocol.ChatStatusWorking
+			s.LastErrorJSON = ""
+			// Only a person's prompt names the chat: a turn Syre started never does.
+			if told == nil && chatTitleAcceptsPrompt(*s) {
+				if title := chatTitleFromPrompt(req.Content, req.Attachments); title != "" {
+					s.Title = title
+					s.TitleSource = store.ChatTitleSourcePrompt
+				}
+			}
+		},
+	})
 	if exhausted != nil {
 		exhausted.TurnID = turnID
 		h.emitChatEvent(ctx, cs.ID, *exhausted, hubchat.EmitOpts{})
@@ -1576,39 +1582,34 @@ func (h *Hub) openChatTurn(ctx context.Context, cs store.ChatSession, wc *worker
 // questions it stopped waiting for, a fork's history), each also shown in the chat
 // as a Syre note. events is the fleet-event note the prompt carries.
 func (h *Hub) chatPromptText(ctx context.Context, cs store.ChatSession, req hubchat.SendRequest, turnID string, told *eventNote) (text string, events *eventNote) {
-	prepend := func(note string) {
-		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note}, hubchat.EmitOpts{})
+	// pulse is the board pulse note carries (nil: a plain note).
+	prepend := func(note string, pulse *protocol.BoardPulse) {
+		h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: turnID, Text: note, Pulse: pulse}, hubchat.EmitOpts{})
 		text = note + "\n\n" + text
 	}
 	// Tell the agent what the user (or Syre) did since its last turn that concerns it.
 	text = req.Content
 	// What an update cut off, when the chat did not resume on its own (internal/fleetupdate).
 	if note := h.updates.TakeNote(ctx, cs.ID); note != "" {
-		prepend(note)
+		prepend(note, nil)
 	}
 	events = told
 	if events == nil {
 		n := h.prepareNote(ctx, cs.ID)
 		events = &n
 		if n.text != "" {
-			h.emitChatEvent(ctx, cs.ID, protocol.AgentChatEvent{
-				Kind:   protocol.EventSyreNote,
-				TurnID: turnID,
-				Text:   n.text,
-				Pulse:  n.pulse,
-			}, hubchat.EmitOpts{})
-			text = n.text + "\n\n" + text
+			prepend(n.text, n.pulse)
 		}
 	}
 	// Answers to questions the agent stopped waiting for go with its next prompt.
 	if cs.QuestionID == "" && !strings.HasPrefix(req.Content, hubchat.NotePrefix+" Answer to your earlier question") && !strings.HasPrefix(req.Content, hubchat.NotePrefix+" Correction to your question") {
 		if note := h.questions.TakeAnswerNotes(ctx, cs.ID); note != "" {
-			prepend(note)
+			prepend(note, nil)
 		}
 	}
 	// A forked chat's first prompt carries the conversation it was forked from.
 	if history := h.forkPreamble(ctx, cs.ID); history != "" {
-		prepend(history)
+		prepend(history, nil)
 	}
 	return text, events
 }

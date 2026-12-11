@@ -166,4 +166,44 @@ describe('groupTurns', () => {
     expect(turns[1].work).toHaveLength(0);
     expect(turns[1].answer?.text).toBe('No action needed.');
   });
+
+  it('groups consecutive Syre-started turns as turns of their own, each led by its note', () => {
+    const turns = groupTurns(
+      items([
+        // A page that begins with a line of no turn: the note after it still starts a turn.
+        ev('notice', { turn_id: '', text: 'Syre restarted box to update.' }),
+        ev('syre_note', { turn_id: 'p1', text: '[SYRE PULSE | autopilot on | 14:32]', starts_turn: true }),
+        ev('tool_call', { turn_id: 'p1', tool_call: { id: 'tc1', name: 'backlog', status: 'completed' } }),
+        ev('message', { turn_id: 'p1', message_id: 'm1', text: 'Dispatched SYR-1.' }),
+        // No turn_end (the turn was cut off): the next note alone closes it.
+        ev('syre_note', { turn_id: 'p2', text: '[Syre] Since your last turn:\n- 14:40 User paused box', starts_turn: true }),
+        // A note that goes with the running turn starts nothing.
+        ev('syre_note', { turn_id: 'p2', text: '[Syre] wait_for: tests met at 14:41' }),
+        ev('message', { turn_id: 'p2', message_id: 'm2', text: 'Paused work is waiting on you.' }),
+        ev('turn_end', { turn_id: 'p2' }),
+        ev('syre_note', { turn_id: 'p3', text: '[SYRE PULSE | autopilot on | 14:50]', starts_turn: true }),
+      ]),
+    );
+    expect(turns.map((t) => t.turnId)).toEqual(['', 'p1', 'p2', 'p3']);
+    expect(turns[0].notes).toHaveLength(0);
+    expect(turns[0].work.map((i) => i.type)).toEqual(['notice']);
+
+    expect(turns[1].prompt).toBeUndefined();
+    expect(turns[1].notes.map((n) => n.text)).toEqual(['[SYRE PULSE | autopilot on | 14:32]']);
+    expect(turns[1].work.map((i) => i.type)).toEqual(['tool']);
+    expect(turns[1].answer?.text).toBe('Dispatched SYR-1.');
+    expect(turns[1].done).toBe(true);
+
+    expect(turns[2].prompt).toBeUndefined();
+    expect(turns[2].notes).toHaveLength(2);
+    expect(turns[2].notes[0].startsTurn).toBe(true);
+    expect(turns[2].notes[1].startsTurn).toBeUndefined();
+    expect(turns[2].work).toHaveLength(0);
+    expect(turns[2].answer?.text).toBe('Paused work is waiting on you.');
+    expect(turns[2].end).toBeDefined();
+
+    expect(turns[3].notes).toHaveLength(1);
+    expect(turns[3].done).toBe(false);
+    expect(new Set(turns.map((t) => t.key)).size).toBe(4);
+  });
 });

@@ -472,6 +472,26 @@ func TestStallTurnClockStartsWhenItsSessionIsReady(t *testing.T) {
 	if starting() {
 		t.Fatal("a turn that ended before its session was ready still holds the clock")
 	}
+
+	// A turn Syre started (a board pulse to an idle Orchestrator) has no user message:
+	// its note starts the clock the same way.
+	now = stallT0.Add(10 * time.Minute)
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: "t4", StartsTurn: true})
+	if !starting() || !floor().Equal(now) {
+		t.Fatalf("after the note of a Syre-started turn: starting %v floor %v, want a fresh clock at %v", starting(), floor(), now)
+	}
+	now = stallT0.Add(12 * time.Minute)
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSessionReady, TurnID: "t4"})
+	if starting() || !floor().Equal(now) {
+		t.Fatalf("after the Syre-started turn's session is ready: starting %v floor %v, want the clock at %v", starting(), floor(), now)
+	}
+	// A note that goes with a prompt, or is steered into the running turn, starts none.
+	now = stallT0.Add(20 * time.Minute)
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: "t4"})
+	s.OnChatEvent(cs, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: "t5"})
+	if starting() || !floor().Equal(stallT0.Add(12*time.Minute)) {
+		t.Fatalf("a note that starts no turn moved the clock: starting %v floor %v", starting(), floor())
+	}
 }
 
 // A heartbeat's times move onto the hub's clock by the machine's clock skew, never by

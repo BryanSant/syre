@@ -23,7 +23,10 @@ export const AGENT_EVENT = {
   job: 'job',
   error: 'error',
   userMessage: 'user_message',
-  /** The hub's note or board pulse (put before a prompt, or starting a Syre-initiated turn). */
+  /**
+   * What Syre itself told the agent (a note or a board pulse): with a user's prompt, into
+   * a running turn, or as the whole prompt of a turn Syre started (starts_turn).
+   */
   syreNote: 'syre_note',
   /** Something the user should know that is neither the agent's words nor a failure. */
   notice: 'notice',
@@ -94,6 +97,8 @@ export interface AgentChatEvent {
   switch?: MachineSwitch;
   /** On syre_note: structured board pulse when this note carries a pulse. */
   pulse?: BoardPulse;
+  /** On syre_note: the note begins a turn Syre started (that turn has no user_message). */
+  starts_turn?: boolean;
   /** On continued: the agent's id of the session this one carries on in. */
   continued_in?: string;
   /** On session_ready for an issue-backed chat: its working directory. */

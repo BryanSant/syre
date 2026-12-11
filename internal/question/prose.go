@@ -516,7 +516,7 @@ func (s *Service) TurnAssistantText(ctx context.Context, chatID string, ev proto
 		if ev.TurnID != "" && ce.TurnID != "" && ce.TurnID != ev.TurnID {
 			break
 		}
-		if ce.Kind == protocol.EventTurnEnd || ce.Kind == protocol.EventUserMessage || ce.Kind == protocol.EventError {
+		if ce.Kind == protocol.EventTurnEnd || ce.Kind == protocol.EventError || ce.BeginsTurn() {
 			break
 		}
 		if ce.Kind != protocol.EventMessage && ce.Kind != protocol.EventMessageDelta {

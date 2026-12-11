@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"slices"
 	"time"
@@ -573,6 +574,22 @@ type ChatEvent struct {
 	Kind      protocol.ChatEventKind `json:"kind"`
 	JSON      string                 `json:"json"`
 	CreatedAt time.Time              `json:"created_at"`
+}
+
+// BeginsTurn is protocol.AgentChatEvent.BeginsTurn for a stored event: a walk over a
+// chat's rows finds where a turn starts without decoding every one of them.
+func (e ChatEvent) BeginsTurn() bool {
+	ev := protocol.AgentChatEvent{Kind: e.Kind}
+	if e.Kind == protocol.EventSyreNote {
+		// Only a note carries the mark; a row that does not decode starts nothing.
+		var note struct {
+			StartsTurn bool `json:"starts_turn"`
+		}
+		if json.Unmarshal([]byte(e.JSON), &note) == nil {
+			ev.StartsTurn = note.StartsTurn
+		}
+	}
+	return ev.BeginsTurn()
 }
 
 // ChatToolDetail is one tool call's detail kept apart from its chat events (SYR-3K9GB,

@@ -216,8 +216,12 @@ const (
 	// carry it, as a managed chat's title is the chat's.
 	EventUserMessage ChatEventKind = "user_message"
 	EventTitle       ChatEventKind = "title"
-	// EventSyreNote is a hub-generated note or board pulse (Text, optional Pulse, TurnID)
-	// either prepended to a user's prompt or starting a Syre-initiated turn.
+	// EventSyreNote is what Syre itself told the agent (Text, TurnID; Pulse when it is a
+	// board pulse). It goes with a user's prompt (after that turn's EventUserMessage),
+	// into a running turn (a steered note), or it is the whole prompt of a turn Syre
+	// started (a board pulse or a fleet-event note to an idle Orchestrator): that one has
+	// StartsTurn set and its turn has no EventUserMessage. The transcript shows a note as a
+	// collapsed divider, never as a user's message.
 	EventSyreNote ChatEventKind = "syre_note"
 	// EventNotice is something the user should know about the chat that is neither the
 	// agent's words nor a failure (Text), e.g. a side conversation that had to restart
@@ -351,7 +355,10 @@ type AgentChatEvent struct {
 	RateLimit   *AgentRateLimit   `json:"rate_limit,omitzero"`
 	Error       *AgentChatError   `json:"error,omitzero"`
 	Switch      *MachineSwitch    `json:"switch,omitzero"`
-	Pulse       *BoardPulse       `json:"pulse,omitzero"`
+	// Pulse is the board pulse an EventSyreNote carries, when it is one.
+	Pulse *BoardPulse `json:"pulse,omitzero"`
+	// StartsTurn marks the EventSyreNote that begins a turn Syre started (see BeginsTurn).
+	StartsTurn bool `json:"starts_turn,omitzero"`
 	// ContinuedIn is the agent's id of the session an EventContinued's carries on in.
 	ContinuedIn string `json:"continued_in,omitempty"`
 
@@ -368,6 +375,14 @@ type AgentChatEvent struct {
 	Checkouts []TaskCheckout `json:"checkouts,omitempty"`
 	// Digest is populated on turn_end, error, and elicitation events for issue-backed chats.
 	Digest *RunDigest `json:"digest,omitzero"`
+}
+
+// BeginsTurn reports whether ev is the prompt that starts a turn: a user's message, or
+// the note of a turn Syre started itself. Whatever follows turns (the stall clock, a
+// transcript's blocks, a walk back to the turn's start) asks this, not the kind; what
+// wants the words a person typed matches EventUserMessage alone.
+func (ev AgentChatEvent) BeginsTurn() bool {
+	return ev.Kind == EventUserMessage || ev.Kind == EventSyreNote && ev.StartsTurn
 }
 
 // ToolCallKind is what a tool call does (AgentToolCall.Kind), the ACP tool kinds Syre

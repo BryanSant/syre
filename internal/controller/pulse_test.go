@@ -212,6 +212,11 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 	if !strings.HasPrefix(pNext.Text, "[SYRE PULSE |") || !strings.Contains(pNext.Text, tkA.SID+" → review") || !strings.HasSuffix(pNext.Text, "what next?") {
 		t.Fatalf("expected pulse prepended to busy orchestrator's next prompt, got:\n%s", pNext.Text)
 	}
+	// That turn began at the user's message: the pulse that went with it is a note which
+	// starts no turn.
+	if user, notes := turnStarters(t, cs.st, cmdrA.ID, pNext.TurnID); user != 1 || len(notes) != 1 || notes[0].Pulse == nil || notes[0].StartsTurn {
+		t.Fatalf("a pulse with a prompt: %d user message(s), notes %+v; want one user message and one pulse note that starts no turn", user, notes)
+	}
 
 	// Project-level trigger (directive expiring without specific chatID) -> idle cmdrB receives it!
 	cs.h.NotifyDirectiveExpiring(ctx, "", "", "directive mini-mac.throttle expiring")
@@ -222,6 +227,35 @@ func TestPulseDeliveryIdleVsBusyAndScoping(t *testing.T) {
 	if !strings.HasPrefix(pDir.Text, "[SYRE PULSE |") || !strings.Contains(pDir.Text, "directive mini-mac.throttle expiring") {
 		t.Fatalf("expected project-level directive pulse on cmdrB, got:\n%s", pDir.Text)
 	}
+	// The idle Orchestrator's turn is Syre's own: no user message, and its note begins it.
+	if user, notes := turnStarters(t, cs.st, cmdrB.ID, pDir.TurnID); user != 0 || len(notes) != 1 || !notes[0].StartsTurn || !notes[0].BeginsTurn() {
+		t.Fatalf("a pulse-started turn: %d user message(s), notes %+v; want no user message and one note that starts the turn", user, notes)
+	}
+}
+
+// turnStarters are the user messages (counted) and Syre notes of chatID's turn turnID.
+func turnStarters(t *testing.T, st store.Store, chatID, turnID string) (user int, notes []protocol.AgentChatEvent) {
+	t.Helper()
+	evs, err := st.ListChatEvents(context.Background(), chatID, 0, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ce := range evs {
+		if ce.TurnID != turnID {
+			continue
+		}
+		if ce.Kind == protocol.EventUserMessage {
+			user++
+		}
+		if ce.Kind == protocol.EventSyreNote {
+			var ev protocol.AgentChatEvent
+			if err := json.Unmarshal([]byte(ce.JSON), &ev, protocol.JSONOptions); err != nil {
+				t.Fatalf("decode a syre_note: %v", err)
+			}
+			notes = append(notes, ev)
+		}
+	}
+	return user, notes
 }
 
 func TestPulseExternalMCPResourceAndNotifications(t *testing.T) {
@@ -1145,6 +1179,9 @@ func TestPulseEmitsSyreNoteWithStructuredPulseNotUserMessage(t *testing.T) {
 	}
 	if pulseNote.Pulse == nil {
 		t.Fatalf("expected structured Pulse on EventSyreNote, got nil (text=%q)", pulseNote.Text)
+	}
+	if !pulseNote.StartsTurn {
+		t.Fatal("the note of a pulse-started turn does not say it starts the turn")
 	}
 	if pulseNote.Pulse.AutopilotState != protocol.PulseAutopilotOff || pulseNote.Pulse.Time != "18:48" || pulseNote.Pulse.FleetUp != 1 || pulseNote.Pulse.FleetTotal != 1 {
 		t.Fatalf("unexpected structured Pulse header: %+v", pulseNote.Pulse)

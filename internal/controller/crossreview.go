@@ -122,12 +122,13 @@ func (h *Hub) readOnlyApprovalMode(ctx context.Context, cs store.ChatSession) pr
 	return best
 }
 
-// lastAssistantText is the agent's answer to the chat's last prompt ("" none yet).
+// lastAssistantText is the agent's answer in the chat's last turn ("" none yet).
 func (h *Hub) lastAssistantText(ctx context.Context, chatID string) string {
-	// The events since the last prompt, walked back from the chat's end.
+	// The events since the last turn began (a prompt, or the note of a turn Syre
+	// started), walked back from the chat's end.
 	var turn []store.ChatEvent
 	if err := h.chatEventsBackward(ctx, chatID, func(e store.ChatEvent) bool {
-		if e.Kind == protocol.EventUserMessage {
+		if e.BeginsTurn() {
 			return false
 		}
 		turn = append(turn, e)

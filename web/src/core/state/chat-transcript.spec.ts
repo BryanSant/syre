@@ -594,4 +594,25 @@ describe('chat statuses', () => {
     expect(plain).toContain('[pulse] [SYRE PULSE | autopilot off | 18:48]');
     expect(plain).toContain('[syre] [Syre] Since your last turn:');
   });
+
+  it('starts a turn at the note of a turn Syre started: the chat is working, and what follows is that turn\'s', () => {
+    let s = applyEvents(emptyTranscript(FIXTURE_CHAT_ID, 'idle'), [
+      ev('user_message', { turn_id: 't1', text: 'go' }),
+      ev('turn_end', { turn_id: 't1' }),
+      ev('status', { turn_id: '', status: 'idle' }),
+      // A note with no mark starts nothing.
+      ev('syre_note', { turn_id: 't1', text: '[Syre] steered in' }),
+    ]);
+    expect(s.status).toBe('idle');
+    expect(s.currentTurnId).toBe('t1');
+    s = applyEvents(s, [
+      ev('syre_note', { turn_id: 't2', text: '[SYRE PULSE | autopilot on | 14:32]', starts_turn: true }),
+      ev('notice', { turn_id: '', text: 'Syre moved this chat.' }),
+    ]);
+    expect(s.status).toBe('working');
+    expect(s.currentTurnId).toBe('t2');
+    const note = s.items.at(-2);
+    expect(note?.type === 'syre_note' && note.startsTurn).toBe(true);
+    expect(s.items.at(-1)?.turnId).toBe('t2');
+  });
 });

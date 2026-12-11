@@ -47,8 +47,9 @@ export const FOLD_MIN_TOOLS = 2;
 export const FOLD_MIN_ITEMS = 4;
 
 /**
- * Splits items into turns. A turn starts at a prompt, or after the previous turn ended;
- * a change of turn id also starts one, so a page that begins mid-turn still groups.
+ * Splits items into turns. A turn starts at a prompt (the user's, or the note of a turn
+ * Syre started), or after the previous turn ended; a change of turn id also starts one, so
+ * a page that begins mid-turn still groups.
  */
 export function groupTurns(items: TranscriptItem[]): TurnBlock[] {
   const raw: TranscriptItem[][] = [];
@@ -59,6 +60,7 @@ export function groupTurns(items: TranscriptItem[]): TurnBlock[] {
     const newTurn =
       !cur ||
       it.type === 'user' ||
+      (it.type === 'syre_note' && !!it.startsTurn) ||
       (ended && it.type !== 'turn_end') ||
       (!!it.turnId && !!last?.turnId && it.turnId !== last.turnId && it.type !== 'turn_end');
     if (newTurn) {

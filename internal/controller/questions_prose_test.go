@@ -247,3 +247,33 @@ func TestProseAnswerWhileOfflineGoesWhenTheMachineIsBack(t *testing.T) {
 		t.Fatalf("the answer after the next prompt %+v", got.Answer)
 	}
 }
+
+// A turn Syre started (a pulse to an idle chat) is a new turn for a guessed question too:
+// it has no user message, and its note expires the question; it is nobody's answer. A
+// note that goes with a turn leaves the question open.
+func TestProseQuestionExpiresWhenSyreStartsATurn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	chat := cs.createChat(t, map[string]any{"title": "prose and a pulse"})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: "t1", Text: "Should I continue?"}, hubchat.EmitOpts{})
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: "t1", StopReason: "end_turn"}, hubchat.EmitOpts{})
+	qs, err := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
+	if err != nil || len(qs) != 1 || qs[0].Source != store.QuestionSourceProse {
+		t.Fatalf("expected 1 open prose question, got %+v (err=%v)", qs, err)
+	}
+
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: "t1", Text: "[Syre] steered in"}, hubchat.EmitOpts{})
+	if got, _ := cs.st.GetQuestion(ctx, qs[0].ID); got.Status != store.QuestionOpen {
+		t.Fatalf("after a note that starts no turn: status=%q, want open", got.Status)
+	}
+
+	cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventSyreNote, TurnID: "t2", Text: "[SYRE PULSE | autopilot on | 14:32]", StartsTurn: true}, hubchat.EmitOpts{})
+	got, err := cs.st.GetQuestion(ctx, qs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != store.QuestionExpired || got.Answer != nil {
+		t.Fatalf("after a Syre-started turn: status=%q answer=%+v, want expired with no answer", got.Status, got.Answer)
+	}
+}

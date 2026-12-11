@@ -406,3 +406,46 @@ func TestSaveTerminalScrollbackStripsANSIAndPages(t *testing.T) {
 		t.Fatalf("offline terminal save = %d, want 503", code3)
 	}
 }
+
+// A turn Syre started is a block of its own in the saved Markdown, with its note as what
+// started it: two in a row stay two, and neither joins the user's turn before them. A
+// note that goes with a prompt is not saved.
+func TestSaveChatMarkdownSyreStartedTurns(t *testing.T) {
+	t.Parallel()
+	evs := []protocol.AgentChatEvent{
+		{Kind: protocol.EventUserMessage, TurnID: "t1", Text: "run the tests"},
+		{Kind: protocol.EventSyreNote, TurnID: "t1", Text: "[Syre] Since your last turn: paused box"},
+		{Kind: protocol.EventMessage, TurnID: "t1", MessageID: "m1", Text: "Started them."},
+		// No turn end: the next turn's note alone must close this block.
+		{Kind: protocol.EventSyreNote, TurnID: "t2", Text: "[SYRE PULSE | autopilot off | 18:48]\nTrigger: exec finished", StartsTurn: true},
+		{Kind: protocol.EventMessage, TurnID: "t2", MessageID: "m2", Text: "The tests passed."},
+		{Kind: protocol.EventSyreNote, TurnID: "t3", Text: "[SYRE PULSE | autopilot off | 19:02]\nTrigger: board idle", StartsTurn: true},
+		{Kind: protocol.EventMessage, TurnID: "t3", MessageID: "m3", Text: "No action needed."},
+		{Kind: protocol.EventTurnEnd, TurnID: "t3"},
+	}
+	var b strings.Builder
+	err := writeChatMarkdown(&b, sessionSaveMeta{Title: "Orchestrator"}, func(yield func(protocol.AgentChatEvent) error) error {
+		for _, ev := range evs {
+			if err := yield(ev); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := b.String()
+	want := "## You\n\nrun the tests\n\n" +
+		"## Agent\n\nStarted them.\n\n" +
+		"## Syre\n\n[SYRE PULSE | autopilot off | 18:48]\nTrigger: exec finished\n\n" +
+		"## Agent\n\nThe tests passed.\n\n" +
+		"## Syre\n\n[SYRE PULSE | autopilot off | 19:02]\nTrigger: board idle\n\n" +
+		"## Agent\n\nNo action needed.\n\n"
+	if !strings.HasSuffix(md, want) {
+		t.Fatalf("saved turns:\n%s\nwant it to end with:\n%s", md, want)
+	}
+	if strings.Contains(md, "Since your last turn") {
+		t.Fatalf("a note that goes with a prompt was saved:\n%s", md)
+	}
+}

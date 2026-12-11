@@ -413,15 +413,20 @@ func (s *Service) attemptKey(ctx context.Context, cs store.ChatSession) string {
 	return cs.TaskID
 }
 
-// OnChatEvent follows a chat's turns: a turn someone else started restarts the clock;
-// the end of a turn Syre interrupted sends the note; a steered note is heard.
+// OnChatEvent follows a chat's turns: a turn someone else started (the user, or the hub
+// with a pulse or a fleet-event note) restarts the clock; the end of a turn Syre
+// interrupted sends the note; a steered note is heard.
 func (s *Service) OnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent) {
 	switch ev.Kind {
 	case protocol.EventUserMessage, protocol.EventSessionReady, protocol.EventTurnEnd, protocol.EventError, protocol.EventSteerHeard:
+	case protocol.EventSyreNote:
+		if !ev.BeginsTurn() {
+			return // a note with a prompt, or steered into a running turn
+		}
 	case protocol.EventStatus, protocol.EventMessageDelta, protocol.EventMessage,
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventSubagent,
-		protocol.EventJob, protocol.EventTitle, protocol.EventSyreNote, protocol.EventNotice, protocol.EventMachineSwitched, protocol.EventContinued:
+		protocol.EventJob, protocol.EventTitle, protocol.EventNotice, protocol.EventMachineSwitched, protocol.EventContinued:
 		return
 	}
 	if cs.QuestionID != "" {
@@ -431,7 +436,7 @@ func (s *Service) OnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent) 
 	s.mu.Lock()
 	var send, sendTurn string
 	switch ev.Kind {
-	case protocol.EventUserMessage:
+	case protocol.EventUserMessage, protocol.EventSyreNote: // the note that begins a turn (others returned above)
 		s.turnStartedLocked(cs.ID, ev.TurnID, now)
 	case protocol.EventSessionReady:
 		r := s.recLocked(cs.ID)
@@ -450,7 +455,7 @@ func (s *Service) OnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent) 
 		protocol.EventThoughtDelta, protocol.EventToolCall, protocol.EventPlan, protocol.EventElicitation,
 		protocol.EventElicitationOK, protocol.EventUsage, protocol.EventRateLimit, protocol.EventTurnEnd,
 		protocol.EventSubagent, protocol.EventJob, protocol.EventError, protocol.EventTitle,
-		protocol.EventSyreNote, protocol.EventNotice:
+		protocol.EventNotice:
 		send, sendTurn = s.turnEndedLocked(cs.ID, ev.TurnID, now)
 	}
 	s.mu.Unlock()
@@ -459,8 +464,9 @@ func (s *Service) OnChatEvent(cs store.ChatSession, ev protocol.AgentChatEvent) 
 	}
 }
 
-// turnStartedLocked records a turn chatID's user (or Syre's own work, a wake) started: a
-// fresh clock, stopped until its session is ready. A turn a note started is not one.
+// turnStartedLocked records a turn chatID's user (or Syre's own work: a wake, a board
+// pulse, a fleet-event note) started: a fresh clock, stopped until its session is ready.
+// A turn the stall ladder's own note started (SyreTurn) is not one.
 // s.mu is held.
 func (s *Service) turnStartedLocked(chatID, turnID string, now time.Time) {
 	r := s.recLocked(chatID)
