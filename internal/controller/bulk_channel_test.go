@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/BryanSant/syre/internal/config"
+	"github.com/BryanSant/syre/internal/machineauth"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
 	"github.com/BryanSant/syre/internal/transfer/payload"
@@ -359,5 +361,131 @@ func TestTransferPayloadIncompressibleDetection(t *testing.T) {
 	}
 	if logPrep.Incompressible {
 		t.Fatal("expected compressible log transfer payload not to be marked Incompressible")
+	}
+}
+
+// pullFromFake starts a hub pull of size bytes from fw, answers its stream.open with
+// stream.ready, and returns the stream's id and where the pull's outcome arrives.
+func pullFromFake(t *testing.T, th *testHub, fw *fakeWorker, machineID string, size int64) (string, <-chan pullResult) {
+	t.Helper()
+	out := make(chan pullResult, 1)
+	go func() {
+		_, body, err := th.h.PullStream(context.Background(), machineID, protocol.StreamOpen{Kind: protocol.StreamKindFSRead, Path: "f"}, size)
+		if err != nil {
+			out <- pullResult{err: err}
+			return
+		}
+		defer body.Close()
+		b, err := io.ReadAll(body)
+		out <- pullResult{data: b, err: err}
+	}()
+	open, err := protocol.DecodePayload[protocol.StreamOpen](fw.expect(protocol.MsgStreamOpen, 5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.send(protocol.MsgStreamReady, protocol.StreamReady{ID: open.ID, OK: true, Size: size})
+	return open.ID, out
+}
+
+type pullResult struct {
+	data []byte
+	err  error
+}
+
+// A bulk frame a machine sends on its control link is dropped: bulk data is taken on the
+// bulk socket only, so it can never hold up the control link's reader.
+func TestBulkFramesOnTheControlLinkAreDropped(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	const machineID = "w-bulk-ctl"
+	fw := th.connectWorker(t, testWorkerInfo(machineID, machineID), nil, machineID)
+	id, out := pullFromFake(t, th, fw, machineID, 8)
+
+	onControl, err := protocol.EncodeStreamData(id, 1, protocol.StreamFlagEOF, []byte("via-ctrl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fw.conn.Write(fw.ctx, websocket.MessageBinary, onControl); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-out:
+		t.Fatalf("the stream ended on a frame of the control link: %q %v", r.data, r.err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	onBulk, err := protocol.EncodeStreamData(id, 1, protocol.StreamFlagEOF, []byte("via-bulk"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.sendBulk(onBulk)
+	select {
+	case r := <-out:
+		if r.err != nil || string(r.data) != "via-bulk" {
+			t.Fatalf("pull = %q %v, want the bulk socket's frame", r.data, r.err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the stream did not end on the bulk socket's frame")
+	}
+}
+
+// A stream in flight fails as soon as its machine's link ends (not at the stall timer),
+// and the link's bulk token stops working.
+func TestLinkEndFailsStreamsAndEndsTheBulkToken(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	const machineID = "w-bulk-drop"
+	fw := th.connectWorker(t, testWorkerInfo(machineID, machineID), nil, machineID)
+	token := th.h.workerConnFor(machineID).bulk.token
+	if th.h.lookupBulkWorker(machineID, token) == nil {
+		t.Fatal("the live link's token is unknown")
+	}
+	_, out := pullFromFake(t, th, fw, machineID, 1<<20)
+
+	fw.close()
+	select {
+	case r := <-out:
+		if r.err == nil {
+			t.Fatalf("the pull of a machine that disconnected succeeded with %d bytes", len(r.data))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the pull outlived its machine's link")
+	}
+	waitFor(t, 5*time.Second, "the ended link's bulk token to stop working", func() bool {
+		return th.h.lookupBulkWorker(machineID, token) == nil
+	})
+}
+
+// The bulk socket of a machine's link opens only for that machine's credential: another
+// machine's credential is refused even with the right link token.
+func TestBulkUpgradeIsBoundToTheCredentialsMachine(t *testing.T) {
+	t.Parallel()
+	th := newTestHub(t)
+	const machineID = "w-bulk-own"
+	th.connectWorker(t, testWorkerInfo(machineID, machineID), nil, machineID)
+	token := th.h.workerConnFor(machineID).bulk.token
+
+	for name, tc := range map[string]struct {
+		header string
+		bound  string
+		want   int
+	}{
+		"another machine's credential, this machine named": {machineID, "w-other", http.StatusForbidden},
+		"another machine's credential, no machine named":   {"", "w-other", http.StatusUnauthorized},
+		"this machine's credential, a wrong token":         {machineID, machineID, http.StatusUnauthorized},
+	} {
+		req := httptest.NewRequest(http.MethodGet, protocol.BulkWorkerPath, nil)
+		tok := token
+		if tc.bound == machineID {
+			tok = "not-the-token"
+		}
+		req.Header.Set(protocol.LinkTokenHeader, tok)
+		if tc.header != "" {
+			req.Header.Set(protocol.WorkerIDHeader, tc.header)
+		}
+		rec := httptest.NewRecorder()
+		th.h.HandleWorkerBulkUpgrade(rec, req, machineauth.Bound{WorkerID: tc.bound}, true)
+		if rec.Code != tc.want {
+			t.Errorf("%s: status %d, want %d", name, rec.Code, tc.want)
+		}
 	}
 }

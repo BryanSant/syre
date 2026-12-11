@@ -38,6 +38,9 @@ type fakeBlobSink struct {
 	getScopes map[string]bool
 	corrupt   bool
 	dropGet   bool
+	// sent are the downloads whose data frames are out: their blob.get.done goes once
+	// the last frame is acked, as the hub's does (the frames are on the bulk socket).
+	sent map[string]protocol.BlobGetDone
 }
 
 type fakeUpload struct {
@@ -58,7 +61,8 @@ func (s *fakeBlobSink) reply(c *websocket.Conn, msgType string, payload any) {
 	}
 }
 
-func (s *fakeBlobSink) handle(c *websocket.Conn, env protocol.Envelope) bool {
+func (s *fakeBlobSink) handle(hc *hubConn, env protocol.Envelope) bool {
+	c := hc.conn
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch env.Type {
@@ -123,15 +127,31 @@ func (s *fakeBlobSink) handle(c *websocket.Conn, env protocol.Envelope) bool {
 		for off := 0; off < len(data); off += protocol.MaxBlobChunk {
 			seq++
 			frame, _ := protocol.EncodeBlobData(p.ID, seq, data[off:min(off+protocol.MaxBlobChunk, len(data))])
-			_ = c.Write(context.Background(), websocket.MessageBinary, frame)
+			_ = hc.writeBulk(frame)
 			if s.dropGet {
 				s.dropGet = false
 				_ = c.Close(websocket.StatusGoingAway, "the hub went to sleep")
 				return true
 			}
 		}
-		s.reply(c, protocol.MsgBlobGetDone, protocol.BlobGetDone{ID: p.ID, Chunks: seq, Bytes: int64(len(data))})
-	case protocol.MsgBlobGetAck, protocol.MsgBlobGetAbort:
+		done := protocol.BlobGetDone{ID: p.ID, Chunks: seq, Bytes: int64(len(data))}
+		if seq == 0 {
+			s.reply(c, protocol.MsgBlobGetDone, done)
+			return true
+		}
+		if s.sent == nil {
+			s.sent = map[string]protocol.BlobGetDone{}
+		}
+		s.sent[p.ID] = done
+	case protocol.MsgBlobGetAck:
+		p, _ := protocol.DecodePayload[protocol.BlobGetAck](env)
+		if done, ok := s.sent[p.ID]; ok && p.Seq == done.Chunks {
+			delete(s.sent, p.ID)
+			s.reply(c, protocol.MsgBlobGetDone, done)
+		}
+	case protocol.MsgBlobGetAbort:
+		p, _ := protocol.DecodePayload[protocol.BlobGetAbort](env)
+		delete(s.sent, p.ID)
 	default:
 		return false
 	}

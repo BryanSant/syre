@@ -470,8 +470,9 @@ func (h *Hub) readLoop(ctx context.Context, ls *linkSession) {
 		ls.lv.Received()
 		switch mt {
 		case websocket.MessageBinary:
-			if protocol.IsTransferChunk(data) {
-				h.transfer.OnChunk(ls.ctx, linkOf(wc), data)
+			// Bulk frames travel on the bulk socket only: one sent here is dropped, so
+			// bulk data can never hold up the control link's reader.
+			if protocol.IsBulkFrame(data) {
 				continue
 			}
 			if h.dispatch.frame(ls.ctx, wc, data) {

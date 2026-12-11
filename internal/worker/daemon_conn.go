@@ -297,11 +297,22 @@ func (d *Daemon) readLoop(hc *connSession) error {
 	}
 }
 
-// handleHubFrame handles one binary frame from the hub: a transfer chunk, a frame a
-// domain registered, or a terminal's stdin (a task's, else a sign-in's).
-func (d *Daemon) handleHubFrame(connCtx context.Context, data []byte) {
+// handleBulkFrame handles a frame of the bulk socket: a relayed transfer's chunk, or a
+// frame a domain registered for (blob data, stream data).
+func (d *Daemon) handleBulkFrame(bulkCtx context.Context, data []byte) {
 	if protocol.IsTransferChunk(data) {
 		d.handleTransferChunk(data)
+		return
+	}
+	d.handlers.DispatchFrame(bulkCtx, data)
+}
+
+// handleHubFrame handles a binary frame of the control link: a frame a domain
+// registered, or a terminal's stdin (a task's, else a sign-in's). Bulk frames travel on
+// the bulk socket only: one sent here is dropped, so bulk data can never hold up the
+// control link's reader.
+func (d *Daemon) handleHubFrame(connCtx context.Context, data []byte) {
+	if protocol.IsBulkFrame(data) {
 		return
 	}
 	if d.handlers.DispatchFrame(connCtx, data) {

@@ -232,10 +232,10 @@ func (d *Daemon) serveBulkConn(hc *connSession, conn *websocket.Conn) {
 			break
 		}
 		bc.touch()
-		if mt != websocket.MessageBinary {
+		if mt != websocket.MessageBinary || !protocol.IsBulkFrame(data) {
 			continue
 		}
-		d.handleHubFrame(bctx, data)
+		d.handleBulkFrame(bctx, data)
 	}
 	wg.Wait()
 }

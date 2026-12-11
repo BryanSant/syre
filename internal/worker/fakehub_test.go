@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -138,13 +139,10 @@ func newFakeHub(t *testing.T) *fakeHub {
 				return
 			}
 			if typ != websocket.MessageText {
-				if h.blobs != nil && protocol.IsBlobChunk(data) {
-					h.blobs.chunk(c, data)
-				}
-				continue
+				continue // bulk frames are taken on the bulk socket only, as the hub does
 			}
 			if env, err := protocol.DecodeEnvelope(data); err == nil {
-				if h.blobs != nil && h.blobs.handle(c, env) {
+				if h.blobs != nil && h.blobs.handle(hc, env) {
 					continue
 				}
 				if env.Type == protocol.MsgWorkerHello {
@@ -223,24 +221,36 @@ func (c *hubConn) send(t *testing.T, msgType, id string, payload any) {
 
 func (c *hubConn) sendBulk(t *testing.T, frame []byte) {
 	t.Helper()
+	if err := c.writeBulk(frame); err != nil {
+		t.Fatalf("hub bulk write: %v", err)
+	}
+}
+
+// writeBulk sends frame on the worker's bulk socket, asking the worker to dial it first
+// when there is none.
+func (c *hubConn) writeBulk(frame []byte) error {
 	c.bulkMu.Lock()
 	bc := c.bulk
 	ready := c.bulkReady
 	c.bulkMu.Unlock()
 	if bc == nil {
-		c.send(t, protocol.MsgBulkDial, "", struct{}{})
+		raw, err := protocol.NewEnvelope(protocol.MsgBulkDial, "", struct{}{})
+		if err != nil {
+			return err
+		}
+		if err := c.conn.Write(context.Background(), websocket.MessageText, raw); err != nil {
+			return err
+		}
 		select {
 		case <-ready:
 			c.bulkMu.Lock()
 			bc = c.bulk
 			c.bulkMu.Unlock()
 		case <-time.After(10 * time.Second):
-			t.Fatal("worker never connected bulk channel to fake hub")
+			return errors.New("worker never connected bulk channel to fake hub")
 		}
 	}
-	if err := bc.Write(context.Background(), websocket.MessageBinary, frame); err != nil {
-		t.Fatalf("hub bulk write: %v", err)
-	}
+	return bc.Write(context.Background(), websocket.MessageBinary, frame)
 }
 
 // waitFor returns the first envelope matching pred, failing after timeout.

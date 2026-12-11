@@ -283,7 +283,7 @@ func (h *Hub) ServeWorkerBulkConn(ctx context.Context, wc *workerConn, conn *web
 		}
 	})
 
-	// Reader loop: only binary frames travel on the bulk channel.
+	// Reader loop: only bulk frames travel on the bulk channel.
 	for {
 		mt, data, err := conn.Read(bctx)
 		if err != nil {
@@ -291,7 +291,7 @@ func (h *Hub) ServeWorkerBulkConn(ctx context.Context, wc *workerConn, conn *web
 			break
 		}
 		bc.touch()
-		if mt != websocket.MessageBinary {
+		if mt != websocket.MessageBinary || !protocol.IsBulkFrame(data) {
 			continue
 		}
 		if protocol.IsTransferChunk(data) {
