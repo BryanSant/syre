@@ -371,7 +371,9 @@ An observed row's status comes from its conversation: the status the agent publi
 (`Session.Status`) wins, else the last status its records gave, else idle (`ready` before
 any work), and done once its process is gone (`observedSessions.handle`). An agent whose
 end of turn syred doesn't recognise (an interrupt its reader doesn't know yet) would leave
-the row working until its next prompt or exit.
+the row working until its next prompt or exit. On the hub, an idle row whose reply asked
+the user something is `waiting_input` with `asking` activity while that question is open
+in Decisions ([agent-chat.md](agent-chat.md), "Observed sessions").
 
 Whether that can happen is a property of the agent's store, `observe.Store.Interrupts()`,
 decided from its interrupt recordings (`observe/testdata/interrupt`;

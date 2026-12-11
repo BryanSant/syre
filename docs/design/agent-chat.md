@@ -147,6 +147,7 @@ tool-call title as a subtitle.
    waiting on me" dismissal (recorded in question metrics) without messaging the agent. The
    transcript's amber "Replied with a question" pill is driven by that open `prose` question
    so it stays in sync with the `Decisions` rail and clears once answered or dismissed.
+   An observed session's reply is read the same way ("Observed sessions" below).
    Questions are hub objects in a fleet-wide queue; see "Questions and side conversations"
    below.
 3. **Auth**: `EventElicitation{Kind: auth}` carries `AgentRelogin` (command + profile env +
@@ -208,6 +209,32 @@ tool-call title as a subtitle.
   for the user instead). The decision is held for a grace
   period (default 30 s) so the user can override it; a later override reaches the agent as a
   correction note. Per-category auto-delegation rules are off by default.
+* **Observed sessions.** A session started outside Syre has no chat, so its question hangs
+  on its task (`questions.task_id`, no `chat_id`; `question.View.observed`, `task_sid`,
+  `task_title`, `observed_client`, `adopt_eligible`). Two kinds are raised from syred's
+  `external.session` reports (`handleExternalSession`, `internal/question/observed.go`):
+  a `source = "observed"` question for the session's own blocking prompt (an
+  `awaiting_decision` report; its text is the report's `waiting`, else its summary), and a
+  `source = "prose"` question when an idle report follows new work and the closing tail of
+  the session's reply (`last_reply_tail`, the last 2,400 runes, capped again on the hub)
+  asks something, by the same detector as a managed chat's turn. The question's key is a
+  hash of the prompt or of the reply tail: a report that repeats it reuses the open
+  question and never brings back one the user dismissed, while the same prompt after the
+  session has worked (it was running, or the report carries new activity) is a new
+  question. While one is open the task is `waiting_input` and its activity `asking`. It
+  expires when the session works again, switches or clears its conversation, or ends; a
+  prompt's question also expires when the session goes idle, a prose question stays
+  through idle reports until a new reply replaces it. Such a question cannot be answered,
+  delegated or asked about (409): the card offers *Adopt & reply*
+  (`POST /api/questions/{id}/adopt-reply {text, force_stop?}`), which adopts the session
+  (an exited one at once, an idle live CLI by stopping it, a busy one only with
+  `force_stop`: without it 409 with the adoption's live `conflict`, or `cannot_stop` for
+  a host Syre cannot stop), binds the question to the adopted chat, marks it answered and
+  sends the reply as that chat's first turn (as a note with its next prompt when the send
+  fails). One adoption runs per session at a time. A session of an agent that cannot be
+  adopted shows a hint to reply in its own app. Both kinds can be dismissed, which puts
+  the task back to idle; adopting with the Adopt button moves an open prose question to
+  the new chat and expires a prompt's question (the stopped CLI's prompt is gone).
 * **References.** ka ids (`ka show <id> --json --offline` on the hub host), PR numbers (`gh pr
   view` when the chat's repo has a GitHub remote), file paths (what the session did with them)
   and Syre sids become cards, resolved after the question is shown and cached 2 min.

@@ -160,6 +160,7 @@ Users mostly answer questions agents are unsure about, not do complex steering. 
 - **[have]** Questions are persistent hub objects in one fleet-wide queue, sorted by blocking impact and grouped by issue/task; a question stays open until answered (reloads, side conversations and timeouts don't dismiss it).
 - **[have]** *Ask about this*: a side conversation attached to the question, with the original options pinned. It runs on a read-only fork of the asking agent (same conversation context; `claude --fork-session`, `codex fork`) so the original stays blocked and undisturbed, or on the orchestrator with a context pack when the agent can't fork. It can draft an answer. The answer reaches the agent with a short summary of the clarification.
 - **[have]** *Let the orchestrator decide* for low-stakes questions, with a reversible receipt of what it chose and why; optional per-category rules.
+- **[have]** Observed sessions ask in the same queue: a session's own blocking prompt, or a reply that ends on a question, raises a question on its task. Answering adopts the session into Syre first (*Adopt & reply*); it can be dismissed, and it closes by itself when the session moves on.
 - **[have]** The whole flow (queue, question, side conversation, answer) works on a phone.
 
 ### 5.8c Autopilot
