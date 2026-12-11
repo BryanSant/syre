@@ -20,7 +20,8 @@ schema), `internal/controller/batch_barrier.go` (dispatch batches),
 
 ```
 fleet_exec action=run command="…" machines=[…] | all=true | group/os/arch/virtualization/tools/gpu
-           timeout_seconds=N [idle_timeout_seconds=N] [dir] [shell] [env] [max_output_bytes]
+           timeout_seconds=N | check_interval_seconds=N [idle_timeout_seconds=N]
+           [dir] [shell] [env] [max_output_bytes]
 fleet_exec action=status|cancel exec_ids=[…]
 ```
 
@@ -42,15 +43,33 @@ event in the timeline.
 
 ### Limits: the machine enforces them
 
-`timeout_seconds` is required (1 to 86400). syred starts the command in its own process
+`timeout_seconds` is required (1 to 86400), unless the run has check-ins (below). syred starts the command in its own process
 group and kills the whole tree at that limit (`timed_out`), after `idle_timeout_seconds`
 without a byte of output when that is set (`stalled`), on cancel (`canceled`) and when syred
 stops (`canceled`). The limits are timers in syred: they hold with the hub asleep, the link
 down or the Orchestrator's chat closed. A machine runs at most 32 commands at once and
 refuses the next (`rejected`).
 
-There is no "check in with the Orchestrator" mode. A job that lives only while a model
-answers a pulse in time dies of a rate limit, and costs a turn per interval for nothing.
+### Check-ins: for the job no limit fits
+
+A limit defends against the usual failure: a model starts a command it expects to finish,
+and it never does. But a rare job is rightly long (a data load of three days), and any limit
+would kill it healthy. For that job only, `check_interval_seconds` (300 to 86400) replaces
+the need for a limit:
+
+* `timeout_seconds` becomes optional, and may be up to 30 days when given.
+* At each interval syred sends `exec.checkin`, and the hub records an `exec_checkin` pulse
+  for the chat that ran the command: how long it has run, **how long since it last wrote
+  anything**, and its last line. That is what tells a hung job from a busy one. The
+  Orchestrator reads more with `action=status` if it needs to, cancels a hung job, and
+  otherwise does nothing.
+* **A check-in kills nothing.** A pulse that finds the Orchestrator rate-limited, asleep or
+  closed costs only that check-in; the next one comes at the next interval. The job dies of
+  a limit it was given, a cancel, or syred stopping, never of a late answer.
+* Check-ins are not spooled: one from an hour ago says nothing now.
+
+Each check-in is a turn of the Orchestrator's model, so the interval is 5 minutes at least
+and this is the exception: a limit costs nothing and is the rule.
 
 ### One call, or one call and one pulse
 
@@ -117,6 +136,9 @@ request itself, never showing it:
 | Codex | read-only sandbox, `untrusted` approvals | refused |
 | ACP agents (Grok, Antigravity, Copilot, Cursor, OpenCode, Kiro) | OpenCode: `edit`, `bash`, `write` denied in its config | Syre's own tools allowed, the rest refused |
 | Pi | `--tools read,grep,find,ls` (not `--no-tools`, which removes Syre's tools too) | none arise |
+
+The Orchestrator's composer shows no access-mode menu for the same reason: there is one
+mode ("Syre tools only"), and the hub sends Ask.
 
 Reading stays: the Orchestrator can look at files on its own machine. To run or change
 something there it uses `fleet_exec` or dispatches work, like on any other machine.

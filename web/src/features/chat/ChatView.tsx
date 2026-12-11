@@ -98,7 +98,6 @@ function orchestratorChatRequest(
     account_id: account.id,
     model: sel.model || undefined,
     effort: sel.effort || undefined,
-    approval_mode: sel.approvalMode || undefined,
     cwd: sel.cwd || '~',
     fleet_tools: true,
   };

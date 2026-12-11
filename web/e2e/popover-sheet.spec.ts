@@ -22,7 +22,6 @@ test.describe('popover presentation', () => {
 
     for (const [trigger, panel] of [
       [chip, page.getByRole('menu', { name: 'Agent account' })],
-      [chat.getByTestId('approval-chip'), page.getByRole('menu', { name: 'Approval mode' })],
       [chat.getByTestId('model-trigger'), page.getByRole('dialog', { name: 'Model and effort' })],
     ] as const) {
       await trigger.click();
@@ -54,16 +53,19 @@ test.describe('popover presentation', () => {
   test('ArrowDown on a menu trigger opens the menu', async ({ page }) => {
     const chat = page.locator('[data-testid="chat-view"]');
     await chat.getByTestId('new-chat').click();
-    const approval = chat.getByTestId('approval-chip');
-    await expect(approval).toBeVisible();
-    await approval.focus();
+    // The Orchestrator's composer has no approval menu: it acts through Syre's tools.
+    await expect(chat.getByTestId('approval-chip')).toHaveCount(0);
+    await expect(chat.getByTestId('orchestrator-access')).toBeVisible();
+    const chip = chat.getByTestId('account-chip');
+    await expect(chip).toBeVisible();
+    await chip.focus();
     await page.keyboard.press('ArrowDown');
-    const menu = page.getByRole('menu', { name: 'Approval mode' });
+    const menu = page.getByRole('menu', { name: 'Agent account' });
     await expect(menu).toBeVisible();
     // Focus moves into the menu, and back to the trigger when Escape closes it.
     await expect(menu.locator(':focus')).toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
-    await expect(approval).toBeFocused();
+    await expect(chip).toBeFocused();
   });
 });

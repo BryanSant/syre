@@ -1373,12 +1373,28 @@ export function ChatComposer(props: ChatComposerProps) {
               </span>
             }
           >
-            <ApprovalPicker
-              modes={approvalModes()}
-              selectedId={props.selection.approvalMode}
-              note={props.approvalNote}
-              onSelect={chooseApproval}
-            />
+            {/* The Orchestrator has no access mode to choose: it reads, and acts through
+                Syre's tools alone (syred opens it in Ask and refuses its local tools). */}
+            <Show
+              when={!props.scopeMode}
+              fallback={
+                <span
+                  class="inline-flex items-center gap-1.5 px-2 fs-11.5 text-[var(--sy-text-muted)]"
+                  data-testid="orchestrator-access"
+                  title="The Orchestrator reads files but runs and changes nothing itself: it acts through Syre's tools (commands on machines, dispatched work)."
+                >
+                  <Icon name="shield" size={12} />
+                  Syre tools only
+                </span>
+              }
+            >
+              <ApprovalPicker
+                modes={approvalModes()}
+                selectedId={props.selection.approvalMode}
+                note={props.approvalNote}
+                onSelect={chooseApproval}
+              />
+            </Show>
           </Show>
 
           <span class="flex-1" />

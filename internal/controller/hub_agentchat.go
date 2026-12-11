@@ -1253,6 +1253,11 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 			open.AutoApproveWorkdir = true
 		}
 	}
+	if cs.FleetTools {
+		// The Orchestrator acts through Syre's tools alone: it has no approval mode to
+		// choose, and syred opens it in Ask whatever it is sent (docs/design/fleet-exec.md).
+		open.ApprovalMode = protocol.ApprovalModeAsk
+	}
 	if cs.QuestionID != "" {
 		// A side-conversation answerer: read-only Syre issue/signal tools only (no ask_user
 		// or fleet/write mutations), its own read-only instructions, and — for a fork — the
