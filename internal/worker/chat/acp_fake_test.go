@@ -211,6 +211,17 @@ func (f *fakeAgent) dispatch(line []byte) {
 			f.chunk("agent_message_chunk", "old answer")
 		}
 		f.result(m.ID, map[string]any{})
+	case "_x.ai/session/fork":
+		// A fork whose copy cannot be attached to (session/resume of "missing" fails).
+		var p struct {
+			Source string `json:"sourceSessionId"`
+		}
+		_ = json.Unmarshal(m.Params, &p)
+		if p.Source != "forks-to-missing" {
+			f.fail(m.ID, -32601, "Method not found", nil)
+			return
+		}
+		f.result(m.ID, map[string]any{"newSessionId": "missing"})
 	case "session/set_mode":
 		var p struct {
 			ModeID string `json:"modeId"`

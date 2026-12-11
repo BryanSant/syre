@@ -58,3 +58,40 @@ func TestHistoryKeepsTheNewestTurnsWithinTheBudget(t *testing.T) {
 		t.Fatalf("kept %d tokens", got)
 	}
 }
+
+// A replay for the prompt of a turn leaves that turn out (its prompt and notes go with the
+// prompt itself), and says when the turn's prompt already carries a history.
+func TestHistoryBeforeLeavesTheTurnOut(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.chats.transcript = []snapshot.TranscriptEntry{
+		{TurnID: "t1", Kind: snapshot.TranscriptUser, Text: "first"},
+		{TurnID: "t1", Kind: snapshot.TranscriptAssistant, Text: "done one"},
+		{TurnID: "t2", Kind: snapshot.TranscriptUser, Text: "second"},
+		{TurnID: "t2", Kind: snapshot.TranscriptNote, Text: "a note"},
+	}
+	info := snapshot.ChatInfo{ID: "chat-1", SID: "c1abc"}
+	h, carried, err := w.svc.HistoryBefore(ctx, info, "t2")
+	if err != nil || carried {
+		t.Fatalf("carried %v, err %v", carried, err)
+	}
+	if h.Total != 1 || len(h.Turns) != 1 || h.Budget != snapshot.DefaultReplayTokens {
+		t.Fatalf("history %+v", h)
+	}
+	if p := h.Preamble("New session. "); !strings.Contains(p, "[assistant] done one") || strings.Contains(p, "second") || strings.Contains(p, "a note") {
+		t.Fatalf("preamble:\n%s", p)
+	}
+	// No turn named: the whole conversation.
+	if h, _, _ := w.svc.HistoryBefore(ctx, info, ""); len(h.Turns) != 2 {
+		t.Fatalf("history %+v", h)
+	}
+	// The turn's prompt already carries a history (a fork's, a machine switch's).
+	w.chats.transcript = append(w.chats.transcript, snapshot.TranscriptEntry{TurnID: "t2", Kind: snapshot.TranscriptNote,
+		Text: h.Preamble("Forked. ")})
+	if _, carried, _ := w.svc.HistoryBefore(ctx, info, "t2"); !carried {
+		t.Fatal("a turn whose note is a history is not reported as carrying one")
+	}
+	if _, carried, _ := w.svc.HistoryBefore(ctx, info, "t1"); carried {
+		t.Fatal("another turn's history counts")
+	}
+}

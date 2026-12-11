@@ -207,9 +207,11 @@ type acpTurn struct {
 	images    []protocol.AgentImage
 	cancelled bool
 	replay    bool
-	usage     *protocol.AgentTokenUsage
-	costUSD   float64
-	tools     map[string]*protocol.AgentToolCall
+	// history is the lostContext token of the replay the prompt carries (0: none).
+	history int
+	usage   *protocol.AgentTokenUsage
+	costUSD float64
+	tools   map[string]*protocol.AgentToolCall
 }
 
 // acpSession is one live chat. Locking: opMu serializes operations that talk to the agent
@@ -248,6 +250,9 @@ type acpSession struct {
 	closed      bool
 	dead        bool // process exited outside a turn
 	connecting  bool // connect is running: its own calls report an exit
+	// lost: the agent session is a new one, started because the chat's own could not
+	// be resumed; its first prompt replays the chat.
+	lost lostContext
 }
 
 // Open starts (or resumes) a session.
@@ -390,7 +395,7 @@ func (s *acpSession) connect(ctx context.Context, resumeID string) *acpOpenError
 		s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting,
 			Text: s.ad.Label + " could not be given Syre's tools (ask_user, fleet) in this chat."})
 	}
-	resumed, forked := false, false
+	resumed, forked, lost := false, false, false
 	if resumeID == "" && s.opts.ForkFrom != "" {
 		// A side-conversation fork: copy the asking session, then attach to the copy.
 		forkID, ferr := s.fork(ctx, conn, s.opts.ForkFrom, mcp)
@@ -408,6 +413,8 @@ func (s *acpSession) connect(ctx context.Context, resumeID string) *acpOpenError
 			}
 			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting,
 				Text: "Could not resume the previous " + s.ad.Label + " session (" + ce.Message + "); starting a new one."})
+			// The new session has none of the chat: its first prompt replays it.
+			lost = true
 		}
 	}
 	if !resumed {
@@ -437,6 +444,9 @@ func (s *acpSession) connect(ctx context.Context, resumeID string) *acpOpenError
 		s.mu.Lock()
 		s.sess, s.sessionID, s.sysPending = res, res.SessionID, sysPending
 		s.mu.Unlock()
+		if lost {
+			s.lost.mark()
+		}
 	}
 	s.mu.Lock()
 	s.catalog = buildCatalog(&s.sess)
@@ -1517,12 +1527,15 @@ func (s *acpSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) err
 			s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusIdle, Text: why})
 		}
 	}
+	// After any restart: a session that had to be started anew gets the chat's
+	// conversation with this prompt.
+	history, token := s.lost.history(ctx, s.opts.EngineHistory, p.TurnID, s.ad.Label, s.emitEv)
 	s.mu.Lock()
 	if s.closed || s.turn != nil || s.conn == nil {
 		s.mu.Unlock()
 		return errors.New("session is not ready")
 	}
-	blocks, err := s.promptBlocksLocked(p)
+	blocks, err := s.promptBlocksLocked(p, history)
 	if err != nil {
 		s.mu.Unlock()
 		return err
@@ -1531,7 +1544,7 @@ func (s *acpSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) err
 	if turnID == "" {
 		turnID = fmt.Sprintf("t%d", time.Now().UnixNano())
 	}
-	t := &acpTurn{id: turnID}
+	t := &acpTurn{id: turnID, history: token}
 	s.turn = t
 	conn, sid := s.conn, s.sessionID
 	s.sysPending = ""
@@ -1546,6 +1559,10 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	var res acpPromptResult
 	err := conn.rpc.Call(context.Background(), "session/prompt", map[string]any{"sessionId": sid, "prompt": blocks}, &res)
 
+	if err == nil {
+		// The agent took the prompt, and with it the chat's conversation when it carried it.
+		s.lost.settle(t.history)
+	}
 	s.mu.Lock()
 	if s.turn != t {
 		s.mu.Unlock()
@@ -1605,10 +1622,11 @@ func (s *acpSession) runTurn(conn *acpConn, t *acpTurn, sid string, blocks []any
 	s.emitEv(protocol.AgentChatEvent{Kind: protocol.EventStatus, TurnID: t.id, Status: status})
 }
 
-// promptBlocksLocked builds the ACP prompt content: text (with a pending system prompt
-// prepended) and attachments as image / embedded resource / resource_link blocks.
-func (s *acpSession) promptBlocksLocked(p protocol.AgentChatPrompt) ([]any, error) {
-	text := p.Text
+// promptBlocksLocked builds the ACP prompt content: text (after a pending system prompt
+// and history, the chat's conversation for a session that has none of it) and attachments
+// as image / embedded resource / resource_link blocks.
+func (s *acpSession) promptBlocksLocked(p protocol.AgentChatPrompt, history string) ([]any, error) {
+	text := withHistory(history, p.Text)
 	if s.sysPending != "" {
 		text = "<system-instructions>\n" + s.sysPending + "\n</system-instructions>\n\n" + text
 	}

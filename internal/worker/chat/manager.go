@@ -53,6 +53,11 @@ type ManagerOptions struct {
 	Binaries BinaryFinder
 	Sink     Sink
 	Logger   *slog.Logger
+	// History, when set, asks the hub for a chat's raw-tail replay for the prompt of
+	// turn turnID ("" when the chat has nothing to replay): what an engine puts before
+	// the first prompt of an agent session it had to start anew because the chat's own
+	// could not be resumed (protocol.AgentChatOpen.EngineHistory).
+	History func(ctx context.Context, chatID, turnID string) (string, error)
 
 	// IdleTimeout closes an engine with no turn running after this long (resumed on the
 	// next prompt). Default 15 min.
@@ -1146,7 +1151,8 @@ func (m *Manager) beginAttempt(c *chatState, acct Account, credCleanup func()) i
 }
 
 // engineOptions fills what only the engine reads into o: the chat's checkouts, the
-// session's workspace roots and the installed skills' plugin folder.
+// session's workspace roots, the installed skills' plugin folder and the chat's history
+// fetch.
 func (m *Manager) engineOptions(c *chatState, o *protocol.AgentChatOpen) {
 	c.mu.Lock()
 	if len(c.checkouts) > 0 {
@@ -1157,6 +1163,9 @@ func (m *Manager) engineOptions(c *chatState, o *protocol.AgentChatOpen) {
 		o.EngineWorkspaceRoots = ResolveSessionWorkspaceRoots(o.Cwd, o.EngineCheckouts, m.opts.ResolveWorkspaceRoots())
 	}
 	o.SkillPluginDir = m.installSkills(c.id, *o)
+	if history, id := m.opts.History, c.id; history != nil {
+		o.EngineHistory = func(ctx context.Context, turnID string) (string, error) { return history(ctx, id, turnID) }
+	}
 }
 
 // openSession opens the engine session of attempt gen and installs it as the chat's

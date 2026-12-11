@@ -61,6 +61,9 @@ type Daemon struct {
 	// It reports whether a service manager will stop the process. Tests replace it.
 	selfRemove func(ctx context.Context, hubID string) (stopPending bool, err error)
 
+	// chatHistory are the chat history requests waiting for the hub (chat_history.go).
+	chatHistory chatHistoryRequests
+
 	sendMu  sync.RWMutex
 	queues  *connQueues  // nil while disconnected
 	session *connSession // nil while disconnected

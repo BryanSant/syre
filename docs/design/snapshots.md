@@ -191,15 +191,25 @@ A new chat whose checkouts are the chat's at the end of turn N, on a chosen mach
 
 A chat's conversation for an agent that has none of it (a fork that cannot fork the
 agent's session; a chat switched to a machine its session file could not follow it to,
-[agent-chat.md](agent-chat.md#switching-machines)): `Service.History` groups the chat's
+[agent-chat.md](agent-chat.md#switching-machines); an agent session, of any engine, that
+could not be resumed and was replaced by a new one, [agent-chat.md](agent-chat.md)): `Service.History` groups the chat's
 events into turns (the user's prompt, the agent's messages, Syre's notes, each tool call's
 title and files, verbatim), keeps **whole turns, newest first, within the token budget**
 (`tokenbudget.Estimate`; `[snapshots] replay_tokens` in hub.toml, default 40,000; a newest
 turn alone over it keeps its last entries), and renders them oldest first inside
 `<syre-session-history chat=…>` with a pointer line for the turns left out ("Older turns
 1..K of N are left out to stay within B tokens; chat X has them"). No model summarizes it.
-It waits in `snapshot_preambles` and the chat's next prompt takes it once
-(`TakePreamble`).
+A fork's and a switch's replay waits in `snapshot_preambles` and the chat's next prompt
+takes it once (`TakePreamble`).
+
+The third trigger is not stored: the hub cannot know of a session lost on the machine
+before the prompt it would go with is on its way. syred's engine (ACP, claude, codex)
+asks for it while it sends the new session's first prompt (`agent.chat.history.request`, answered by
+`Hub.onAgentChatHistoryRequest` with `Service.HistoryBefore`): the same turns, budget and
+block, without the turn being sent, whose prompt and notes the prompt has already. When
+that turn's prompt already carries a history (its note starts a `<syre-session-history>`
+block: a stored preamble went with it), the answer is empty, so a prompt never carries
+two.
 
 ## Revert files to turn N
 

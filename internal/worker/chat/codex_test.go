@@ -27,6 +27,8 @@ type fakeCodex struct {
 	// responses to server requests, by id
 	responses chan map[string]any
 	forks     int
+	// resumeError, when set, is codex's answer to thread/resume.
+	resumeError map[string]any
 }
 
 func (f *fakeCodex) fixture(name string) jsontext.Value {
@@ -77,6 +79,10 @@ func (f *fakeCodex) handler(p *ccFakeProc, msg map[string]any) {
 	case "thread/archive":
 		reply(map[string]any{})
 	case "thread/start", "thread/resume":
+		if method == "thread/resume" && f.resumeError != nil {
+			p.send(map[string]any{"id": id, "error": f.resumeError})
+			return
+		}
 		tid := "thr_1"
 		if params, _ := msg["params"].(map[string]any); params["threadId"] != nil {
 			tid = params["threadId"].(string)

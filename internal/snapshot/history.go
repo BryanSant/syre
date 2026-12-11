@@ -11,8 +11,9 @@ import (
 
 // The raw-tail replay (docs/design/snapshots.md, "Raw-tail replay"): a chat's conversation
 // handed to an agent that has none of it (a fork that could not fork the agent's own
-// session, a chat switched to a machine its session file could not follow it to), built
-// from the chat's events deterministically. No model summarizes it.
+// session, a chat switched to a machine its session file could not follow it to, an agent
+// session that could not be resumed and was replaced by a new one), built from the chat's
+// events deterministically. No model summarizes it.
 
 // DefaultReplayTokens is a replay's budget when the configuration sets none.
 const DefaultReplayTokens = 40_000
@@ -48,6 +49,40 @@ func (s *Service) History(ctx context.Context, info ChatInfo, rows []Snapshot, u
 	if err != nil {
 		return History{}, err
 	}
+	return s.history(info, entries, rows, upTo, budget), nil
+}
+
+// HistoryBefore is the chat's whole conversation without turn turnID, within the
+// configured budget: what the prompt of that turn needs when its agent session has none
+// of the chat (the turn's own prompt and notes go with the prompt itself). carried
+// reports that the turn's prompt already carries a history (a stored preamble went with
+// it, shown as the turn's note), so it needs no other.
+func (s *Service) HistoryBefore(ctx context.Context, info ChatInfo, turnID string) (h History, carried bool, err error) {
+	entries, err := s.chats.Transcript(ctx, info.ID)
+	if err != nil {
+		return History{}, false, err
+	}
+	if turnID != "" {
+		kept := entries[:0:0]
+		for _, e := range entries {
+			if e.TurnID != turnID {
+				kept = append(kept, e)
+				continue
+			}
+			if e.Kind == TranscriptNote && strings.HasPrefix(strings.TrimSpace(e.Text), historyOpen) {
+				carried = true
+			}
+		}
+		entries = kept
+	}
+	return s.history(info, entries, nil, 0, 0), carried, nil
+}
+
+// historyOpen starts a history block (Preamble).
+const historyOpen = "<syre-session-history"
+
+// history builds a History of entries (see History).
+func (s *Service) history(info ChatInfo, entries []TranscriptEntry, rows []Snapshot, upTo, budget int) History {
 	later := map[string]bool{}
 	if upTo > 0 {
 		for _, r := range rows {
@@ -103,7 +138,7 @@ func (s *Service) History(ctx context.Context, info ChatInfo, rows []Snapshot, u
 		t.Entries = t.Entries[from:]
 		h.Turns, h.Omitted = []HistoryTurn{t}, keep-1
 	}
-	return h, nil
+	return h
 }
 
 // Preamble is the history as a prompt carries it: a <syre-session-history> block whose
@@ -112,9 +147,9 @@ func (s *Service) History(ctx context.Context, info ChatInfo, rows []Snapshot, u
 func (h History) Preamble(intro string) string {
 	var b strings.Builder
 	if h.UpTo > 0 {
-		fmt.Fprintf(&b, "<syre-session-history chat=%q up_to_turn=\"%d\">\n", h.ChatSID, h.UpTo)
+		fmt.Fprintf(&b, historyOpen+" chat=%q up_to_turn=\"%d\">\n", h.ChatSID, h.UpTo)
 	} else {
-		fmt.Fprintf(&b, "<syre-session-history chat=%q>\n", h.ChatSID)
+		fmt.Fprintf(&b, historyOpen+" chat=%q>\n", h.ChatSID)
 	}
 	b.WriteString(intro)
 	b.WriteString("Below is that conversation, verbatim, oldest first. Continue from it.\n")

@@ -629,6 +629,8 @@ func (h *Hub) handleWorkerMessage(ctx context.Context, wc *workerConn, env proto
 		h.onHostWakeLockState(ctx, wc, env)
 	case protocol.MsgAgentChatEvent:
 		h.onAgentChatEvent(ctx, wc, env)
+	case protocol.MsgAgentChatHistoryRequest:
+		h.onAgentChatHistoryRequest(ctx, wc, env)
 	case protocol.MsgAgentCapabilities:
 		h.onAgentCapabilities(ctx, wc, env)
 	case protocol.MsgAgentUsageObserved:

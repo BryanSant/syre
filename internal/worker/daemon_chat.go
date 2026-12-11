@@ -92,6 +92,7 @@ func (d *Daemon) initChat() {
 		Engines:           BuiltinChatEngines(d.cfg, d.logger),
 		Binaries:          d.accounts,
 		Sink:              d.sendChatEvent,
+		History:           d.fetchChatHistory,
 		Logger:            d.logger,
 		OnFailure:         d.onChatFailure,
 		OnRateLimit:       d.onChatRateLimit,

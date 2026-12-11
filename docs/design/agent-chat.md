@@ -32,6 +32,37 @@ command lines; when the engine process has to restart (idle timeout, crash, syre
 model change that can't be applied live) it resumes the CLI's own session id
 (`AgentChatOpen.AgentSessionID`).
 
+**When the agent's own session cannot be resumed**, the engine says so in the chat,
+starts a new agent session and marks it as having none of the chat (`lostContext`,
+`internal/worker/chat/lost_context.go`, shared by every engine):
+
+| Engine | What counts as a session it could not resume | Still fails the open |
+|---|---|---|
+| ACP | `session/resume` or `session/load` answers with an error, or the agent resumes no sessions ("Could not resume the previous … session (…); starting a new one.") | sign-in, the process exiting, a fork that could not be attached to |
+| claude | the account has no transcript of the conversation for the folder at the open ("The previous conversation isn't available in …; starting a new conversation."); a process started with `--resume` that exits before its `init` saying "No conversation found" (at a restart: started again at once with a new session id; in a turn: the turn fails and the next prompt starts the new one) | any other start failure (sign-in, a crash), a fork whose source is not stored |
+| codex | `thread/resume` answered with a JSON-RPC error ("Could not resume the previous Codex session (…); starting a new one.", then `thread/start`) | an error classified as sign-in, the app-server exiting or not answering, a side conversation's fork (its chat is forked again) |
+
+The **first prompt the engine sends that session** carries the chat's raw-tail replay
+([snapshots.md](snapshots.md#raw-tail-replay)): syred asks the hub for it while it sends
+the prompt (`agent.chat.history.request {chat_id, request_id, turn_id}` →
+`agent.chat.history.result {request_id, chat_id, text, turns, omitted, error}`; 15 s),
+whether the resume failed at the open or in a restart inside the prompt, so the replay
+never depends on the hub having heard of the lost session first (the hub sends
+`agent.chat.open` and `agent.chat.prompt` back to back). The hub answers only the machine
+the chat is on, from the chat's events without the turn being sent (its prompt and notes
+are in the prompt already), within `[snapshots] replay_tokens`, and records a notice in
+that turn ("New codex session, N turns replayed (M older left out)."). The text is empty
+when the chat has no earlier conversation, or when that turn's prompt already carries a
+history (a fork's or a machine switch's stored preamble, the turn's
+`<syre-session-history>` note): one replay per prompt. A fetch that fails does not hold
+the turn: the prompt goes without the history, a status note says so, and the next prompt
+asks again. The mark is cleared once the agent accepted a prompt sent after the hub
+answered: ACP's `session/prompt` returned without an error, claude's turn ended in a
+result that is not a failure (or was canceled), codex answered `turn/start`. A message
+steered into a running turn (codex `turn/steer`) never carries the replay and never clears
+the mark. The fetch is `AgentChatOpen.EngineHistory`, which `chat.Manager` fills for every
+engine (`ManagerOptions.History`).
+
 ## Flow
 
 ```

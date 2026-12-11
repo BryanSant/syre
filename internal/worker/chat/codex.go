@@ -666,8 +666,11 @@ type codexSession struct {
 	suspended      bool // process tree frozen by the user
 	closed         bool
 	retainedStderr string // stderr tail captured when the process is closed
-	stop           chan struct{}
-	stopOnce       sync.Once
+	// lost: the thread is a new one, started because the chat's own could not be
+	// resumed; its first prompt replays the chat.
+	lost     lostContext
+	stop     chan struct{}
+	stopOnce sync.Once
 	// execs are the unified exec commands running (codex_jobs.go), by item id; subs
 	// maps a sub-agent's thread to the spawn call that started it, subsDone those that
 	// finished.
@@ -737,7 +740,20 @@ func (s *codexSession) ensureProc(ctx context.Context) error {
 		_, _ = conn.call(sctx, "skills/extraRoots/set", map[string]any{"extraRoots": []string{filepath.Join(s.opts.SkillPluginDir, "skills")}})
 		scancel()
 	}
-	if cerr := s.openThread(ictx, conn, cwd); cerr != nil {
+	refused, cerr := s.openThread(ictx, conn, cwd)
+	if refused {
+		// codex has no such thread any more: a new one, whose first prompt replays the
+		// chat. Its token counts start over with it.
+		s.emit(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting,
+			Text: "Could not resume the previous Codex session (" + cerr.Message + "); starting a new one."})
+		s.mu.Lock()
+		s.threadID = ""
+		s.hasUsageTotal, s.usageTotal = false, codexTokenCounts{}
+		s.mu.Unlock()
+		s.lost.mark()
+		_, cerr = s.openThread(ictx, conn, cwd)
+	}
+	if cerr != nil {
 		return fail(cerr)
 	}
 	return nil
@@ -788,8 +804,11 @@ func (s *codexSession) handshakeAccount(ictx context.Context, proc ccProcess, co
 }
 
 // openThread starts, resumes or forks the session's thread in cwd and records the
-// thread id and the model and effort it runs with.
-func (s *codexSession) openThread(ictx context.Context, conn *codexConn, cwd string) *protocol.AgentChatError {
+// thread id and the model and effort it runs with. resumeRefused reports that codex
+// answered thread/resume of the chat's own thread with an error that is neither a
+// sign-in problem nor its process ending: the chat can go on in a new thread. A side
+// conversation's fork never does (its chat is forked again from the asking thread).
+func (s *codexSession) openThread(ictx context.Context, conn *codexConn, cwd string) (resumeRefused bool, cerr *protocol.AgentChatError) {
 	s.mu.Lock()
 	approval, sandbox := codexMode(s.mode)
 	if s.opts.FleetTools {
@@ -827,7 +846,10 @@ func (s *codexSession) openThread(ictx context.Context, conn *codexConn, cwd str
 		if k, _ := codexClassifyText(err.Error()); k != protocol.ErrKindOther {
 			kind = k
 		}
-		return &protocol.AgentChatError{Kind: kind, Message: "codex " + method + " failed: " + ccRedact(err.Error(), s.acct.Env)}
+		var answered *codexRPCError
+		refused := method == "thread/resume" && s.opts.ForkFrom == "" && errors.As(err, &answered) &&
+			kind != protocol.ErrKindAuth && kind != protocol.ErrKindExit
+		return refused, &protocol.AgentChatError{Kind: kind, Message: "codex " + method + " failed: " + ccRedact(err.Error(), s.acct.Env)}
 	}
 	var tr struct {
 		Thread struct {
@@ -850,7 +872,7 @@ func (s *codexSession) openThread(ictx context.Context, conn *codexConn, cwd str
 		s.reportedEffort = *tr.ReasoningEffort
 	}
 	s.mu.Unlock()
-	return nil
+	return false, nil
 }
 
 func codexMCPServers(servers []protocol.AgentMCPServer) map[string]any {
@@ -887,7 +909,10 @@ func (s *codexSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) e
 		}
 		return err
 	}
-	input := []map[string]any{{"type": "text", "text": p.Text, "text_elements": []any{}}}
+	// After any restart: a thread that had to be started anew gets the chat's
+	// conversation with this prompt. A steer (Steer) never carries it.
+	history, token := s.lost.history(ctx, s.opts.EngineHistory, p.TurnID, "Codex", s.emit)
+	input := []map[string]any{{"type": "text", "text": withHistory(history, p.Text), "text_elements": []any{}}}
 	for _, a := range p.Attachments {
 		switch strings.ToLower(fileExt(a)) {
 		case ".png", ".jpg", ".jpeg", ".gif", ".webp":
@@ -944,6 +969,8 @@ func (s *codexSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) e
 		} `json:"turn"`
 	}
 	_ = unmarshal(raw, &r)
+	// codex took the prompt, and with it the chat's conversation when it carried it.
+	s.lost.settle(token)
 	s.mu.Lock()
 	if s.turn == t && t.codexID == "" {
 		t.codexID = r.Turn.ID

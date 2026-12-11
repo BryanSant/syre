@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"context"
 	"strings"
 	"time"
 )
@@ -42,7 +43,43 @@ const (
 	// MsgAgentUsageShared (hub->worker) passes that usage on to the subscription's keeper
 	// (AgentUsageShared).
 	MsgAgentUsageShared = "agent.usage.shared"
+
+	// MsgAgentChatHistoryRequest (worker->hub) asks for a chat's raw-tail replay
+	// (docs/design/snapshots.md, "Raw-tail replay"): the agent's own session could not
+	// be resumed, so syred started a new one, which has none of the conversation. The
+	// first prompt it sends that session carries the replay. A machine may only ask for
+	// a chat assigned to it.
+	MsgAgentChatHistoryRequest = "agent.chat.history.request"
+	// MsgAgentChatHistoryResult (hub->worker) answers it (same RequestID).
+	MsgAgentChatHistoryResult = "agent.chat.history.result"
 )
+
+// AgentChatHistoryRequest asks for chat ChatID's conversation for the prompt of turn
+// TurnID: that turn is left out (its prompt goes with the request's own).
+type AgentChatHistoryRequest struct {
+	ChatID    string `json:"chat_id"`
+	RequestID string `json:"request_id"`
+	TurnID    string `json:"turn_id,omitempty"`
+}
+
+// AgentChatHistoryResult is the replay: Text the <syre-session-history> block to put
+// before the prompt ("" when the chat has no earlier conversation, or the turn's prompt
+// already carries one), Turns the turns in it and Omitted the older ones left out. Error
+// says why there is none (the chat is unknown or not this machine's, the hub could not
+// read it).
+type AgentChatHistoryResult struct {
+	RequestID string `json:"request_id"`
+	ChatID    string `json:"chat_id"`
+	Text      string `json:"text,omitempty"`
+	Turns     int    `json:"turns,omitzero"`
+	Omitted   int    `json:"omitted,omitzero"`
+	Error     string `json:"error,omitempty"`
+}
+
+// ChatHistoryFunc fetches a chat's raw-tail replay for the prompt of turn turnID (""
+// when there is nothing to replay). An engine calls it when the agent session it has is
+// new although the chat is not (AgentChatOpen.EngineHistory).
+type ChatHistoryFunc func(ctx context.Context, turnID string) (string, error)
 
 // AgentChatOpen opens (or re-attaches to) an engine session for ChatID.
 type AgentChatOpen struct {
@@ -112,6 +149,11 @@ type AgentChatOpen struct {
 	// machine-local workspace root boundaries resolved for this session's Cwd
 	// (SYR-QMZXW). The hub does not send it.
 	EngineWorkspaceRoots []string `json:"-"`
+	// EngineHistory is filled by syred before opening the engine: the chat's raw-tail
+	// replay from the hub, which an engine puts before the first prompt of an agent
+	// session it had to start anew because the chat's own could not be resumed. The hub
+	// does not send it.
+	EngineHistory ChatHistoryFunc `json:"-"`
 }
 
 // AgentSkill is one agent skill: Name is its folder (lower-case letters, digits and

@@ -169,6 +169,8 @@ func (e *claudeEngine) Open(ctx context.Context, acct Account, opts protocol.Age
 		s.sessionID = ids.UUID()
 	}
 	if resumeLost {
+		// The new conversation has none of the chat: its first prompt replays it.
+		s.lost.mark()
 		emit(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting,
 			Text: "The previous conversation isn't available in " + claudeLabel(acct) + "; starting a new conversation."})
 	}
@@ -221,6 +223,8 @@ type claudeTurn struct {
 	id        string
 	cancelled bool
 	errored   bool
+	// history is the lostContext token of the replay the prompt carries (0: none).
+	history int
 	// apiErrorText is the text of the turn's last API error message: what a failed
 	// result or exit is classified by. The assistant's own replies never are (a reply
 	// that mentions a model or a rate limit is not an error).
@@ -259,10 +263,17 @@ type claudeSession struct {
 	launchedMode   protocol.ApprovalMode
 	needRestart    string // non-empty: restart before the next turn (reason)
 	sessionID      string
-	hasTranscript  bool   // the CLI has stored the session: restart with --resume
-	forkFrom       string // start as a fork of this session (until our own is stored)
-	turn           *claudeTurn
-	pending        map[string]*claudePending
+	hasTranscript  bool // the CLI has stored the session: restart with --resume
+	// resumeUnconfirmed is the session the running process was started to resume
+	// (--resume) until claude reports it (system init): a process that exits before
+	// that saying it has no such conversation was refused the resume (forgetSession).
+	resumeUnconfirmed string
+	// lost: the conversation is a new one, started because the chat's own could not be
+	// resumed; its first prompt replays the chat.
+	lost     lostContext
+	forkFrom string // start as a fork of this session (until our own is stored)
+	turn     *claudeTurn
+	pending  map[string]*claudePending
 	// agentTasks maps claude's task ids of running sub-agents to their Task tool_use id
 	// (task events; background sub-agents outlive the turn).
 	agentTasks map[string]string
@@ -420,14 +431,50 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 	s.lifeMu.Lock()
 	defer s.lifeMu.Unlock()
 
+	resumed, err := s.startProc(ctx)
+	var se *claudeStartError
+	if resumed != "" && errors.As(err, &se) && claudeResumeRefused(se.stderr) {
+		// claude has no such conversation any more (its transcript went since this
+		// session last ran): a new one, whose first prompt replays the chat.
+		s.forgetSession(resumed)
+		_, err = s.startProc(ctx)
+	}
+	return err
+}
+
+// claudeResumeRefused reports whether a claude process's stderr says it was asked to
+// resume a conversation it does not have ("No conversation found with session ID: …").
+func claudeResumeRefused(stderr string) bool {
+	return strings.Contains(strings.ToLower(stderr), "no conversation found")
+}
+
+// forgetSession replaces conversation sid, which claude refused to resume, with a new
+// one that has none of the chat, and says so. It does nothing when sid is not the
+// conversation still waiting for claude's word (it was forgotten already).
+func (s *claudeSession) forgetSession(sid string) {
+	s.mu.Lock()
+	if sid == "" || s.resumeUnconfirmed != sid || s.sessionID != sid {
+		s.mu.Unlock()
+		return
+	}
+	s.sessionID, s.hasTranscript, s.resumeUnconfirmed = ids.UUID(), false, ""
+	s.mu.Unlock()
+	s.lost.mark()
+	s.emit(protocol.AgentChatEvent{Kind: protocol.EventStatus, Status: protocol.ChatStatusStarting,
+		Text: "Could not resume the previous Claude session (" + claudeLabel(s.acct) + " has no such conversation); starting a new one."})
+}
+
+// startProc is ensureProc's one attempt: resumed is the conversation the process was
+// started to resume ("" when it started a new one or a fork). Requires lifeMu.
+func (s *claudeSession) startProc(ctx context.Context) (resumed string, err error) {
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return errors.New("session closed")
+		return "", errors.New("session closed")
 	}
 	if s.proc != nil && s.needRestart == "" {
 		s.mu.Unlock()
-		return nil
+		return "", nil
 	}
 	old := s.proc
 	s.proc = nil
@@ -439,6 +486,10 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 	}
 	s.needRestart = ""
 	args, err := s.argsLocked()
+	s.resumeUnconfirmed = ""
+	if s.hasTranscript {
+		resumed, s.resumeUnconfirmed = s.sessionID, s.sessionID
+	}
 	s.launchedEffort, s.launchedMode = s.effort, s.mode
 	cwd := s.opts.Cwd
 	s.mu.Unlock()
@@ -447,14 +498,14 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 		s.endOrphans(orphans)
 	}
 	if err != nil {
-		return err
+		return resumed, err
 	}
 
 	spec := s.eng.spec(s.acct, cwd, args...)
 	spec.Guard = chatGuard(s.opts)
 	proc, err := s.eng.launch(ctx, spec)
 	if err != nil {
-		return &claudeStartError{notFound: IsNotInstalled(err) || strings.Contains(err.Error(), "executable file not found"), err: err}
+		return resumed, &claudeStartError{notFound: IsNotInstalled(err) || strings.Contains(err.Error(), "executable file not found"), err: err}
 	}
 	s.mu.Lock()
 	s.proc = proc
@@ -467,7 +518,12 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 	if err != nil {
 		proc.Kill()
 		code, stderr := proc.Wait()
-		return &claudeStartError{exitCode: &code, stderr: stderr, err: err}
+		s.mu.Lock()
+		if s.proc == proc {
+			s.proc = nil // gone: the next attempt starts another
+		}
+		s.mu.Unlock()
+		return resumed, &claudeStartError{exitCode: &code, stderr: stderr, err: err}
 	}
 	var init struct {
 		Mode string `json:"current_permission_mode"`
@@ -480,7 +536,7 @@ func (s *claudeSession) ensureProc(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 	}
-	return nil
+	return resumed, nil
 }
 
 type claudeStartError struct {
@@ -594,7 +650,10 @@ func (s *claudeSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) 
 		s.emitStartError(err)
 		return err
 	}
-	text := p.Text
+	// After any restart: a conversation that had to be started anew gets the chat's
+	// with this prompt.
+	history, token := s.lost.history(ctx, s.opts.EngineHistory, p.TurnID, "Claude", s.emit)
+	text := withHistory(history, p.Text)
 	content := make([]map[string]any, 0, 1+len(p.Attachments))
 	var otherFiles []string
 	for _, path := range p.Attachments {
@@ -613,7 +672,7 @@ func (s *claudeSession) Prompt(ctx context.Context, p protocol.AgentChatPrompt) 
 		s.mu.Unlock()
 		return errors.New("a turn is already running")
 	}
-	s.turn = &claudeTurn{id: p.TurnID, msgText: map[string]string{}, tools: map[string]*protocol.AgentToolCall{}, subOf: map[string]string{}}
+	s.turn = &claudeTurn{id: p.TurnID, history: token, msgText: map[string]string{}, tools: map[string]*protocol.AgentToolCall{}, subOf: map[string]string{}}
 	s.lastRejected = nil
 	s.mu.Unlock()
 	msg := map[string]any{
@@ -1152,6 +1211,7 @@ func (s *claudeSession) handleSystem(l *claudeLine) {
 			s.sessionID = l.SessionID
 		}
 		s.hasTranscript = true
+		s.resumeUnconfirmed = "" // claude has the conversation
 		if l.PermissionMode != "" {
 			s.mode = claudeFromCLIMode(l.PermissionMode)
 		}
@@ -1676,11 +1736,14 @@ func (s *claudeSession) handleResult(l *claudeLine) {
 		return
 	}
 	if cancelled || l.TerminalReason == "aborted_streaming" || l.TerminalReason == "aborted_tools" {
+		s.lost.settle(t.history) // claude took the prompt before it was stopped
 		s.emit(protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: tid, StopReason: protocol.StopCanceled})
 		return
 	}
 	failed := l.IsError || (l.Subtype != "" && l.Subtype != "success") || claudeFailingTerminal[l.TerminalReason]
 	if !failed {
+		// claude took the prompt, and with it the chat's conversation when it carried it.
+		s.lost.settle(t.history)
 		stop := protocol.StopEndTurn
 		if l.StopReason != nil {
 			stop = StopReasonOf(*l.StopReason)
@@ -2054,9 +2117,18 @@ func (s *claudeSession) handleExit(gen, code int, stderr string) {
 	closed := s.closed
 	rejected := s.lastRejected
 	orphans := s.takeOrphansLocked()
+	refused := ""
+	if claudeResumeRefused(stderr) {
+		refused = s.resumeUnconfirmed
+	}
 	s.mu.Unlock()
 	s.failWaiters()
 	s.endOrphans(orphans)
+	if !closed {
+		// A process that was refused its resume: the next prompt starts a new
+		// conversation, and replays the chat into it.
+		s.forgetSession(refused)
+	}
 	if closed || t == nil {
 		return // idle exit: the next Prompt restarts with --resume
 	}

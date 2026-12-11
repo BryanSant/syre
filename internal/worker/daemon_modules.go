@@ -47,6 +47,7 @@ func (d *Daemon) attachModules() {
 	wmaintenance.NewModule(&d.handlers, maintenanceHost{d}, wmaintenance.Config{}, d.logger)
 	d.snapshots = wsnapshot.NewModule(&d.handlers, snapshotHost{d}, d.logger)
 	d.attachSessionMoves()
+	d.attachChatHistory()
 }
 
 // snapshotHost is the daemon as the snapshot module needs it.
