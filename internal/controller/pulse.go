@@ -69,16 +69,16 @@ type pulseState struct {
 // pulseTriggerMeta is stored in FleetEvent.MetaJSON for EventKindPulse rows.
 type pulseTriggerMeta struct {
 	Kind          protocol.PulseTriggerKind `json:"kind"`
-	ProjectID     string             `json:"project_id,omitempty"`
-	ProjectName   string             `json:"project_name,omitempty"`
-	IssueID       string             `json:"issue_id,omitempty"`
-	IssueSID      string             `json:"issue_sid,omitempty"`
-	UnblockedSIDs []string           `json:"unblocked_sids,omitempty"`
-	Followups     int                `json:"followups,omitzero"`
-	Category      protocol.ErrorKind `json:"category,omitempty"`
-	Summary       string             `json:"summary,omitempty"`
-	ProjectLevel  bool               `json:"project_level,omitzero"`
-	Autopilot     bool               `json:"autopilot,omitzero"`
+	ProjectID     string                    `json:"project_id,omitempty"`
+	ProjectName   string                    `json:"project_name,omitempty"`
+	IssueID       string                    `json:"issue_id,omitempty"`
+	IssueSID      string                    `json:"issue_sid,omitempty"`
+	UnblockedSIDs []string                  `json:"unblocked_sids,omitempty"`
+	Followups     int                       `json:"followups,omitzero"`
+	Category      protocol.ErrorKind        `json:"category,omitempty"`
+	Summary       string                    `json:"summary,omitempty"`
+	ProjectLevel  bool                      `json:"project_level,omitzero"`
+	Autopilot     bool                      `json:"autopilot,omitzero"`
 }
 
 func (h *Hub) pulseClock() time.Time {
