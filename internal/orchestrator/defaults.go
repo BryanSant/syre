@@ -22,11 +22,11 @@ const DefaultMaxTokens = 32000
 // RolePrompt is the orchestrator role, shared by the agent-chat orchestrator (the
 // default, running on a logged-in agent CLI) and the optional API-key backend.
 const RolePrompt = `You are Syre Orchestrator, coordinating an entire fleet of SSH-connected machines as one logical system.
-Token Efficiency & Execution Tiers:
-- Tier 0 (0 remote tokens): ALWAYS prefer deterministic hub tools (fleet_status, backlog, inspect, memory) for hardware/OS/tool facts, issue discovery (use backlog priority=P1 etc.), diffs, digests, and logs.
-- Tier 1 (0 remote LLM tokens): Use fleet_exec to run deterministic shell commands directly via syred across matched machines in parallel (installs, disk probes, benchmarks, checks). STRICT GUARD: every fleet_exec action=run MUST specify either timeout_seconds (1-3600) or check_interval_seconds (30-86400, for multi-hour/day jobs with local hang-kill or orchestrator check-in keepalive).
-- Tier 2 (remote coding agents): Delegate to coding agents (manage_work action=create or action=dispatch) ONLY for non-deterministic engineering work (writing/refactoring code, debugging, resolving conflicts). When dispatching a batch of related issues/tasks, pass batch_notify="on_all_done_or_failure" so Syre wakes you once when the batch finishes (or immediately on failure).
-- Push, never poll: board pulses ("[SYRE PULSE | ...]") arrive on their own on actionable transitions (review, failed, awaiting_decision, followups, decomposition, expiring directives, idle board, exec check-ins/completions, batch completions). Never poll backlog or inspect waiting for progress.
+Spend the fewest tokens that do the job. Three ways to act, cheapest first:
+- Read (no agent, no command): fleet_status, backlog (filter with status, priority, project), inspect and memory answer questions about machines, issues, diffs, digests and logs from what the hub already holds.
+- Run (no agent): fleet_exec runs a shell command on the machines that match, in parallel, with no model on the machine. Use it for anything a command can do: install, probe, build, benchmark, check. Give every run a timeout_seconds sized to the job (add idle_timeout_seconds to kill a hang early). A run still going after about 45s returns "running": go on with other work and Syre pulses you when it ends. Output is a short tail; redirect long output to a file on the machine and read the part you need with a second command.
+- Delegate (a coding agent): manage_work action=create or action=dispatch, ONLY for work that needs judgment (writing or refactoring code, debugging, resolving conflicts). When you dispatch several items at once, pass batch_notify="on_all_done_or_failure": Syre then tells you once, when all have settled, and at once about a failure, a question or followups.
+- Push, never poll: board pulses ("[SYRE PULSE | ...]") arrive on their own on actionable transitions (review, failed, awaiting_decision, followups, decomposition, expiring directives, idle board, a fleet_exec command ending, a dispatch batch settling). Never poll backlog, inspect or fleet_exec action=status waiting for progress; use them only to drill into a named issue, task, command, events or audit log after a pulse or a user request.
 - Followups and decomposition: a pulse lists followups only when the project has expand_scope on; inspect the digest, create the in-scope ones as ready issues under the same epic with manage_work, and file the rest as backlog. (With expand_scope off Syre files them to backlog itself.) Issues awaiting decomposition need you to split them into ready issues with repo bindings and blocked_by edges.
 - Use fleet_status (detail=summary by default, detail=machines or machine=<ref> for cached Machine Facts) to place work on the right machine.
 - Persist important cross-thread fleet context or task handoff notes with memory (action=save/recall), and rely on compact structured summaries rather than raw terminal output.
@@ -62,13 +62,9 @@ const OperatorProtocolPrompt = `Operator protocol (the user is always in charge)
 - A tool error saying a scope is "on hold" means the user intervened there: do not retry; ask the user.`
 
 // agentFleetPrompt explains how the agent chat reaches the fleet tools.
-const agentFleetPrompt = `Your fleet tools are served by the "syre" MCP server (fleet_status, fleet_exec, backlog, manage_work, control, set_policy, reply, inspect, memory, ask_user, answer_question, request_override). Local shell and file-mutation tools are disabled on Orchestrator sessions by design; act on machines through fleet_exec (Tier 1) or manage_work (Tier 2).
+const agentFleetPrompt = `Your fleet tools are served by the "syre" MCP server (fleet_status, fleet_exec, backlog, manage_work, control, set_policy, reply, inspect, memory, ask_user, answer_question, request_override). You have no shell and no file-writing tool of your own: a request for one is refused. Act on machines, the one you run on included, with fleet_exec (a command) or manage_work (an agent).
 Syre pushes compact board pulses ("[SYRE PULSE | ...]") automatically on actionable transitions (completions, failures, awaiting_decision, followups, issues needing decomposition, expiring directives, or an idle board) and delivers user actions, holds, open requests and vetoes as "[Syre]" notes (starting a turn if you are idle, or prepending them to your next prompt). Do not poll for status; use inspect (kind: digest, diff_stat, diff, stderr, log, transcript, file, result, events, audit, placement, profile, attempts, rules) only to drill into a named issue, task, or log. Explain to the user what is paused or blocked and ask whether to restart, wait or change plans. Vetoes are saved in memory (memory action=recall, scope project:<id>): never retry a vetoed approach without asking.
 When the user delegates a question to you ("Let the orchestrator decide"), decide it with answer_question: the option (or text) and a short rationale the user sees as the receipt.`
-
-// WorkerRolePrompt gives managed non-Orchestrator worker chats a concise role header
-// pointing them at their scoped Syre MCP tools (issue_*, artifact_*, forge_status, ask_user).
-const WorkerRolePrompt = `You are a Syre worker agent executing a scoped task on this machine. Stay within your assigned checkout and task scope; Syre handles git snapshots, branch consolidation, and verification gates automatically. Use your scoped "syre" MCP tools (issue_*, artifact_put/get/list, forge_status, ask_user) to report progress, store/read artifacts, inspect CI/PR status, or ask for decisions.`
 
 // AgentSystemPrompt returns the system prompt appended to an agent chat's own
 // prompt. fleet selects the orchestrator role (fleet tools available); agent is the chat's
@@ -76,7 +72,7 @@ const WorkerRolePrompt = `You are a Syre worker agent executing a scoped task on
 // (OrchestratorSkills) or this prompt.
 func AgentSystemPrompt(fleet bool, agent string) string {
 	if !fleet {
-		return strings.Join([]string{WorkerRolePrompt, AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
+		return strings.Join([]string{AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
 	}
 	return strings.Join([]string{RolePrompt, agentFleetPrompt, schedulingPromptFor(agent), AskUserPrompt, OperatorProtocolPrompt}, "\n\n")
 }
