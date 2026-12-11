@@ -238,11 +238,11 @@ func TestBulkChannelMultipartAttachmentUpload(t *testing.T) {
 func TestBulkChannelIdleCloseAndReopen(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
-	cs.h.BulkIdleTimeout = 200 * time.Millisecond
+	cs.h.BulkIdleTimeout = time.Second
 	root := t.TempDir()
 	const machineID = "w-bulk-idle"
 	startRealWorker(t, cs, machineID, root, func(d *worker.Daemon) {
-		d.BulkIdleTimeout = 200 * time.Millisecond
+		d.BulkIdleTimeout = time.Second
 	})
 
 	filePath := filepath.Join(root, "data.bin")
@@ -267,7 +267,8 @@ func TestBulkChannelIdleCloseAndReopen(t *testing.T) {
 		}
 	}
 
-	// 1. First pull opens the bulk socket.
+	// 1. First pull opens the bulk socket. (The idle time is long enough that a slow run
+	// does not close it before the check below.)
 	pullOnce()
 	wc := cs.h.workerConnFor(machineID)
 	if wc == nil || wc.bulk.current() == nil {
