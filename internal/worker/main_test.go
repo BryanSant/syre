@@ -22,6 +22,14 @@ func TestMain(m *testing.M) {
 	if mode := os.Getenv(probeHelperEnv); mode != "" {
 		os.Exit(runProbeHelper(mode))
 	}
+	if runDir := os.Getenv(execHostHelperEnv); runDir != "" {
+		// This test binary stands in for `syred exec-host` (control_exec_test.go).
+		if err := RunExecHost(runDir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	dir, err := testenv.StateDir()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

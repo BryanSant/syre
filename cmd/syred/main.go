@@ -84,7 +84,7 @@ func newRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newJoinCmd(), newInstallCmd(), newUninstallCmd(), newStatusCmd(), newStopCmd(), newStartDetachedCmd())
 	rootCmd.AddCommand(newAttachCmd(), newHubKeyCmd(), newTransferKeyCmd(), newReceiveCmd())
 	rootCmd.AddCommand(newElevatedChildCmd(), newGitCredentialCmd())
-	rootCmd.AddCommand(selfupdate.NewRestartAfterCmd(), newTrayCmd(), newTrayStatusCmd())
+	rootCmd.AddCommand(selfupdate.NewRestartAfterCmd(), newTrayCmd(), newTrayStatusCmd(), newExecHostCmd())
 	return rootCmd
 }
 

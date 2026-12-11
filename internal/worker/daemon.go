@@ -26,6 +26,7 @@ import (
 	"github.com/BryanSant/syre/internal/linkwatch"
 	"github.com/BryanSant/syre/internal/mcprelay"
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/running"
 	"github.com/BryanSant/syre/internal/selfupdate"
 	"github.com/BryanSant/syre/internal/worker/activity"
 	wblob "github.com/BryanSant/syre/internal/worker/blob"
@@ -71,8 +72,9 @@ type Daemon struct {
 	// xfer holds this daemon's transfers in flight (SYR-M32P9): prepared outbox
 	// entries, expected transfers, relay sinks and sources.
 	xfer transferExec
-	// execs owns active Tier 1 fleet_exec processes and guarantees process-tree teardown.
-	execs execSupervisor
+	// execs watches this machine's fleet commands (control_exec.go). Each runs under a
+	// host process of its own that outlives syred; nil in a Daemon built without NewDaemon.
+	execs *execSupervisor
 
 	// lastFacts caches the most recent machine facts so a reconnect can send
 	// worker.hello immediately instead of re-running every probe first.
@@ -260,6 +262,7 @@ func NewDaemon(cfg config.WorkerConfig, registry *drivers.Registry, logger *slog
 	}
 	d.spool = d.openSpool(cfg)
 	d.link = newLinkTracker(logger, LinkStatusPath(d.stateDir(), cfg.WorkerID), cfg.WorkerID, cfg.Name, transport)
+	d.execs = newExecSupervisor(execDir(d.stateDir(), cfg.WorkerID), d.sendExecEvent, logger)
 
 	d.initActivity()
 	d.initRunner()
@@ -440,7 +443,8 @@ func (d *Daemon) WakeLock() *WakeLockManager {
 // shutdown stops every task and chat engine and drops the host wake lock; Run calls it on
 // every exit path.
 func (d *Daemon) shutdown() {
-	d.execs.CloseAll()
+	// The fleet commands run on under their hosts; the next syred adopts them.
+	d.execs.StopWatching()
 	_ = d.mcp.Close() // shutting down: its relays end with the process
 	d.shutdownLogin()
 	d.shutdownChat()
@@ -621,6 +625,12 @@ func (d *Daemon) startBackground(ctx context.Context) {
 		d.spoolDisconnectedLoop(bgCtx)
 	}()
 	d.bgWG.Go(func() { d.confirmUpdateLoop(bgCtx) })
+	// The fleet commands an earlier syred left running (or ended unreported) are this
+	// one's now. Their hosts must outlive a systemd unit's stop: see execSupervisor.scope.
+	if d.execs != nil {
+		d.execs.scope = d.restartCtx.Service != nil && d.restartCtx.Service.Mechanism == running.Systemd
+		d.bgWG.Go(d.execs.Adopt)
+	}
 	// Syre's own disk use for the disk meter, off the heartbeat (syredisk.go).
 	d.bgWG.Go(func() { d.syreDiskLoop(bgCtx) })
 	// A deploy a stopped syred left half applied goes back to its previous release (and is

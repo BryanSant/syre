@@ -8,9 +8,10 @@ import (
 // A fleet command (the Orchestrator's fleet_exec tool) is a shell command syred runs
 // itself: no agent, no model tokens. The hub sends exec.run to each machine. Every
 // command has a wall-clock limit and may have an idle limit (no output for that long);
-// syred kills the command's whole process tree at either. A command that ends within the
+// the command's whole process tree is killed at either. A command that ends within the
 // request's wait is answered with its result; one that does not is answered as running,
-// and syred reports its end with exec.event.
+// and syred reports its end with exec.event. A command outlives syred: one that runs
+// while syred restarts is reported by the syred that starts next.
 const (
 	MsgExecRun          = "exec.run"
 	MsgExecRunResult    = "exec.run.result"
@@ -32,21 +33,22 @@ const (
 	ExecStatusRunning ExecStatus = "running"
 	// ExecStatusCompleted: exited 0.
 	ExecStatusCompleted ExecStatus = "completed"
-	// ExecStatusFailed: exited non-zero, or could not start.
+	// ExecStatusFailed: exited non-zero, could not start, or lost the process that hosted it.
 	ExecStatusFailed ExecStatus = "failed"
 	// ExecStatusTimedOut: killed at its wall-clock limit.
 	ExecStatusTimedOut ExecStatus = "timed_out"
 	// ExecStatusStalled: killed at its idle limit (no output for that long).
 	ExecStatusStalled ExecStatus = "stalled"
-	// ExecStatusCanceled: killed on request, or because syred stopped.
+	// ExecStatusCanceled: killed on request, or because its host process was stopped, or
+	// because a Syre update changed how commands are hosted.
 	ExecStatusCanceled ExecStatus = "canceled"
 	// ExecStatusRejected: syred refused the request (no command, no limit, too many running).
 	ExecStatusRejected ExecStatus = "rejected"
 	// ExecStatusSkipped: the hub did not send it to this machine (held, drained, out of
 	// the chat's machines). Set by the hub only.
 	ExecStatusSkipped ExecStatus = "skipped"
-	// ExecStatusUnknown: the machine has no record of the command (syred restarted, or
-	// the record aged out). Set for a status or cancel request only.
+	// ExecStatusUnknown: the machine has no record of the command (the record aged out).
+	// Set for a status or cancel request only.
 	ExecStatusUnknown ExecStatus = "unknown"
 )
 
