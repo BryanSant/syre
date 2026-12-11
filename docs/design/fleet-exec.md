@@ -88,6 +88,10 @@ few seconds more, so its `timed_out` comes back in the call.
 `exec.event` is spooled (`spool.ClassReport`, `spool.md`): an end that happens while the hub
 is away is delivered when the link is back.
 
+A command that no chat ran (an external MCP client or the CLI called `fleet_exec`) has no
+chat to pulse: its `exec_finished` and `exec_checkin` pulses reach external MCP subscribers
+and the fleet timeline, and wake no Orchestrator chat ([autopilot.md](autopilot.md#board-pulse-hub--orchestrator)).
+
 ### Output is bounded
 
 A result carries the **tail** of each stream: 4 KiB by default, `max_output_bytes` up to

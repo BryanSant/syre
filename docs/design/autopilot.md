@@ -162,6 +162,20 @@ Trigger: SYR-7QK3M → review (unblocked SYR-7QK4B, SYR-7QK4C); 1 followup
   `pulse` as a resource.
 - The pulse names issues; details come from `backlog` or `inspect`.
 
+In the transcript a pulse is a `syre_note` chat event carrying the pulse's text and its
+structured form (`pulse`), shown as a collapsed "Pulse" divider (a plain fleet-event note as
+"Syre"), never as a user message: nobody typed it. A turn Syre starts this way has no
+`user_message`; its note has `starts_turn` set, and that note is where the turn begins for
+everything that follows turns (the stall clock, the saved transcript's blocks, the walk back
+to a turn's start, the web's turn grouping; `AgentChatEvent.BeginsTurn`). A pulse that goes
+with a user's prompt is a `syre_note` after that turn's `user_message`, without the mark. A
+Syre-started turn never sets the chat's title.
+
+A `fleet_exec` pulse (`exec_finished`, `exec_checkin`) goes to the chat that ran the command.
+One with no originating chat (an external MCP or CLI caller ran it) reaches external MCP
+subscribers and the fleet timeline only: it wakes no Orchestrator chat and is not prepended
+to one's next prompt ([fleet-exec.md](fleet-exec.md)).
+
 ## Autopilot loop
 
 **Play** (PWA toggle or "keep going until it's done") is per project or global. It's distinct
