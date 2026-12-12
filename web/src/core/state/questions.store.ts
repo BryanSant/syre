@@ -375,7 +375,7 @@ export class QuestionsStore {
       (q) =>
         isPending(q) &&
         !isSilentAutopilot(q) &&
-        q.delegation?.state === 'decided' &&
+        (q.delegation?.state === 'decided' || q.delegation?.state === 'waiting') &&
         !!q.delegation.deliver_at &&
         !q.delegation.held_at,
     );

@@ -31,8 +31,8 @@ import {
   type ProseClassifierMode,
   QUESTION_AUTONOMY_OPTIONS,
   type QuestionSettings,
-  SAFETY_VALVE_CATEGORIES,
 } from '../../core/models/question.models';
+import { AutopilotBrakes } from '../questions/AutopilotBrakes';
 import { errorText } from '../../shared/error-text';
 
 type PolicyTab = 'track1' | 'track2';
@@ -40,7 +40,6 @@ type PolicyTab = 'track1' | 'track2';
 const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
   autonomy_level: 'manual',
   answer_source: 'recommendation',
-  safety_valve_categories: ['risk', 'policy'],
   category_routes: {
     implementation: 'local_recommendation',
     tooling: 'local_recommendation',
@@ -51,7 +50,8 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
     risk: 'human_only',
     policy: 'human_only',
   },
-  auto_answer_hard_to_reverse: false,
+  not_reversible_timeout: 'unlimited',
+  autopilot_loop_cap: 5,
   auto_delegate: [],
   delegation_grace_seconds: 600,
   auto_permission_timeout_seconds: 90,
@@ -63,7 +63,7 @@ const DEFAULT_QUESTION_SETTINGS: QuestionSettings = {
  * Two-Track Autopilot Policy Settings UI (SYR-8D5WZ):
  * - Track 1 · Queue & Routing: `dispatch_unit`, `epic_affinity`, per-stage `routing_policy`, `recovery_policy` ladders.
  * - Track 2 · Decisions: `autonomy_level`, `delegation_grace_seconds`, `auto_permission_timeout_seconds`,
- *   `category_routes`, `auto_answer_hard_to_reverse`, `safety_valve_categories`, and which agent reads
+ *   `category_routes`, `not_reversible_timeout`, `autopilot_loop_cap`, and which agent reads
  *   the closing messages the question detector is unsure of (`prose_classifier`, `prose_classifier_agent`).
  * Supports fleet default and per-project scopes plus declarative JSON Export / Import.
  */
@@ -118,9 +118,6 @@ export function AutopilotPolicySettings() {
         ...(DEFAULT_QUESTION_SETTINGS.category_routes ?? {}),
         ...(bundle.question_settings?.category_routes ?? {}),
       },
-      safety_valve_categories: [
-        ...(bundle.question_settings?.safety_valve_categories ?? ['risk', 'policy']),
-      ],
       auto_delegate: [...(bundle.question_settings?.auto_delegate ?? [])],
     });
     setProjectQuestionAutonomy(bundle.project_question_autonomy ?? '');
@@ -346,17 +343,6 @@ export function AutopilotPolicySettings() {
     const cur = { ...(questionSettings().category_routes ?? {}) };
     cur[cat] = target;
     patchQuestionSettings({ category_routes: cur });
-  }
-
-  function isSafetyValve(cat: string): boolean {
-    return questionSettings().safety_valve_categories.includes(cat);
-  }
-
-  function toggleSafetyValve(cat: string, checked: boolean): void {
-    const set = new Set(questionSettings().safety_valve_categories);
-    if (checked) set.add(cat);
-    else set.delete(cat);
-    patchQuestionSettings({ safety_valve_categories: Array.from(set) });
   }
 
   // --- Declarative JSON Export / Import ---
@@ -856,57 +842,21 @@ export function AutopilotPolicySettings() {
                 </div>
               </fieldset>
 
-              {/* Reversibility & Safety Valves */}
+              {/* What stops autopilot: not-reversible questions and the loop cap */}
               <fieldset class="space-y-2.5 pt-3 border-t border-[var(--sy-hairline)]">
                 <legend class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
-                  Escalation &amp; Safety Gates
+                  Autopilot Brakes
                 </legend>
-                <label class="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    class="mt-0.5"
-                    data-testid="ap-auto-answer-hard-to-reverse"
-                    checked={!!questionSettings().auto_answer_hard_to_reverse}
-                    onChange={(e) =>
-                      patchQuestionSettings({
-                        auto_answer_hard_to_reverse: e.currentTarget.checked,
-                      })
-                    }
-                  />
-                  <span>
-                    <span class="text-[var(--sy-text)] font-medium">
-                      Allow auto-answering hard-to-reverse questions
-                    </span>
-                    <span class="block fs-11 text-[var(--sy-text-muted)]">
-                      Off by default: questions marked hard_to_reverse always halt for human review.
-                    </span>
-                  </span>
-                </label>
-
-                <div class="space-y-1.5 pt-1">
-                  <div class="fs-11 text-[var(--sy-text-muted)]">
-                    Safety-valve categories (always halt for human review)
-                  </div>
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    <For each={SAFETY_VALVE_CATEGORIES}>
-                      {(c) => (
-                        <label class="flex items-start gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            class="mt-0.5"
-                            data-testid={`ap-safety-valve-${c.id}`}
-                            checked={isSafetyValve(c.id)}
-                            onChange={(e) => toggleSafetyValve(c.id, e.currentTarget.checked)}
-                          />
-                          <span>
-                            <span class="text-[var(--sy-text)]">{c.label}</span>
-                            <span class="block fs-10.5 text-[var(--sy-text-muted)]">{c.hint}</span>
-                          </span>
-                        </label>
-                      )}
-                    </For>
-                  </div>
-                </div>
+                <AutopilotBrakes
+                  testid="ap"
+                  timeout={questionSettings().not_reversible_timeout}
+                  loopCap={questionSettings().autopilot_loop_cap}
+                  onTimeout={(v) => patchQuestionSettings({ not_reversible_timeout: v })}
+                  onLoopCap={(n) => patchQuestionSettings({ autopilot_loop_cap: n })}
+                />
+                <p class="m-0 fs-11 text-[var(--sy-text-muted)]">
+                  A category routed to Human only above always stops for you, with no timeout.
+                </p>
               </fieldset>
             </div>
           }

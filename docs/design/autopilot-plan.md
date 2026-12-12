@@ -111,7 +111,7 @@ Fleet-level configuration (with per-project and per-epic/issue overrides) contro
   - Shows a calm shrinking countdown line (`Auto-deciding in 9m`) with **Hold**, **Answer now**, and **Deny / Override**.
   - When the countdown reaches 0, commits the chosen answer (via local recommendation or Orchestrator per policy) and logs it in **Actions**.
 - **`Full autopilot` (opt-in):**
-  - Commits immediately with zero countdown (respecting safety-valve gates) and logs the decision in **Actions** for post-hoc override.
+  - Commits immediately with zero countdown and logs the decision in **Actions** for post-hoc override. A question that is not reversible, or of a human-only category, still stops for the human (§3.5).
 
 ### 3.2 Tiered Decision Routing (Who Decides?)
 
@@ -130,7 +130,8 @@ Instead of sending every question to one place, users configure a **decision rou
      4. One-click **Hold** (pauses hub timer while you read and decide), **Accept now**, and **Veto / Choose differently** (pick another option or write a custom answer).
    - Orchestrator always has an explicit `escalate_to_human(reason)` escape hatch so it never guesses when genuinely uncertain.
 3. **Human only (hard gates):**
-   - Questions matching blocked categories (default: `risk`, `policy`; configurable to add `architecture`, `product`, `ux`) or marked `hard_to_reverse` always halt for the human with no countdown.
+   - A category routed `human_only` in `category_routes` (default: `product`, `risk`, `policy`; any category can be added) always halts for the human with no countdown and no timeout. This route is the one per-category hard gate.
+   - Reversibility is not a route: a question that is not reversible stops under the one rule of §3.5, whatever its category.
 
 ### 3.3 Classification & Deterministic Queue Prioritization
 
@@ -236,6 +237,71 @@ Tracked under Initiative **`SYR-A5V6S-autopilot-control-plane`**, structured int
 2. **`SYR-RMP1P-dispatch-unit-affinity` — Scheduling Granularity & Affinity:** Implement `dispatch_unit` (`initiative | epic | issue`, default `epic`) and epic machine affinity in `scheduler.go`.
 3. **`SYR-7PHCM-model-routing-policy` — Declarative Model/Subscription Routing Policy:** Implement per-stage (`plan`, `implement`, `verify`, `review`, `orchestrate`) routing waterfalls, strategies (`priority_order`, `load_balance_even`, `best_on_machine`), and exhaustion behavior (`fallback_to_next` vs. `wait_for_reset`), wired into `provider_policy.go` and `crossreview.go`. *(blocked by `SYR-RMP1P`)*
 4. **`SYR-8D5WZ-failure-ladder-policy-ui` — Configurable Failure Recovery & Policy UI:** Generalize `retry_policy.go` into configurable recovery ladders (`retry_same`, `switch_model_or_agent`, `migrate_machine`, `escalate_to_decisions`, `give_up`) and build the Fleet/Project Autopilot Policy editor (Track 1 + Track 2 tabs) in Settings with declarative config import/export. *(blocked by `SYR-7PHCM`, `SYR-EVMCR`)*
+
+### 3.5 Autopilot Answers Questions: the Ladder
+
+**Autopilot means nothing routine waits for you.** Under either automatic level
+(`auto_override` holds each automatic answer for the grace countdown, `full_autopilot`
+sends it at once), a new question of a session Syre runs goes down this ladder, in Go
+(`internal/question/autopilot.go`, `routeNew`), once:
+
+1. **Routine and confident: the agent's own recommendation, zero tokens.** For an
+   `ask_user` question that is its recommended option (rule `recommendation`). For a
+   question read from prose (rule `prose_confident_recommendation`) it is *Go ahead* on
+   a confirm and the recommended option on a choice, and the reply the agent reads is
+   the hub's own sentence for that option (`proseReplyText`), as after a click.
+   **Confident** (`proseConfident`) is exactly:
+   - the stored reading parses and the question has a recommended option; and
+   - a *confirm* that the deterministic detector shaped (source `deterministic` or
+     `both`); or a *confirm* that only the classifier shaped, when its *Go ahead* quotes
+     a recommendation (a sentence found word for word in the agent's message); or
+   - a *choice* with exactly one option marked recommended, which is the question's
+     recommendation.
+
+   A *multi* and an *open* question are never confident. The category's route must be
+   `local_recommendation` (with `answer_source = orchestrator` every question goes to
+   rung 2).
+2. **Routine, but not confident or without a recommendation: the orchestrator decides**
+   (rule `orchestrator`; an open question, a choice without a stated preference, a
+   multi). With no orchestrator running the question stays open for the human. *You
+   decide* is never sent by anyone but the user: the orchestrator's decision naming it
+   is refused.
+3. **Not reversible: it stops for the human.** One rule for every source
+   (`notReversible`): an `ask_user` question its agent marked `hard_to_reverse`, or a
+   prose question of `elevated` stakes (a prose reading that cannot be parsed counts as
+   elevated). The card says so. The setting **`not_reversible_timeout`** (`unlimited`,
+   the default, or `1h`, `30m`, `15m`, `10m`, `5m`, `1m`; no other value is accepted)
+   says how long it waits: with a timeout, the question goes down the ladder as a
+   routine one when `created_at + timeout` passes (rule `not_reversible_timeout`; under
+   `auto_override` its answer is still held for the grace countdown). The deadline is
+   stored on the question and re-armed from it when the hub starts, the card counts down
+   to it with **Hold**, and a change of the setting moves it. This setting replaced
+   `auto_answer_hard_to_reverse` and the safety-valve category list: a category that
+   must always stop is routed `human_only` (§3.2).
+4. **Never:** a question of an observed session Syre has not adopted (once adopted, its
+   open question and every later one are a managed session's; an *Adopt and reply* is
+   the user's answer), a permission prompt (those follow the session's permission mode),
+   a hard stop, a `human_only` category, and anything under the `manual` level. None of
+   these gets a timeout.
+
+A prose question the classifier may still reshape is not decided until the classifier
+finished (bounded by its timeout) or was skipped; then the ladder runs once, on the final
+reading. If the hub restarts while a classification is out, that question stays open for
+the human.
+
+**Loop cap.** After `autopilot_loop_cap` automatic answers in a row in one session
+(default 5, 1 to 50), by the recommendation or the orchestrator, with no message and no
+answer of the human's in between, the next question stops for the human and says why
+("Autopilot answered 5 in a row: checking in"). A human message, answer, override or
+dismissal starts the count again. The count is read from the stored questions (an
+automatic answer the human wrote after is marked on its row), so it survives a restart.
+
+**Audit.** Every automatic answer is recorded like any other (cause actor `system`,
+source `autopilot`; the orchestrator's under its own actor) and names the rule that
+fired, on the question (`delegation.rule`), in the timeline event, in the Decisions log
+and on the answered card. It keeps its checkpoint, so *Override* and *Revert to
+checkpoint & re-run* (§3.4) apply. A question autopilot left with the human records
+`left_with_user` with the reason (`not_reversible` or `loop_cap`).
 
 ---
 

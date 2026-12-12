@@ -394,6 +394,9 @@ func (s *Service) pendingObservedQuestion(ctx context.Context, taskID string) (s
 // TransferObservedToChat handles open observed questions when a user adopts an observed
 // task into a managed chat (via the regular Adopt button):
 //   - Open prose questions are bound to the new chat so the user can answer them in Syre.
+//     They are the questions of a session Syre runs from here on, so autopilot decides
+//     who answers each as it does for any new one (routeNew), unless the adoption is an
+//     "Adopt and reply": the user is answering it.
 //   - Open native observed prompts (whose live CLI prompt ended on adopt) are expired.
 func (s *Service) TransferObservedToChat(ctx context.Context, taskID string, cs store.ChatSession) {
 	if s == nil || s.store == nil || taskID == "" || cs.ID == "" {
@@ -403,6 +406,7 @@ func (s *Service) TransferObservedToChat(ctx context.Context, taskID string, cs 
 	s.mu.Lock()
 	// The observed task is retired: nothing more is raised on it.
 	s.forgetProseAwait("task:" + taskID)
+	replying := s.adopting[taskID]
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		TaskID:   taskID,
 		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
@@ -446,6 +450,9 @@ func (s *Service) TransferObservedToChat(ctx context.Context, taskID string, cs 
 	for _, q := range transferred {
 		s.broadcastQuestion(ctx, q)
 		s.markChatWaitingForQuestion(ctx, q)
+		if !replying {
+			s.routeNew(ctx, q.ID)
+		}
 	}
 }
 

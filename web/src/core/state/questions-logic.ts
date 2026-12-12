@@ -2,7 +2,13 @@
  * Pure helpers for the question queue (no Angular): ordering, grouping, time and
  * receipt texts. The store keeps the state; these are unit-tested on their own.
  */
-import { QuestionAnswer, QuestionDelegation, QuestionView, isPending } from '../models/question.models';
+import {
+  AutopilotRule,
+  QuestionAnswer,
+  QuestionDelegation,
+  QuestionView,
+  isPending,
+} from '../models/question.models';
 import { formatDuration } from '../../shared/duration';
 import { parseSid, routeSid } from '../routing/sid-links';
 
@@ -55,6 +61,78 @@ export function orchestratorEscalationReason(q: Pick<QuestionView, 'status' | 'd
   return (q.delegation?.escalation_reason || q.delegation?.note || '').trim();
 }
 
+/** True while autopilot has left a pending question with the user (`delegation.stop` says why). */
+export function isLeftWithUser(q: Pick<QuestionView, 'status' | 'delegation'>): boolean {
+  return q.status === 'open' && q.delegation?.state === 'waiting';
+}
+
+/**
+ * True for a not-reversible question that waits for the user under autopilot; with a
+ * timeout set it carries a deadline (`deliver_at`) or a held remainder.
+ */
+export function isNotReversibleWait(q: Pick<QuestionView, 'status' | 'delegation'>): boolean {
+  return isLeftWithUser(q) && q.delegation?.stop === 'not_reversible';
+}
+
+/**
+ * What the card says of a question autopilot left with the user: the loop cap's
+ * check-in (the hub's own sentence), or that it is not reversible and whether a
+ * timeout runs. Empty when autopilot did not stop on it.
+ */
+export function autopilotStopNotice(
+  q: Pick<QuestionView, 'status' | 'delegation'>,
+  g: Pick<GraceCountdown, 'held' | 'remainingSeconds'> | null,
+): string {
+  if (!isLeftWithUser(q)) return '';
+  const d = q.delegation;
+  switch (d?.stop) {
+    case 'loop_cap':
+      return d.note || 'Autopilot answered several in a row: checking in';
+    case 'not_reversible': {
+      const why = 'Not reversible: autopilot left this one with you.';
+      if (!g) return why;
+      const dur = formatDuration(g.remainingSeconds * 1000) || '0s';
+      return g.held
+        ? `${why} Its timer is held with ${dur} left; Resume lets autopilot continue.`
+        : `${why} If you do not answer in ${dur}, autopilot handles it as a routine question.`;
+    }
+    case undefined:
+      return '';
+  }
+}
+
+/** What an automatic answer's receipt and the Decisions log call the rule that fired. */
+export function autopilotRuleLabel(rule: AutopilotRule | undefined): string {
+  switch (rule) {
+    case 'recommendation':
+      return "the agent's recommendation";
+    case 'prose_confident_recommendation':
+      return "the agent's own recommendation, read from its message";
+    case 'orchestrator':
+      return 'the orchestrator decided';
+    case 'not_reversible_timeout':
+      return 'the not-reversible timeout ran out';
+    case undefined:
+      return '';
+  }
+}
+
+/** The rule that fired, in two or three words (the Decisions log's badge). */
+export function autopilotRuleBadge(rule: AutopilotRule | undefined): string {
+  switch (rule) {
+    case 'recommendation':
+      return 'Agent recommended';
+    case 'prose_confident_recommendation':
+      return 'Confident reading';
+    case 'orchestrator':
+      return 'Orchestrator decided';
+    case 'not_reversible_timeout':
+      return 'Timeout ran out';
+    case undefined:
+      return '';
+  }
+}
+
 /** Concise countdown label shared between rail items and full question cards. */
 export function graceCountdownLabel(
   q: Pick<QuestionView, 'kind' | 'delegation'>,
@@ -62,18 +140,22 @@ export function graceCountdownLabel(
 ): string {
   const dur = formatDuration(g.remainingSeconds * 1000) || '0s';
   if (g.held) return `Timer held · ${dur} left`;
+  if (q.delegation?.state === 'waiting') return `Autopilot continues in ${dur}`;
   const verb = isAutoPermissionDelegation(q) ? 'Auto-approving' : 'Auto-answering';
   return `${verb} in ${dur}`;
 }
 
-/** Live grace countdown for a permission auto-approval or delegated question awaiting auto-delivery, or null if none. */
+/**
+ * Live countdown of a permission auto-approval, a decided answer awaiting delivery, or
+ * a not-reversible question's wait for the user; null if nothing counts down.
+ */
 export function graceCountdown(
   q: Pick<QuestionView, 'status' | 'delegation' | 'hard_stop'>,
   now = Date.now(),
 ): GraceCountdown | null {
   if (!isPending(q) || q.hard_stop) return null;
   const d = q.delegation;
-  if (!d || d.state !== 'decided') return null;
+  if (!d || (d.state !== 'decided' && !isNotReversibleWait(q))) return null;
   const held = !!d.held_at;
   if (!held && !d.deliver_at) return null;
 
@@ -131,7 +213,7 @@ export function activeCountdownDeadlineMs(
 ): number | null {
   if (!isPending(q) || q.hard_stop) return null;
   const d = q.delegation;
-  if (!d || d.state !== 'decided' || d.held_at || !d.deliver_at) return null;
+  if (!d || (d.state !== 'decided' && !isNotReversibleWait(q)) || d.held_at || !d.deliver_at) return null;
   const ms = Date.parse(d.deliver_at);
   return Number.isNaN(ms) ? null : ms;
 }

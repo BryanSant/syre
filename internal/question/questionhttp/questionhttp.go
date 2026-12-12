@@ -304,12 +304,14 @@ func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {
 type settingsPutRequest struct {
 	AutonomyLevel                string            `json:"autonomy_level"`
 	AnswerSource                 string            `json:"answer_source"`
-	SafetyValveCategories        []string          `json:"safety_valve_categories"`
 	CategoryRoutes               map[string]string `json:"category_routes"`
-	AutoAnswerHardToReverse      *bool             `json:"auto_answer_hard_to_reverse"`
 	AutoDelegate                 []string          `json:"auto_delegate"`
 	DelegationGraceSeconds       *int              `json:"delegation_grace_seconds"`
 	AutoPermissionTimeoutSeconds *int              `json:"auto_permission_timeout_seconds"`
+	// NotReversibleTimeout is one of unlimited, 1h, 30m, 15m, 10m, 5m, 1m; AutopilotLoopCap
+	// is 1 to 50.
+	NotReversibleTimeout question.NotReversibleTimeout `json:"not_reversible_timeout"`
+	AutopilotLoopCap     *int                          `json:"autopilot_loop_cap"`
 	// ProseClassifier left out keeps the classifier's agent as it is; given, it is saved
 	// with ProseClassifierAgent (the agent of named_agent, empty otherwise).
 	ProseClassifier      question.ProseClassifierMode `json:"prose_classifier"`
@@ -323,19 +325,22 @@ func (h *Handler) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	cur := h.svc.Settings(r.Context())
 	body := question.Settings{
-		AutonomyLevel:         raw.AutonomyLevel,
-		AnswerSource:          raw.AnswerSource,
-		SafetyValveCategories: raw.SafetyValveCategories,
-		CategoryRoutes:        raw.CategoryRoutes,
-		AutoDelegate:          raw.AutoDelegate,
+		AutonomyLevel:        raw.AutonomyLevel,
+		AnswerSource:         raw.AnswerSource,
+		CategoryRoutes:       raw.CategoryRoutes,
+		AutoDelegate:         raw.AutoDelegate,
+		NotReversibleTimeout: raw.NotReversibleTimeout,
 
 		ProseClassifier:      raw.ProseClassifier,
 		ProseClassifierAgent: raw.ProseClassifierAgent,
 	}
-	if raw.AutoAnswerHardToReverse != nil {
-		body.AutoAnswerHardToReverse = *raw.AutoAnswerHardToReverse
-	} else {
-		body.AutoAnswerHardToReverse = cur.AutoAnswerHardToReverse
+	if raw.AutopilotLoopCap != nil {
+		// Checked here: to SaveSettings a zero is a field left out.
+		if !question.ValidAutopilotLoopCap(*raw.AutopilotLoopCap) {
+			hubapi.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("autopilot_loop_cap must be between %d and %d", question.MinAutopilotLoopCap, question.MaxAutopilotLoopCap)})
+			return
+		}
+		body.AutopilotLoopCap = *raw.AutopilotLoopCap
 	}
 	if raw.DelegationGraceSeconds != nil {
 		body.DelegationGraceSeconds = *raw.DelegationGraceSeconds

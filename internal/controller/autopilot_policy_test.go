@@ -68,9 +68,9 @@ func TestAutopilotPolicyFleetGetPutAndImportRoundTrip(t *testing.T) {
 			"answer_source":                   "orchestrator",
 			"delegation_grace_seconds":        300,
 			"auto_permission_timeout_seconds": 60,
-			"auto_answer_hard_to_reverse":     true,
+			"not_reversible_timeout":          "15m",
+			"autopilot_loop_cap":              8,
 			"prose_classifier":                "off",
-			"safety_valve_categories":         []string{"risk", "policy", "architecture"},
 			"category_routes": map[string]string{
 				"implementation": "local_recommendation",
 				"architecture":   "orchestrator",
@@ -98,7 +98,8 @@ func TestAutopilotPolicyFleetGetPutAndImportRoundTrip(t *testing.T) {
 	if updated.QuestionSettings.AutonomyLevel != store.QuestionAutonomyAutoOverride ||
 		updated.QuestionSettings.DelegationGraceSeconds != 300 ||
 		updated.QuestionSettings.AutoPermissionTimeoutSeconds != 60 ||
-		!updated.QuestionSettings.AutoAnswerHardToReverse ||
+		updated.QuestionSettings.NotReversibleTimeout != question.NotReversible15m ||
+		updated.QuestionSettings.AutopilotLoopCap != 8 ||
 		updated.QuestionSettings.ProseClassifier != question.ProseClassifierOff ||
 		updated.QuestionSettings.CategoryRoutes["architecture"] != question.DecisionRouteOrchestrator {
 		t.Fatalf("updated question_settings = %+v", updated.QuestionSettings)

@@ -6,7 +6,7 @@ import {
   isAutoDecision,
 } from '../../core/models/question.models';
 import { routeSid } from '../../core/routing/sid-links';
-import { answerLabel } from '../../core/state/questions-logic';
+import { answerLabel, autopilotRuleBadge, autopilotRuleLabel } from '../../core/state/questions-logic';
 import { timeAgo } from '../../shared/duration';
 import { useApp } from '../../core/app-context';
 import { displayId } from '../../shared/DisplayId';
@@ -373,6 +373,18 @@ export function DecisionsAuditLog(props: DecisionsAuditLogProps) {
                     >
                       {sourceLabel(q)}
                     </span>
+                    <Show when={autopilotRuleBadge(q.delegation?.rule)}>
+                      {(badge) => (
+                        <span
+                          class="rounded-full bg-[var(--sy-raised)] px-1.5 py-px fs-10 text-[var(--sy-text-secondary)]"
+                          data-testid="decision-rule"
+                          data-rule={q.delegation?.rule}
+                          title={`Rule: ${autopilotRuleLabel(q.delegation?.rule)}`}
+                        >
+                          {badge()}
+                        </span>
+                      )}
+                    </Show>
                     <Show when={q.category}>
                       {(cat) => (
                         <span class="rounded-full bg-[var(--sy-raised)] px-1.5 py-px fs-10 text-[var(--sy-text-muted)]">

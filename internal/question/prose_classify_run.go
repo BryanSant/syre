@@ -115,21 +115,25 @@ func classifierTarget(set Settings, asker ClassifierTarget) (ClassifierTarget, b
 }
 
 // startProseClassification sends job's tail to the classifier in the background, at
-// most once per tail. It returns at once.
-func (s *Service) startProseClassification(ctx context.Context, job proseClassifyJob) {
+// most once per tail. It returns at once, saying whether a classification was started:
+// one that was not (the classifier is off or busy, no agent names one, the tail was sent
+// before) leaves the detector's reading final. A started one for an open question
+// (job.questionID) keeps autopilot off the question until it ended, however it ends
+// (proseDeciding), and then has autopilot decide who answers it, once.
+func (s *Service) startProseClassification(ctx context.Context, job proseClassifyJob) bool {
 	if s.oneShot == nil {
-		return
+		return false
 	}
 	target, ok := classifierTarget(s.Settings(ctx), job.target)
 	if !ok {
-		return
+		return false
 	}
 	job.target = target
 	name := job.scope + "|" + job.key
 	s.mu.Lock()
 	if _, done := s.proseClassified[name]; done || s.closed {
 		s.mu.Unlock()
-		return
+		return false
 	}
 	if len(s.proseClassified) >= proseClassifiedKeep {
 		// Forget the tails of over an hour ago (all of them when that frees nothing): one
@@ -152,13 +156,37 @@ func (s *Service) startProseClassification(ctx context.Context, job proseClassif
 	case s.proseSlots <- struct{}{}:
 	default:
 		s.logger.Info("prose classifier busy: the deterministic reading stands", "session", job.scope, "why", job.plan.Why)
-		return
+		return false
 	}
+	s.setProseDeciding(job.questionID, true)
 	if !s.bg.Go(func(ctx context.Context) {
 		defer func() { <-s.proseSlots }()
 		s.runProseClassification(ctx, job)
+		if job.questionID != "" {
+			// The reading is final now: upgraded, agreed with, or left as the detector's.
+			s.setProseDeciding(job.questionID, false)
+			s.routeNew(ctx, job.questionID)
+		}
 	}) {
 		<-s.proseSlots
+		s.setProseDeciding(job.questionID, false)
+		return false
+	}
+	return true
+}
+
+// setProseDeciding records whether the classifier may still give question id another
+// shape ("" for a tail the detector raised no question for).
+func (s *Service) setProseDeciding(id string, deciding bool) {
+	if id == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if deciding {
+		s.proseDeciding[id] = true
+	} else {
+		delete(s.proseDeciding, id)
 	}
 }
 

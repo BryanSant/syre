@@ -29,23 +29,23 @@ import (
 
 // Settings keys.
 const (
-	settingQuestionAutoDelegate            = "question_auto_delegate"               // comma-separated categories
-	settingQuestionDelegateGrace           = "question_delegation_grace"            // seconds
-	settingQuestionAutonomyLevel           = "question_autonomy_level"              // manual | auto_override | full_autopilot
-	settingQuestionAnswerSource            = "question_answer_source"               // recommendation | orchestrator
-	settingQuestionSafetyValve             = "question_safety_valve"                // comma-separated high-risk categories
-	settingQuestionAutoPermTimeout         = "question_auto_permission_timeout"     // seconds: 0, 10, 30, 60, 90, 120, 300
-	settingQuestionCategoryRoutes          = "question_category_routes"             // JSON map[category]route
-	settingQuestionAutoAnswerHardToReverse = "question_auto_answer_hard_to_reverse" // "true" | "false"
-	settingQuestionProseClassifier         = "question_prose_classifier"            // asking_agent | named_agent | off
-	settingQuestionProseClassifierAgent    = "question_prose_classifier_agent"      // the agent of named_agent
+	settingQuestionAutoDelegate         = "question_auto_delegate"           // comma-separated categories
+	settingQuestionDelegateGrace        = "question_delegation_grace"        // seconds
+	settingQuestionAutonomyLevel        = "question_autonomy_level"          // manual | auto_override | full_autopilot
+	settingQuestionAnswerSource         = "question_answer_source"           // recommendation | orchestrator
+	settingQuestionAutoPermTimeout      = "question_auto_permission_timeout" // seconds: 0, 10, 30, 60, 90, 120, 300
+	settingQuestionCategoryRoutes       = "question_category_routes"         // JSON map[category]route
+	settingQuestionNotReversibleTimeout = "question_not_reversible_timeout"  // unlimited | 1h | 30m | 15m | 10m | 5m | 1m
+	settingQuestionAutopilotLoopCap     = "question_autopilot_loop_cap"      // 1-50
+	settingQuestionProseClassifier      = "question_prose_classifier"        // asking_agent | named_agent | off
+	settingQuestionProseClassifierAgent = "question_prose_classifier_agent"  // the agent of named_agent
 )
 
 // Decision route targets for tiered question routing (docs/design/autopilot-plan.md §3.2).
 const (
 	DecisionRouteLocalRecommendation = "local_recommendation" // use asking agent's recommendation (0 tokens); fallback to orchestrator
 	DecisionRouteOrchestrator        = "orchestrator"         // delegate to orchestrator chat for review
-	DecisionRouteHumanOnly           = "human_only"           // always halt for human review with no countdown
+	DecisionRouteHumanOnly           = "human_only"           // a hard gate: always waits for the user; no countdown and no timeout ever answers it
 )
 
 func ValidDecisionRoute(target string) bool {
@@ -87,9 +87,6 @@ func ValidAutoPermissionTimeout(seconds int) bool {
 	return slices.Contains(ValidAutoPermissionTimeouts, seconds)
 }
 
-// defaultSafetyValveCategories always halt and ask the user even in Level 1/Level 2.
-var defaultSafetyValveCategories = []string{"risk", "policy"}
-
 // defaultDelegationGrace is how long an auto-override or delegated decision waits for an override.
 var defaultDelegationGrace = 10 * time.Minute
 
@@ -101,15 +98,19 @@ type Settings struct {
 	// AnswerSource controls how auto-answered questions choose an answer:
 	// "recommendation" (default) or "orchestrator".
 	AnswerSource string `json:"answer_source"`
-	// SafetyValveCategories lists high-risk question categories (e.g. "risk", "policy")
-	// that always halt for the user even in Level 1 or Level 2.
-	SafetyValveCategories []string `json:"safety_valve_categories"`
 	// CategoryRoutes maps normalized question categories to tiered decision targets:
-	// "local_recommendation", "orchestrator", or "human_only".
+	// "local_recommendation", "orchestrator", or "human_only". human_only is the hard gate
+	// of a category (defaults: product, risk, policy): nothing ever answers it for the user.
 	CategoryRoutes map[string]string `json:"category_routes"`
-	// AutoAnswerHardToReverse allows autopilot to handle questions marked "hard_to_reverse".
-	// Default false: hard_to_reverse questions always route to human_only with no countdown.
-	AutoAnswerHardToReverse bool `json:"auto_answer_hard_to_reverse"`
+	// NotReversibleTimeout is how long a not-reversible question (an ask_user question
+	// marked hard_to_reverse, a prose question of elevated stakes) waits for the user
+	// under an auto level before autopilot handles it as a routine one. Default
+	// unlimited: it waits for the user forever.
+	NotReversibleTimeout NotReversibleTimeout `json:"not_reversible_timeout"`
+	// AutopilotLoopCap is how many questions in a row autopilot answers in one session
+	// with no message or answer from the user in between; the next one stops for the
+	// user. 1 to 50, default 5.
+	AutopilotLoopCap int `json:"autopilot_loop_cap"`
 	// AutoDelegate lists non-permission question categories the orchestrator decides without
 	// asking (e.g. "routine"). Permission prompts are governed strictly by session permission mode.
 	AutoDelegate []string `json:"auto_delegate"`
@@ -146,9 +147,9 @@ func (s *Service) Settings(ctx context.Context) Settings {
 	out := Settings{
 		AutonomyLevel:                store.QuestionAutonomyManual,
 		AnswerSource:                 AnswerSourceRecommendation,
-		SafetyValveCategories:        append([]string(nil), defaultSafetyValveCategories...),
 		CategoryRoutes:               maps.Clone(defaultCategoryRoutes),
-		AutoAnswerHardToReverse:      false,
+		NotReversibleTimeout:         NotReversibleUnlimited,
+		AutopilotLoopCap:             DefaultAutopilotLoopCap,
 		AutoDelegate:                 []string{},
 		DelegationGraceSeconds:       int(defaultDelegationGrace / time.Second),
 		AutoPermissionTimeoutSeconds: DefaultAutoPermissionTimeoutSeconds,
@@ -169,14 +170,6 @@ func (s *Service) Settings(ctx context.Context) Settings {
 	if src := strings.ToLower(strings.TrimSpace(saved[settingQuestionAnswerSource])); src == AnswerSourceRecommendation || src == AnswerSourceOrchestrator {
 		out.AnswerSource = src
 	}
-	if raw, ok := saved[settingQuestionSafetyValve]; ok {
-		out.SafetyValveCategories = []string{}
-		for _, c := range strings.Split(raw, ",") {
-			if c = strings.ToLower(strings.TrimSpace(c)); c != "" && !slices.Contains(out.SafetyValveCategories, c) {
-				out.SafetyValveCategories = append(out.SafetyValveCategories, c)
-			}
-		}
-	}
 	if raw, ok := saved[settingQuestionCategoryRoutes]; ok {
 		var parsed map[string]string
 		if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
@@ -190,8 +183,11 @@ func (s *Service) Settings(ctx context.Context) Settings {
 			}
 		}
 	}
-	if raw, ok := saved[settingQuestionAutoAnswerHardToReverse]; ok {
-		out.AutoAnswerHardToReverse = strings.EqualFold(strings.TrimSpace(raw), "true")
+	if t := NotReversibleTimeout(saved[settingQuestionNotReversibleTimeout]); t.Valid() {
+		out.NotReversibleTimeout = t
+	}
+	if n, err := strconv.Atoi(saved[settingQuestionAutopilotLoopCap]); err == nil && ValidAutopilotLoopCap(n) {
+		out.AutopilotLoopCap = n
 	}
 	for _, c := range strings.Split(saved[settingQuestionAutoDelegate], ",") {
 		if c = strings.ToLower(strings.TrimSpace(c)); c != "" {
@@ -222,16 +218,6 @@ func (s *Service) SaveSettings(ctx context.Context, in Settings) (Settings, erro
 		source = cur.AnswerSource
 	} else if source != AnswerSourceRecommendation && source != AnswerSourceOrchestrator {
 		return in, errors.New("answer_source must be recommendation or orchestrator")
-	}
-	var safety []string
-	if in.SafetyValveCategories != nil {
-		for _, c := range in.SafetyValveCategories {
-			if c = strings.ToLower(strings.TrimSpace(c)); c != "" && !slices.Contains(safety, c) {
-				safety = append(safety, c)
-			}
-		}
-	} else {
-		safety = cur.SafetyValveCategories
 	}
 	var routes map[string]string
 	if in.CategoryRoutes != nil {
@@ -270,6 +256,18 @@ func (s *Service) SaveSettings(ctx context.Context, in Settings) (Settings, erro
 	if !ValidAutoPermissionTimeout(in.AutoPermissionTimeoutSeconds) {
 		return in, errors.New("auto_permission_timeout_seconds must be one of 0, 10, 30, 60, 90, 120, 300")
 	}
+	timeout := in.NotReversibleTimeout
+	if timeout == "" {
+		timeout = cur.NotReversibleTimeout
+	} else if !timeout.Valid() {
+		return in, errors.New("not_reversible_timeout must be one of unlimited, 1h, 30m, 15m, 10m, 5m, 1m")
+	}
+	loopCap := in.AutopilotLoopCap
+	if loopCap == 0 {
+		loopCap = cur.AutopilotLoopCap
+	} else if !ValidAutopilotLoopCap(loopCap) {
+		return in, fmt.Errorf("autopilot_loop_cap must be between %d and %d", MinAutopilotLoopCap, MaxAutopilotLoopCap)
+	}
 	classifier, classifierAgent := in.ProseClassifier, ""
 	switch classifier {
 	case "":
@@ -287,26 +285,23 @@ func (s *Service) SaveSettings(ctx context.Context, in Settings) (Settings, erro
 		return in, errors.New("prose_classifier must be asking_agent, named_agent, or off")
 	}
 	if err := s.store.SetSettings(ctx, map[string]string{
-		settingQuestionProseClassifier:         string(classifier),
-		settingQuestionProseClassifierAgent:    classifierAgent,
-		settingQuestionAutonomyLevel:           level,
-		settingQuestionAnswerSource:            source,
-		settingQuestionSafetyValve:             strings.Join(safety, ","),
-		settingQuestionCategoryRoutes:          string(routesJSON),
-		settingQuestionAutoAnswerHardToReverse: strconv.FormatBool(in.AutoAnswerHardToReverse),
-		settingQuestionAutoDelegate:            strings.Join(cats, ","),
-		settingQuestionDelegateGrace:           strconv.Itoa(in.DelegationGraceSeconds),
-		settingQuestionAutoPermTimeout:         strconv.Itoa(in.AutoPermissionTimeoutSeconds),
+		settingQuestionProseClassifier:      string(classifier),
+		settingQuestionProseClassifierAgent: classifierAgent,
+		settingQuestionAutonomyLevel:        level,
+		settingQuestionAnswerSource:         source,
+		settingQuestionCategoryRoutes:       string(routesJSON),
+		settingQuestionNotReversibleTimeout: string(timeout),
+		settingQuestionAutopilotLoopCap:     strconv.Itoa(loopCap),
+		settingQuestionAutoDelegate:         strings.Join(cats, ","),
+		settingQuestionDelegateGrace:        strconv.Itoa(in.DelegationGraceSeconds),
+		settingQuestionAutoPermTimeout:      strconv.Itoa(in.AutoPermissionTimeoutSeconds),
 	}); err != nil {
 		return in, err
 	}
-	return s.Settings(ctx), nil
-}
-
-// isSafetyValveCategory reports whether q's category is in the safety-valve list.
-func isSafetyValveCategory(q store.Question, s Settings) bool {
-	cat := strings.ToLower(strings.TrimSpace(q.Category))
-	return cat != "" && slices.Contains(s.SafetyValveCategories, cat)
+	out := s.Settings(ctx)
+	// The waits of not-reversible questions follow the timeout from when they were asked.
+	s.rearmNotReversibleWaits(ctx)
+	return out, nil
 }
 
 // decisionRouteForQuestion resolves the tiered decision routing target for q:
@@ -314,18 +309,13 @@ func isSafetyValveCategory(q store.Question, s Settings) bool {
 //
 // Priority order:
 //  1. Permission prompts -> human_only (governed strictly by session permission mode).
-//  2. hard_to_reverse questions -> human_only unless s.AutoAnswerHardToReverse is true.
-//  3. Safety-valve categories (s.SafetyValveCategories) -> human_only.
-//  4. Explicit category route in s.CategoryRoutes.
-//  5. Fallback for unmapped/empty categories: s.AnswerSource.
+//  2. Explicit category route in s.CategoryRoutes (human_only is a category's hard gate).
+//  3. Fallback for unmapped/empty categories: s.AnswerSource.
+//
+// Whether an answer can be taken back is not a route: a not-reversible question
+// (notReversible) keeps its route and waits for the user first (runAutopilot).
 func decisionRouteForQuestion(q store.Question, s Settings) string {
 	if q.Kind == store.QuestionKindPermission {
-		return DecisionRouteHumanOnly
-	}
-	if q.IsHardToReverse() && !s.AutoAnswerHardToReverse {
-		return DecisionRouteHumanOnly
-	}
-	if isSafetyValveCategory(q, s) {
 		return DecisionRouteHumanOnly
 	}
 	cat := strings.ToLower(strings.TrimSpace(q.Category))
@@ -391,8 +381,9 @@ func (s *Service) projectForQuestion(ctx context.Context, q store.Question) (pro
 
 // EffectiveAutonomy resolves the effective autonomy level for non-permission questions:
 // permission prompts always return manual (governed strictly by session permission mode);
-// human_only routes (safety-valve categories, category_routes=human_only, or hard_to_reverse
-// when !AutoAnswerHardToReverse) always halt (manual); otherwise per-issue -> per-project -> fleet default.
+// a human_only route (category_routes) always halts (manual); otherwise per-issue ->
+// per-project -> fleet default. A not-reversible question keeps its level: under an auto
+// one it waits for the user first (runAutopilot).
 func (s *Service) EffectiveAutonomy(ctx context.Context, q store.Question) (string, Settings) {
 	set := s.Settings(ctx)
 	if q.Kind == store.QuestionKindPermission {
@@ -417,20 +408,22 @@ func (s *Service) EffectiveAutonomy(ctx context.Context, q store.Question) (stri
 	return set.AutonomyLevel, set
 }
 
-// AutoDelegates reports whether a new non-permission question matches an auto-delegate rule.
+// AutoDelegates reports whether a new non-permission question matches an auto-delegate
+// rule. A not-reversible one never does: such a rule knows no wait for the user.
 func (s *Service) AutoDelegates(ctx context.Context, q store.Question) bool {
 	if q.Kind == store.QuestionKindPermission || q.Category == "" {
 		return false
 	}
 	set := s.Settings(ctx)
-	if decisionRouteForQuestion(q, set) == DecisionRouteHumanOnly {
+	if decisionRouteForQuestion(q, set) == DecisionRouteHumanOnly || notReversible(q) {
 		return false
 	}
 	return slices.Contains(set.AutoDelegate, strings.ToLower(strings.TrimSpace(q.Category)))
 }
 
 // TryImmediateAutopilot checks if q should be auto-answered immediately with zero grace
-// wait (Level 2 full_autopilot routed to local_recommendation with a recommendation present).
+// wait (Level 2 full_autopilot routed to local_recommendation with a recommendation
+// autopilot may use, and no brake: not a not-reversible question, loop cap not reached).
 // When immediateTool is true (called inside AskUserWait before registering a waiter), the
 // answer is marked delivered via DeliveryTool so the caller returns it synchronously
 // without ever showing the question in chat or Decisions.
@@ -442,20 +435,25 @@ func (s *Service) TryImmediateAutopilot(ctx context.Context, q store.Question, i
 	if level != store.QuestionAutonomyFullAutopilot {
 		return q, false
 	}
-	if decisionRouteForQuestion(q, set) != DecisionRouteLocalRecommendation {
+	if decisionRouteForQuestion(q, set) != DecisionRouteLocalRecommendation || !autopilotMayRecommend(q) {
 		return q, false
 	}
-	return s.AutoAnswerByRecommendation(ctx, q, level, 0, immediateTool)
+	if _, braked := s.autopilotBrake(ctx, q, set); braked {
+		return q, false
+	}
+	return s.AutoAnswerByRecommendation(ctx, q, level, 0, immediateTool, recommendationRule(q, false))
 }
 
 // AutoAnswerByRecommendation resolves q using the asking agent's own recommendation
 // (0 extra LLM tokens, instant). In Level 2 or when grace == 0, it commits immediately;
 // in Level 1 with grace > 0, it holds the decision for the grace window so the user can
-// override it before commit.
-func (s *Service) AutoAnswerByRecommendation(ctx context.Context, q store.Question, level string, grace time.Duration, immediateTool bool) (store.Question, bool) {
+// override it before commit. rule names the autopilot rule that fired, kept on the
+// receipt and in the audit.
+func (s *Service) AutoAnswerByRecommendation(ctx context.Context, q store.Question, level string, grace time.Duration, immediateTool bool, rule store.AutopilotRule) (store.Question, bool) {
 	ctx = context.WithoutCancel(ctx)
 	rec := recommendedOption(q)
-	if rec == nil {
+	// An observed session's question is never autopilot's, by any road.
+	if rec == nil || isObservedQuestion(q) {
 		return q, false
 	}
 	rationale := textutil.FirstNonBlank(strings.TrimSpace(q.Rationale), "Auto-answered with the asking agent's recommended option.")
@@ -489,11 +487,13 @@ func (s *Service) AutoAnswerByRecommendation(ctx context.Context, q store.Questi
 			Auto:          true,
 			Source:        AnswerSourceRecommendation,
 			AutonomyLevel: level,
+			Rule:          rule,
 			OptionID:      rec.ID,
 			Label:         rec.Label,
 			Rationale:     rationale,
 			DecidedAt:     &now,
 		}
+		s.stopDelegationTimer(cur.ID)
 		cur.Answer = ans
 		cur.Status = store.QuestionAnswered
 		cur.SnoozedUntil = nil
@@ -512,7 +512,7 @@ func (s *Service) AutoAnswerByRecommendation(ctx context.Context, q store.Questi
 		s.timeline.Record(ctx, store.FleetEvent{
 			Kind: store.EventKindQuestion, Action: "answered", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 			Summary:  fmt.Sprintf("Autopilot answered question %s (%s) with recommendation %q", cur.SID, textutil.Clip(cur.Prompt, 120), rec.Label),
-			MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": AnswerSourceRecommendation, "autonomy_level": level}),
+			MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": AnswerSourceRecommendation, "autonomy_level": level, "rule": rule}),
 		})
 		if !immediateTool {
 			s.DeliverAnswer(ctx, cur)
@@ -536,6 +536,7 @@ func (s *Service) AutoAnswerByRecommendation(ctx context.Context, q store.Questi
 		Auto:          true,
 		Source:        AnswerSourceRecommendation,
 		AutonomyLevel: level,
+		Rule:          rule,
 		OptionID:      rec.ID,
 		Label:         rec.Label,
 		Rationale:     rationale,
@@ -551,7 +552,7 @@ func (s *Service) AutoAnswerByRecommendation(ctx context.Context, q store.Questi
 	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: causedBy, WorkerID: cur.WorkerID, ChatID: cur.ChatID,
 		Summary:  fmt.Sprintf("Autopilot chose recommendation %q for question %s (%s); committing in %s", rec.Label, cur.SID, textutil.Clip(cur.Prompt, 100), grace.Round(time.Second)),
-		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": AnswerSourceRecommendation, "autonomy_level": level}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": cur.SID, "option_id": rec.ID, "source": AnswerSourceRecommendation, "autonomy_level": level, "rule": rule}),
 	})
 	s.scheduleDelegationDelivery(cur.ID, grace)
 	return cur, true
@@ -560,10 +561,13 @@ func (s *Service) AutoAnswerByRecommendation(ctx context.Context, q store.Questi
 // Delegate hands a question to the orchestrator chat. It starts an orchestrator
 // turn now if it is idle; otherwise the question waits for its current turn to end.
 func (s *Service) Delegate(ctx context.Context, id string, auto bool) (store.Question, error) {
-	return s.DelegateWithLevel(ctx, id, auto, "")
+	return s.DelegateWithLevel(ctx, id, auto, "", "")
 }
 
-func (s *Service) DelegateWithLevel(ctx context.Context, id string, auto bool, level string) (store.Question, error) {
+// DelegateWithLevel is Delegate for a rule that hands the question over by itself: level
+// is the autonomy level it runs under and rule the autopilot rule that fired ("" for an
+// auto-delegate rule and for a person's delegation).
+func (s *Service) DelegateWithLevel(ctx context.Context, id string, auto bool, level string, rule store.AutopilotRule) (store.Question, error) {
 	ctx = context.WithoutCancel(ctx)
 	asked, err := s.store.GetQuestion(ctx, id)
 	if err != nil {
@@ -598,8 +602,11 @@ func (s *Service) DelegateWithLevel(ctx context.Context, id string, auto bool, l
 		Auto:          auto,
 		Source:        AnswerSourceOrchestrator,
 		AutonomyLevel: level,
+		Rule:          rule,
 		ChatID:        orch.ID,
 	}
+	// A wait for the user it replaces (a waiting question handed over) ends here.
+	s.stopDelegationTimer(q.ID)
 	err = s.store.UpdateQuestion(ctx, q)
 	s.mu.Unlock()
 	if err != nil {
@@ -613,7 +620,7 @@ func (s *Service) DelegateWithLevel(ctx context.Context, id string, auto bool, l
 	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "delegated", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("%s %s question %s (%s) to the orchestrator", textutil.Capitalize(cause.DescribeActor(causedBy)), how, q.SID, textutil.Clip(q.Prompt, 120)),
-		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "auto": auto, "autonomy_level": level, "rule": rule}),
 	})
 	if orch.Status.Idle() {
 		s.sendNextDelegation(ctx, orch)
@@ -818,6 +825,12 @@ func (s *Service) DecideDelegated(ctx context.Context, orchChatID string, in Dec
 		}
 		d.OptionID, d.Label = o.ID, o.Label
 	}
+	if d.OptionID == proseOptionYouDecide && q.Source == store.QuestionSourceProse {
+		// "You decide" hands an open question back to the agent: only the user says that.
+		d.OptionID, d.Label = "", ""
+		s.mu.Unlock()
+		return "", errors.New("\"You decide\" is the user's to say: answer the question in text, or call escalate_to_human")
+	}
 	d.Text = strings.TrimSpace(in.Text)
 	if d.OptionID == "" && (d.Text == "" || (!q.AllowText && len(q.Options) > 0)) {
 		s.mu.Unlock()
@@ -845,7 +858,7 @@ func (s *Service) DecideDelegated(ctx context.Context, orchChatID string, in Dec
 	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "decided", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("The orchestrator decided question %s (%s): %q because %s", q.SID, textutil.Clip(q.Prompt, 100), textutil.FirstNonBlank(d.Label, d.Text), textutil.Clip(d.Rationale, 200)),
-		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": d.OptionID}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": d.OptionID, "rule": d.Rule}),
 	})
 	if grace <= 0 {
 		s.DeliverDelegation(ctx, q.ID)
@@ -952,19 +965,36 @@ func (s *Service) stopAllDelegationTimers() {
 	}
 }
 
+// hasCountdown reports whether q is in a state that counts down to an automatic step: a
+// decided delegation (to its answer), or a not-reversible question waiting for the user
+// (to autopilot's ladder). Hold and Resume work on either.
+func hasCountdown(q store.Question) bool {
+	if q.Delegation == nil {
+		return false
+	}
+	return (q.Status == store.QuestionDelegated && q.Delegation.State == store.DelegationDecided) ||
+		(q.WaitsOnUser() && q.Delegation.Stop == store.AutopilotStopNotReversible)
+}
+
 // delegationDue reports whether q is a decided delegation its countdown may answer: not
 // overridden, escalated or held.
 func delegationDue(q store.Question) bool {
 	return q.Status == store.QuestionDelegated && q.Delegation != nil && q.Delegation.State == store.DelegationDecided && q.Delegation.HeldAt == nil
 }
 
-// DeliverDelegation turns a decided delegation into the answer, unless overridden or held
-// (also while its checkpoint was being captured, with the lock dropped).
+// DeliverDelegation is what a question's countdown does when it runs out. A decided
+// delegation becomes the answer, unless overridden or held (also while its checkpoint
+// was being captured, with the lock dropped); a not-reversible question that waited for
+// the user goes on down autopilot's ladder (afterNotReversibleWait).
 func (s *Service) DeliverDelegation(ctx context.Context, id string) {
 	s.mu.Lock()
 	delete(s.timers, id)
 	q, err := s.store.GetQuestion(ctx, id)
 	s.mu.Unlock()
+	if err == nil && notReversibleWaitDue(q) {
+		s.afterNotReversibleWait(ctx, id)
+		return
+	}
 	if err != nil || !delegationDue(q) {
 		return
 	}
@@ -996,8 +1026,10 @@ func (s *Service) DeliverDelegation(ctx context.Context, id string) {
 	}
 }
 
-// ResumeDelegations re-arms decided (non-held) delegations after a hub restart.
+// ResumeDelegations re-arms decided (non-held) delegations after a hub restart, and the
+// waits of not-reversible questions (from when each was asked).
 func (s *Service) ResumeDelegations(ctx context.Context) {
+	defer s.rearmNotReversibleWaits(ctx)
 	qs, err := s.store.ListQuestions(ctx, store.QuestionFilter{Statuses: []store.QuestionStatus{store.QuestionDelegated}, Limit: 200})
 	if err != nil {
 		return
@@ -1120,7 +1152,7 @@ func (s *Service) Hold(ctx context.Context, id string) (store.Question, error) {
 		s.mu.Unlock()
 		return q, ErrClosed
 	}
-	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided || q.Delegation.DeliverAt == nil {
+	if !hasCountdown(q) || q.Delegation.DeliverAt == nil {
 		s.mu.Unlock()
 		return q, errors.New("question does not have an active countdown to hold")
 	}
@@ -1156,7 +1188,7 @@ func (s *Service) Resume(ctx context.Context, id string) (store.Question, error)
 		s.mu.Unlock()
 		return q, ErrClosed
 	}
-	if q.Status != store.QuestionDelegated || q.Delegation == nil || q.Delegation.State != store.DelegationDecided {
+	if !hasCountdown(q) {
 		s.mu.Unlock()
 		return q, errors.New("question does not have a held countdown to resume")
 	}

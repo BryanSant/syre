@@ -17255,9 +17255,6 @@
       "answer_source": {
         "type": "string"
       },
-      "auto_answer_hard_to_reverse": {
-        "type": "bool"
-      },
       "auto_delegate": {
         "type": "[]string"
       },
@@ -17267,20 +17264,23 @@
       "autonomy_level": {
         "type": "string"
       },
+      "autopilot_loop_cap": {
+        "type": "int"
+      },
       "category_routes": {
         "type": "map[string]string"
       },
       "delegation_grace_seconds": {
         "type": "int"
       },
+      "not_reversible_timeout": {
+        "type": "question.NotReversibleTimeout"
+      },
       "prose_classifier": {
         "type": "question.ProseClassifierMode"
       },
       "prose_classifier_agent": {
         "type": "string"
-      },
-      "safety_valve_categories": {
-        "type": "[]string"
       }
     },
     "question.View": {
@@ -17566,9 +17566,6 @@
       "answer_source": {
         "type": "string"
       },
-      "auto_answer_hard_to_reverse": {
-        "type": "*bool"
-      },
       "auto_delegate": {
         "type": "[]string"
       },
@@ -17578,20 +17575,23 @@
       "autonomy_level": {
         "type": "string"
       },
+      "autopilot_loop_cap": {
+        "type": "*int"
+      },
       "category_routes": {
         "type": "map[string]string"
       },
       "delegation_grace_seconds": {
         "type": "*int"
       },
+      "not_reversible_timeout": {
+        "type": "question.NotReversibleTimeout"
+      },
       "prose_classifier": {
         "type": "question.ProseClassifierMode"
       },
       "prose_classifier_agent": {
         "type": "string"
-      },
-      "safety_valve_categories": {
-        "type": "[]string"
       }
     },
     "registry.Counts": {
@@ -21767,6 +21767,10 @@
         "type": "int64",
         "optional": true
       },
+      "human_turn_after": {
+        "type": "bool",
+        "optional": true
+      },
       "label": {
         "type": "string",
         "optional": true
@@ -21789,6 +21793,10 @@
       "requested_by": {
         "type": "store.Cause"
       },
+      "rule": {
+        "type": "store.AutopilotRule",
+        "optional": true
+      },
       "sent_at": {
         "type": "*time.Time",
         "optional": true
@@ -21799,6 +21807,10 @@
       },
       "state": {
         "type": "string"
+      },
+      "stop": {
+        "type": "store.AutopilotStop",
+        "optional": true
       },
       "text": {
         "type": "string",
@@ -24486,6 +24498,15 @@
       "heldout",
       "tune"
     ],
+    "question.NotReversibleTimeout": [
+      "10m",
+      "15m",
+      "1h",
+      "1m",
+      "30m",
+      "5m",
+      "unlimited"
+    ],
     "question.ObservedAdoptState": [
       "adopted",
       "cannot_stop",
@@ -24713,6 +24734,16 @@
       "",
       "machine_switch",
       "migration"
+    ],
+    "store.AutopilotRule": [
+      "not_reversible_timeout",
+      "orchestrator",
+      "prose_confident_recommendation",
+      "recommendation"
+    ],
+    "store.AutopilotStop": [
+      "loop_cap",
+      "not_reversible"
     ],
     "store.ConversationChange": [
       "same",

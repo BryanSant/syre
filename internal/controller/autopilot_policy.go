@@ -110,6 +110,12 @@ func validateQuestionSettingsInput(s question.Settings) error {
 	if !question.ValidAutoPermissionTimeout(s.AutoPermissionTimeoutSeconds) {
 		return errors.New("question_settings.auto_permission_timeout_seconds must be one of 0, 10, 30, 60, 90, 120, 300")
 	}
+	if s.NotReversibleTimeout != "" && !s.NotReversibleTimeout.Valid() {
+		return errors.New("question_settings.not_reversible_timeout must be one of unlimited, 1h, 30m, 15m, 10m, 5m, 1m")
+	}
+	if s.AutopilotLoopCap != 0 && !question.ValidAutopilotLoopCap(s.AutopilotLoopCap) {
+		return fmt.Errorf("question_settings.autopilot_loop_cap must be between %d and %d", question.MinAutopilotLoopCap, question.MaxAutopilotLoopCap)
+	}
 	return nil
 }
 

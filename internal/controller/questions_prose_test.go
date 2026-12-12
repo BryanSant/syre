@@ -293,8 +293,9 @@ func TestProseQuestionExpiresWhenSyreStartsATurn(t *testing.T) {
 
 // A prose question's options answer it in one click: the reply the agent gets is Syre's
 // sentence for the option ("Go ahead" quoting the agent's recommendation, a choice named
-// by its label). A courtesy closer raises nothing, and autopilot never clicks "Go ahead"
-// by itself: the option is Syre's reading of the prose, not the agent's recommendation.
+// by its label). A courtesy closer raises nothing. Under full autopilot a not-reversible
+// ask (elevated stakes) is left with the user, and a routine one Syre read confidently
+// is answered with the agent's own recommendation, in the same words.
 func TestProseQuestionOptionsAnswerInOneClick(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -334,7 +335,8 @@ func TestProseQuestionOptionsAnswerInOneClick(t *testing.T) {
 	}
 
 	qs := turn("t1", "The three commits fix the same bug. I recommend squashing them before the merge. Want me to do that?")
-	if len(qs) != 1 || qs[0].Category != "prose:question_mark:confirm:elevated:deterministic" || qs[0].Answer != nil || qs[0].Options[0].Consequence != "I recommend squashing them before the merge." {
+	if len(qs) != 1 || qs[0].Category != "prose:question_mark:confirm:elevated:deterministic" || qs[0].Answer != nil || qs[0].Options[0].Consequence != "I recommend squashing them before the merge." ||
+		qs[0].Status != store.QuestionOpen || qs[0].Delegation == nil || qs[0].Delegation.Stop != store.AutopilotStopNotReversible || qs[0].Delegation.DeliverAt != nil {
 		t.Fatalf("confirm under autopilot: %+v", qs)
 	}
 	if got, want := answer(qs[0], map[string]any{"option_id": "go_ahead"}), "Yes, go ahead with what you recommended: “I recommend squashing them before the merge.”"; got != want {
@@ -344,9 +346,27 @@ func TestProseQuestionOptionsAnswerInOneClick(t *testing.T) {
 		t.Fatalf("answered confirm: %+v", got.Answer)
 	}
 
-	qs = turn("t2", "Which approach do you prefer?\n\n- Option A: fast\n- Option B: thorough\n\nI recommend Option A.")
+	// A routine choice with a stated preference: autopilot answers it at once.
+	if qs = turn("t2", "Which approach do you prefer?\n\n- Option A: fast\n- Option B: thorough\n\nI recommend Option A."); len(qs) != 0 {
+		t.Fatalf("a confident routine choice was left pending under full autopilot: %+v", qs)
+	}
+	p, err := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
+	if err != nil || p.Text != "Go with: Option A: fast" {
+		t.Fatalf("autopilot's reply = %q (err %v)", p.Text, err)
+	}
+	all, err := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Limit: 1})
+	if err != nil || len(all) != 1 || all[0].Status != store.QuestionAnswered || all[0].Answer.By.Actor != store.ActorSystem || all[0].Answer.By.Source != "autopilot" ||
+		all[0].Answer.OptionID != "option_1" || all[0].Delegation == nil || all[0].Delegation.Rule != store.AutopilotRuleProseConfidentRecommendation {
+		t.Fatalf("autopilot's answer: %+v (err %v)", all, err)
+	}
+
+	// Under the manual level the same asks wait for a click.
+	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{"autonomy_level": store.QuestionAutonomyManual}); code != http.StatusOK {
+		t.Fatalf("settings: %d %s", code, raw)
+	}
+	qs = turn("t2b", "Which approach do you prefer?\n\n- Option A: fast\n- Option B: thorough\n\nI recommend Option A.")
 	if len(qs) != 1 || qs[0].Category != "prose:question_mark:choice:routine:deterministic" || len(qs[0].Options) != 2 || !qs[0].Options[0].Recommended || qs[0].Recommendation != "option_1" || qs[0].Answer != nil {
-		t.Fatalf("choice under autopilot: %+v", qs)
+		t.Fatalf("choice under the manual level: %+v", qs)
 	}
 	if got, want := answer(qs[0], map[string]any{"option_id": "option_2", "text": "and time it"}), "Go with: Option B: thorough\n\nand time it"; got != want {
 		t.Fatalf("choice reply = %q, want %q", got, want)
@@ -400,4 +420,70 @@ func TestProseQuestionSideConversationThenOption(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// The loop cap through the hub: autopilot's own reply is no word of the user's, so
+// after the cap's count of automatic answers the next question stops with the reason on
+// it; a message the user sends starts the count again.
+func TestProseAutopilotLoopCapChecksIn(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "worker-prose-cap", "prose-cap", claudeAccount("claude", true))
+	chat := cs.createChat(t, map[string]any{"title": "prose loop cap"})
+	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
+		"autonomy_level":     store.QuestionAutonomyFullAutopilot,
+		"answer_source":      question.AnswerSourceRecommendation,
+		"autopilot_loop_cap": 1,
+	}); code != http.StatusOK {
+		t.Fatalf("settings: %d %s", code, raw)
+	}
+	const ask = "Which approach do you prefer?\n\n- Option A: fast\n- Option B: thorough\n\nI recommend Option A."
+	turn := func(id string) store.Question {
+		t.Helper()
+		cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventMessage, TurnID: id, Text: ask}, hubchat.EmitOpts{})
+		cs.h.emitChatEvent(ctx, chat.ID, protocol.AgentChatEvent{Kind: protocol.EventTurnEnd, TurnID: id, StopReason: "end_turn"}, hubchat.EmitOpts{})
+		qs, err := cs.st.ListQuestions(ctx, store.QuestionFilter{ChatID: chat.ID, Limit: 1})
+		if err != nil || len(qs) != 1 {
+			t.Fatalf("turn %s: %+v (err %v)", id, qs, err)
+		}
+		return qs[0]
+	}
+	prompt := func() string {
+		t.Helper()
+		p, err := protocol.DecodePayload[protocol.AgentChatPrompt](w.expect(protocol.MsgAgentChatPrompt, 3*time.Second))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Text
+	}
+
+	first := turn("t1")
+	if first.Status != store.QuestionAnswered || first.Answer.By.Source != "autopilot" || prompt() != "Go with: Option A: fast" {
+		t.Fatalf("the first question: status %s answer %+v", first.Status, first.Answer)
+	}
+	second := turn("t2")
+	if second.ID == first.ID || second.Status != store.QuestionOpen || second.Answer != nil || second.Delegation == nil ||
+		second.Delegation.Stop != store.AutopilotStopLoopCap || second.Delegation.Note != "Autopilot answered 1 in a row: checking in" {
+		t.Fatalf("the second question: status %s answer %+v delegation %+v", second.Status, second.Answer, second.Delegation)
+	}
+	// The view the card reads carries the reason.
+	code, raw := cs.api(t, http.MethodGet, "/api/questions/"+second.ID, nil)
+	if code != http.StatusOK || !strings.Contains(string(raw), `"stop":"loop_cap"`) || !strings.Contains(string(raw), "Autopilot answered 1 in a row: checking in") {
+		t.Fatalf("GET question: %d %s", code, raw)
+	}
+
+	// The user writes to the session: that answers the waiting question, and the next
+	// one is autopilot's again.
+	cs.send(t, chat, "Go with A, and keep going.")
+	if got := prompt(); got != "Go with A, and keep going." {
+		t.Fatalf("the user's message reached the agent as %q", got)
+	}
+	if got, _ := cs.st.GetQuestion(ctx, second.ID); got.Status != store.QuestionAnswered || got.Answer.By.Actor != store.ActorUser || got.Delegation != nil {
+		t.Fatalf("the second question after the user's message: status %s answer %+v delegation %+v", got.Status, got.Answer, got.Delegation)
+	}
+	third := turn("t3")
+	if third.Status != store.QuestionAnswered || third.Answer.By.Source != "autopilot" || prompt() != "Go with: Option A: fast" {
+		t.Fatalf("the third question: status %s answer %+v delegation %+v", third.Status, third.Answer, third.Delegation)
+	}
 }

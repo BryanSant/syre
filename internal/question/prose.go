@@ -202,17 +202,18 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 	}
 	match, matched := detectProseQuestion(text)
 	ctx = context.WithoutCancel(ctx)
-	var created store.Question
-	if matched {
-		var ok bool
-		if created, ok = s.raiseChatProse(ctx, cs, ev.TurnID, match, ""); !ok {
-			return
-		}
-	}
-
 	// The detector's reading stands. Where it is not sure (an ask it left open, or none
 	// found in a tail that shows signs of one), the classifier is asked in the background.
 	plan, call := planProseClassification(text, match, matched)
+	var created store.Question
+	if matched {
+		// A question the classifier may still give another shape is not autopilot's yet: who
+		// answers it is decided once, when the classification ended or was not started.
+		var ok bool
+		if created, ok = s.raiseChatProse(ctx, cs, ev.TurnID, match, "", !call); !ok {
+			return
+		}
+	}
 	if !call || (!matched && s.HasPending(ctx, cs.ID)) {
 		return
 	}
@@ -223,17 +224,20 @@ func (s *Service) CreateFromProse(ctx context.Context, cs store.ChatSession, ev 
 	if matched {
 		job.det, job.questionID = &match, created.ID
 	} else {
-		job.raise = func(ctx context.Context, m proseMatch) { s.raiseChatProse(ctx, cs, ev.TurnID, m, job.key) }
+		job.raise = func(ctx context.Context, m proseMatch) { s.raiseChatProse(ctx, cs, ev.TurnID, m, job.key, true) }
 	}
-	s.startProseClassification(ctx, job)
+	if !s.startProseClassification(ctx, job) && matched {
+		s.routeNew(ctx, created.ID)
+	}
 }
 
 // raiseChatProse stores match as the prose question of cs's turn turnID, expiring the
 // chat's prose question of an earlier turn, and runs the follow-ups of a new question.
 // It raises nothing beside an open ask_user question or prompt of the agent's own. await,
 // when set, is the prose key the chat must still stand at (proseAwaits): a match the
-// classifier found is dropped once a new turn began or the chat ended.
-func (s *Service) raiseChatProse(ctx context.Context, cs store.ChatSession, turnID string, match proseMatch, await string) (store.Question, bool) {
+// classifier found is dropped once a new turn began or the chat ended. route false
+// leaves who answers it (routeNew) to the caller.
+func (s *Service) raiseChatProse(ctx context.Context, cs store.ChatSession, turnID string, match proseMatch, await string, route bool) (store.Question, bool) {
 	s.mu.Lock()
 	if await != "" && !s.proseAwaits("chat:"+cs.ID, await) {
 		s.mu.Unlock()
@@ -290,7 +294,7 @@ func (s *Service) raiseChatProse(ctx context.Context, cs store.ChatSession, turn
 		s.logger.Warn("store prose question failed", "chat_id", cs.ID, "err", err)
 		return store.Question{}, false
 	}
-	s.AfterCreated(created)
+	s.afterCreated(created, route)
 	s.markChatWaitingForQuestion(ctx, created)
 	return created, true
 }
@@ -304,6 +308,10 @@ func (s *Service) CloseProseOnTurnStart(ctx context.Context, chatID, text string
 	s.mu.Lock()
 	// The chat moved on: a classifier answer about its last tail no longer applies.
 	s.forgetProseAwait("chat:" + chatID)
+	// A message of the user's ends the loop cap's count of automatic answers in a row.
+	if strings.TrimSpace(text) != "" && causedBy.Actor == store.ActorUser {
+		s.markHumanTurnLocked(ctx, chatID)
+	}
 	existing, err := s.store.ListQuestions(ctx, store.QuestionFilter{
 		ChatID:   chatID,
 		Statuses: []store.QuestionStatus{store.QuestionOpen, store.QuestionDelegated},
@@ -328,9 +336,10 @@ func (s *Service) CloseProseOnTurnStart(ctx context.Context, chatID, text string
 					Delivery:    store.DeliveryChat,
 					DeliveredAt: &now,
 				}
-				if q.Delegation != nil && q.Delegation.State == store.DelegationPending {
+				if q.Delegation != nil && (q.Delegation.State == store.DelegationPending || q.Delegation.State == store.DelegationDecided) {
 					q.Delegation.State = store.DelegationOverridden
 				}
+				endWaitOnUser(&q)
 			} else {
 				q.Status = store.QuestionExpired
 				if q.Delegation != nil && q.Delegation.State == store.DelegationPending {

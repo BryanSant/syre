@@ -285,6 +285,12 @@ type Service struct {
 	// session that moved on is dropped.
 	proseClassified map[string]time.Time
 	proseAwait      map[string]string
+	// proseDeciding: question id -> the prose classifier may still give it another shape;
+	// autopilot decides who answers it once the classification ended (routeNew).
+	proseDeciding map[string]bool
+	// notReversibleDelayOverride replaces the wait of the not-reversible timeout in tests
+	// (only while a timeout is set).
+	notReversibleDelayOverride time.Duration
 	// proseSlots bounds the classifications that run at once; classifyTimeout overrides
 	// oneshot.DefaultTimeout in tests.
 	proseSlots      chan struct{}
@@ -308,6 +314,7 @@ func New(d Deps) *Service {
 
 		proseClassified: map[string]time.Time{},
 		proseAwait:      map[string]string{},
+		proseDeciding:   map[string]bool{},
 		proseSlots:      make(chan struct{}, proseClassifyParallel),
 	}
 }

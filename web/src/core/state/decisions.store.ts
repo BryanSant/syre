@@ -28,6 +28,7 @@ import {
   graceCountdownLabel,
   hasProposalReview,
   impactRank,
+  isLeftWithUser,
   isOrchestratorEscalated,
   isQuestionDismissible,
   isSnoozed,
@@ -932,7 +933,7 @@ export class DecisionsStore {
     const hardStop = !!q.hard_stop && pending;
     const ownership: DecisionOwnership = !pending
       ? 'decided'
-      : grace && !hardStop
+      : grace && !hardStop && !isLeftWithUser(q)
         ? q.kind === 'permission'
           ? 'auto_approving'
           : 'auto_deciding'

@@ -5,6 +5,7 @@ import {
   type QuestionEscalationReason,
   graceCountdown,
   isAutoPermissionDelegation,
+  isNotReversibleWait,
   questionEscalationReason,
 } from '../state/questions-logic';
 import { basename } from '../../shared/path';
@@ -432,6 +433,9 @@ export class NotificationService {
     const choice = q.delegation?.label || q.delegation?.text;
     const verb = isAutoPermissionDelegation(q) ? 'Auto-approving' : 'Auto-answering';
     const title = `Deadline near (${secs}s) · ${who}`;
+    if (isNotReversibleWait(q)) {
+      return { title, body: `Not reversible; autopilot continues soon — ${q.prompt.slice(0, 80)}` };
+    }
     const body = choice
       ? `${verb} “${choice}” soon — ${q.prompt.slice(0, 90)}`
       : q.prompt.slice(0, 110);

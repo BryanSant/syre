@@ -39,8 +39,9 @@ func TestQuestionSettingsEndpoint(t *testing.T) {
 		}
 	}
 
-	// Defaults: Level 0 (manual), recommendation-first, safety valve [risk, policy], 600s
-	// grace, 90s auto-permission, tiered category routes, hard-to-reverse kept for the user.
+	// Defaults: Level 0 (manual), recommendation-first, 600s grace, 90s auto-permission,
+	// tiered category routes (risk and policy human_only), a not-reversible question kept
+	// for the user forever, the loop cap at 5.
 	code, raw := cs.api(t, http.MethodGet, "/api/questions/settings", nil)
 	if code != http.StatusOK {
 		t.Fatalf("GET settings: %d %s", code, raw)
@@ -50,8 +51,9 @@ func TestQuestionSettingsEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s.AutonomyLevel != store.QuestionAutonomyManual || s.AnswerSource != question.AnswerSourceRecommendation ||
-		s.DelegationGraceSeconds != 600 || s.AutoPermissionTimeoutSeconds != 90 || s.AutoAnswerHardToReverse ||
-		len(s.AutoDelegate) != 0 || !slices.Equal(s.SafetyValveCategories, []string{"risk", "policy"}) {
+		s.DelegationGraceSeconds != 600 || s.AutoPermissionTimeoutSeconds != 90 ||
+		s.NotReversibleTimeout != question.NotReversibleUnlimited || s.AutopilotLoopCap != 5 ||
+		len(s.AutoDelegate) != 0 {
 		t.Fatalf("unexpected defaults: %+v", s)
 	}
 	wantRoutes := map[string]string{
@@ -69,20 +71,20 @@ func TestQuestionSettingsEndpoint(t *testing.T) {
 	// A full PUT, normalized.
 	full := func(s question.Settings) bool {
 		return s.AnswerSource == question.AnswerSourceOrchestrator &&
-			slices.Equal(s.SafetyValveCategories, []string{"risk", "security"}) &&
 			slices.Equal(s.AutoDelegate, []string{"routine"}) &&
-			s.DelegationGraceSeconds == 45 && s.AutoPermissionTimeoutSeconds == 300 && s.AutoAnswerHardToReverse &&
+			s.DelegationGraceSeconds == 45 && s.AutoPermissionTimeoutSeconds == 300 &&
+			s.NotReversibleTimeout == question.NotReversible30m && s.AutopilotLoopCap == 12 &&
 			len(s.CategoryRoutes) == 3 && s.CategoryRoutes["implementation"] == question.DecisionRouteLocalRecommendation &&
 			s.CategoryRoutes["architecture"] == question.DecisionRouteOrchestrator && s.CategoryRoutes["ux"] == question.DecisionRouteHumanOnly
 	}
 	s = put(map[string]any{
 		"autonomy_level":                  "2",
 		"answer_source":                   "orchestrator",
-		"safety_valve_categories":         []string{"Risk", "security"},
 		"auto_delegate":                   []string{" Routine", "routine"},
 		"delegation_grace_seconds":        45,
 		"auto_permission_timeout_seconds": 300,
-		"auto_answer_hard_to_reverse":     true,
+		"not_reversible_timeout":          "30m",
+		"autopilot_loop_cap":              12,
 		"category_routes":                 map[string]string{" Implementation ": "LOCAL_RECOMMENDATION", "Architecture": "Orchestrator", "UX": "human_only"},
 	})
 	if s.AutonomyLevel != store.QuestionAutonomyFullAutopilot || !full(s) {
@@ -96,10 +98,8 @@ func TestQuestionSettingsEndpoint(t *testing.T) {
 	}
 
 	// Explicit empties clear.
-	s = put(map[string]any{"safety_valve_categories": []string{}, "category_routes": map[string]string{}, "auto_delegate": []string{},
-		"auto_answer_hard_to_reverse": false})
-	if len(s.SafetyValveCategories) != 0 || len(s.CategoryRoutes) != 0 || len(s.AutoDelegate) != 0 || s.AutoAnswerHardToReverse ||
-		s.AutonomyLevel != store.QuestionAutonomyAutoOverride {
+	s = put(map[string]any{"category_routes": map[string]string{}, "auto_delegate": []string{}})
+	if len(s.CategoryRoutes) != 0 || len(s.AutoDelegate) != 0 || s.AutonomyLevel != store.QuestionAutonomyAutoOverride {
 		t.Fatalf("explicit empties: %+v", s)
 	}
 
@@ -119,6 +119,24 @@ func TestQuestionSettingsEndpoint(t *testing.T) {
 	}
 	for _, bad := range []int{-1, 5, 15, 45, 180, 600} {
 		reject(fmt.Sprintf("auto_permission_timeout_seconds=%d", bad), map[string]any{"auto_permission_timeout_seconds": bad})
+	}
+
+	// The not-reversible timeout takes exactly its seven values; the loop cap 1 to 50.
+	for _, ok := range []question.NotReversibleTimeout{"unlimited", "1h", "30m", "15m", "10m", "5m", "1m"} {
+		if s = put(map[string]any{"not_reversible_timeout": ok}); s.NotReversibleTimeout != ok {
+			t.Fatalf("not_reversible_timeout=%s: %+v", ok, s)
+		}
+	}
+	for _, bad := range []string{"2h", "45m", "60", "never", "0"} {
+		reject("not_reversible_timeout="+bad, map[string]any{"not_reversible_timeout": bad})
+	}
+	for _, ok := range []int{1, 5, 50} {
+		if s = put(map[string]any{"autopilot_loop_cap": ok}); s.AutopilotLoopCap != ok {
+			t.Fatalf("autopilot_loop_cap=%d: %+v", ok, s)
+		}
+	}
+	for _, bad := range []int{0, -1, 51} {
+		reject(fmt.Sprintf("autopilot_loop_cap=%d", bad), map[string]any{"autopilot_loop_cap": bad})
 	}
 
 	// Invalid values.
@@ -222,7 +240,7 @@ func TestQuestionAutonomyLevels012RecommendationFirst(t *testing.T) {
 	}
 }
 
-func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
+func TestQuestionAutonomyPerProjectOverrideAndHumanOnlyCategory(t *testing.T) {
 	t.Parallel()
 	cs := newChatServer(t)
 	ctx := context.Background()
@@ -278,7 +296,7 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 		t.Fatalf("expected immediate autopilot answer, ok=%v status=%s", ok, answered.Status)
 	}
 
-	// Safety-valve category ("risk" / "policy") halts EVEN in Level 2!
+	// A category routed human_only ("risk" / "policy" by default) halts EVEN in Level 2!
 	qRisk, _, err := cs.h.questions.CreateOrReuse(ctx, chatAuto, store.Question{
 		ChatID: chatAuto.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceAskUser,
 		Prompt: "Drop production table?", Category: "risk", Recommendation: "option_1", Rationale: "Faster",
@@ -288,10 +306,10 @@ func TestQuestionAutonomyPerProjectOverrideAndSafetyValve(t *testing.T) {
 		t.Fatal(err)
 	}
 	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, qRisk); lvl != store.QuestionAutonomyManual {
-		t.Fatalf("safety valve must force manual, got %q", lvl)
+		t.Fatalf("a human_only category must force manual, got %q", lvl)
 	}
 	if _, ok := cs.h.questions.TryImmediateAutopilot(ctx, qRisk, true); ok {
-		t.Fatal("safety valve question must not auto-answer")
+		t.Fatal("a human_only category's question must not auto-answer")
 	}
 
 	// Global Level 2, but project override is Level 0 (manual): halts!

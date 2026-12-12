@@ -7,8 +7,9 @@ import (
 
 // ProseStakes says how much rides on a prose question's answer. It is read in code from
 // what the agent wrote (proseStakes); the classifier may raise it, never lower it.
-// Nothing answers a prose question by itself yet: the stakes are what a policy that
-// does will not touch. docs/design/agent-chat.md, "Stakes".
+// Elevated stakes make a prose question not reversible: autopilot leaves it with the
+// user, for good or for the not-reversible timeout (autopilot.go, notReversible).
+// docs/design/agent-chat.md, "Stakes".
 type ProseStakes string
 
 const (

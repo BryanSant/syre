@@ -17,9 +17,9 @@ function bundle(over: Partial<QuestionSettings> = {}): AutopilotPolicyBundle {
     question_settings: {
       autonomy_level: 'manual',
       answer_source: 'recommendation',
-      safety_valve_categories: ['risk', 'policy'],
       category_routes: {},
-      auto_answer_hard_to_reverse: false,
+      not_reversible_timeout: 'unlimited',
+      autopilot_loop_cap: 5,
       auto_delegate: [],
       delegation_grace_seconds: 600,
       auto_permission_timeout_seconds: 90,
@@ -132,6 +132,31 @@ describe('AutopilotPolicySettings (question reading)', () => {
     await fireEvent.change(agentSelect(), { target: { value: 'codex' } });
     await fireEvent.click(screen.getByTestId('policy-save-btn'));
     await waitFor(() => expect(screen.getByTestId('policy-error')).toHaveTextContent(refusal));
+
+    t.done();
+  });
+
+  it('saves the not-reversible timeout and the loop cap with the other decision settings', async () => {
+    const t = await mount(bundle());
+
+    const slider = screen.getByTestId<HTMLInputElement>('ap-not-reversible-timeout');
+    expect(slider).toHaveValue('0');
+    expect(screen.getByTestId('ap-not-reversible-timeout-label')).toHaveTextContent('Never answered for you');
+    expect(screen.getByTestId('ap-loop-cap')).toHaveValue(5);
+    // The settings the brakes replaced are gone.
+    expect(screen.queryByTestId('ap-auto-answer-hard-to-reverse')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ap-safety-valve-risk')).not.toBeInTheDocument();
+
+    await fireEvent.input(slider, { target: { value: '4' } });
+    await fireEvent.change(screen.getByTestId('ap-loop-cap'), { target: { value: '8' } });
+    flush();
+    expect(screen.getByTestId('ap-not-reversible-timeout-label')).toHaveTextContent('Answered after 10m');
+    await fireEvent.click(screen.getByTestId('policy-save-btn'));
+    await waitFor(() => expect(t.put).toHaveBeenCalledTimes(1));
+    const sent = t.put.mock.calls[0][0].question_settings;
+    expect(sent).toMatchObject({ not_reversible_timeout: '10m', autopilot_loop_cap: 8 });
+    expect(sent).not.toHaveProperty('safety_valve_categories');
+    expect(sent).not.toHaveProperty('auto_answer_hard_to_reverse');
 
     t.done();
   });

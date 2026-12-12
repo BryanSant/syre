@@ -86,13 +86,34 @@ export type QuestionAnswerSource = 'recommendation' | 'orchestrator';
 /** Who decided a delegated question: a configured answer source, or the Auto-mode permission countdown. */
 export type DelegationSource = QuestionAnswerSource | 'auto_permission';
 
+/**
+ * How long a not-reversible question waits for the user under autopilot before it is
+ * handled as a routine one (question.NotReversibleTimeout); `unlimited` is forever.
+ */
+export type NotReversibleTimeout = 'unlimited' | '1h' | '30m' | '15m' | '10m' | '5m' | '1m';
+
+/** The rule by which autopilot answered or handed over a question (store.AutopilotRule). */
+export type AutopilotRule =
+  | 'recommendation'
+  | 'prose_confident_recommendation'
+  | 'orchestrator'
+  | 'not_reversible_timeout';
+
+/** Why autopilot left a question with the user (store.AutopilotStop). */
+export type AutopilotStop = 'not_reversible' | 'loop_cap';
+
 export interface QuestionDelegation {
-  state: 'pending' | 'decided' | 'delivered' | 'overridden' | 'escalated' | 'failed';
+  /** `waiting`: autopilot left the question with the user (`stop` says why). */
+  state: 'pending' | 'decided' | 'delivered' | 'overridden' | 'escalated' | 'failed' | 'waiting';
   requested_at: string;
   requested_by: QuestionCause;
   auto?: boolean;
   source?: DelegationSource;
   autonomy_level?: QuestionAutonomyLevel;
+  rule?: AutopilotRule;
+  stop?: AutopilotStop;
+  /** The user wrote to the session after this automatic answer (ends the loop cap's count). */
+  human_turn_after?: boolean;
   chat_id?: string;
   sent_at?: string;
   option_id?: string;
@@ -294,9 +315,10 @@ export type DecisionRouteTarget = 'local_recommendation' | 'orchestrator' | 'hum
 export interface QuestionSettings {
   autonomy_level: QuestionAutonomyLevel;
   answer_source: QuestionAnswerSource;
-  safety_valve_categories: string[];
   category_routes: Record<string, DecisionRouteTarget>;
-  auto_answer_hard_to_reverse: boolean;
+  not_reversible_timeout: NotReversibleTimeout;
+  /** Automatic answers in a row in one session before autopilot checks in (1 to 50). */
+  autopilot_loop_cap: number;
   auto_delegate: string[];
   delegation_grace_seconds: number;
   auto_permission_timeout_seconds: number;
@@ -324,6 +346,24 @@ export const AUTO_PERMISSION_TIMEOUT_OPTIONS: ReadonlyArray<{
   { value: 120, label: '2m', shortLabel: '2m' },
   { value: 300, label: '5m', shortLabel: '5m' },
 ];
+
+/**
+ * The stops of the not-reversible timeout slider, from never (the default) to the
+ * shortest wait.
+ */
+export const NOT_REVERSIBLE_TIMEOUT_STOPS: ReadonlyArray<{ value: NotReversibleTimeout; label: string }> = [
+  { value: 'unlimited', label: 'Never' },
+  { value: '1h', label: '1h' },
+  { value: '30m', label: '30m' },
+  { value: '15m', label: '15m' },
+  { value: '10m', label: '10m' },
+  { value: '5m', label: '5m' },
+  { value: '1m', label: '1m' },
+];
+
+export const AUTOPILOT_LOOP_CAP_DEFAULT = 5;
+export const AUTOPILOT_LOOP_CAP_MIN = 1;
+export const AUTOPILOT_LOOP_CAP_MAX = 50;
 
 export const PROSE_CLASSIFIER_OPTIONS: ReadonlyArray<{ value: ProseClassifierMode; label: string }> = [
   { value: 'asking_agent', label: 'The agent that asked (default)' },
@@ -353,7 +393,7 @@ export const QUESTION_AUTONOMY_OPTIONS: ReadonlyArray<{
     value: 'full_autopilot',
     label: 'Level 2 · Full autopilot (opt-in)',
     shortLabel: 'Full autopilot',
-    hint: 'Commit immediately with zero grace wait and never show in Decisions (respecting safety-valve categories).',
+    hint: 'Commit immediately with zero grace wait; a question that is not reversible, or of a human-only category, still stops for you.',
   },
 ];
 
@@ -372,13 +412,6 @@ export const QUESTION_ANSWER_SOURCE_OPTIONS: ReadonlyArray<{
     label: 'Orchestrator review',
     hint: 'Always hands auto-answered questions to the Orchestrator to review and decide.',
   },
-];
-
-export const SAFETY_VALVE_CATEGORIES: ReadonlyArray<{ id: string; label: string; hint: string }> = [
-  { id: 'risk', label: 'Risk', hint: 'Irreversible, destructive, or high-risk decisions.' },
-  { id: 'policy', label: 'Policy', hint: 'Security, compliance, or policy exceptions.' },
-  { id: 'scope', label: 'Scope', hint: 'Changes to issue or project scope.' },
-  { id: 'design', label: 'Design', hint: 'Architecture or user-facing design trade-offs.' },
 ];
 
 /** Non-permission question categories users can let the orchestrator decide (settings). */

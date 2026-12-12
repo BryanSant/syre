@@ -176,7 +176,7 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Enable full_autopilot + auto_delegate=["implementation"], leaving auto_answer_hard_to_reverse=false (default).
+	// Enable full_autopilot + auto_delegate=["implementation"], leaving not_reversible_timeout unlimited (default).
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
 		"autonomy_level": store.QuestionAutonomyFullAutopilot,
 		"auto_delegate":  []string{"implementation"},
@@ -207,9 +207,10 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 		t.Fatalf("SQLite round-trip reversibility = %q, err=%v", loaded.Reversibility, err)
 	}
 
-	// With AutoAnswerHardToReverse=false, hard_to_reverse ALWAYS halts for human with NO countdown.
-	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, loaded); lvl != store.QuestionAutonomyManual {
-		t.Fatalf("hard_to_reverse must force manual by default, got %q", lvl)
+	// With the timeout unlimited, a not-reversible question ALWAYS halts for the human with
+	// NO countdown: it keeps its level, and autopilot leaves it with the user and says why.
+	if lvl, _ := cs.h.questions.EffectiveAutonomy(ctx, loaded); lvl != store.QuestionAutonomyFullAutopilot {
+		t.Fatalf("hard_to_reverse keeps its level, got %q", lvl)
 	}
 	if cs.h.questions.AutoDelegates(ctx, loaded) {
 		t.Fatal("hard_to_reverse must block autoDelegates by default")
@@ -219,21 +220,29 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 	}
 	cs.h.questions.AfterCreated(loaded)
 	after, _ := cs.st.GetQuestion(ctx, loaded.ID)
-	if after.Status != store.QuestionOpen || after.Delegation != nil {
+	if after.Status != store.QuestionOpen || after.Delegation == nil || after.Delegation.State != store.DelegationWaiting ||
+		after.Delegation.Stop != store.AutopilotStopNotReversible || after.Delegation.DeliverAt != nil || cs.h.questions.DelegationTimers() != 0 {
 		t.Fatalf("hard_to_reverse must stay open with no countdown, got status=%s deleg=%+v", after.Status, after.Delegation)
 	}
 
-	// Opt into auto_answer_hard_to_reverse=true -> implementation hard_to_reverse can now auto-answer.
+	// With a timeout set, the wait ends that long after the question was asked, and the
+	// question is then answered as a routine one: with its agent's recommendation.
+	cs.h.questions.SetNotReversibleDelay(time.Millisecond)
 	if code, raw := cs.api(t, http.MethodPut, "/api/questions/settings", map[string]any{
-		"auto_answer_hard_to_reverse": true,
+		"not_reversible_timeout": "1m",
 	}); code != http.StatusOK {
-		t.Fatalf("PUT auto_answer_hard_to_reverse=true: %d %s", code, raw)
+		t.Fatalf("PUT not_reversible_timeout=1m: %d %s", code, raw)
 	}
-	if ans, ok := cs.h.questions.TryImmediateAutopilot(ctx, loaded, true); !ok || ans.Status != store.QuestionAnswered {
-		t.Fatalf("expected hard_to_reverse implementation to auto-answer when opted in, ok=%v status=%s", ok, ans.Status)
+	waitFor(t, 5*time.Second, "the not-reversible wait to run out", func() bool {
+		got, _ := cs.st.GetQuestion(ctx, loaded.ID)
+		return got.Status == store.QuestionAnswered
+	})
+	if ans, _ := cs.st.GetQuestion(ctx, loaded.ID); ans.Answer == nil || ans.Answer.OptionID != "option_1" ||
+		ans.Delegation == nil || ans.Delegation.Rule != store.AutopilotRuleNotReversibleTimeout || ans.Delegation.Source != question.AnswerSourceRecommendation {
+		t.Fatalf("after the timeout: answer=%+v deleg=%+v", ans.Answer, ans.Delegation)
 	}
 
-	// Safety-valve category ("risk") STILL halts even when auto_answer_hard_to_reverse=true!
+	// A category routed human_only ("risk") is a hard gate: no timeout ever answers it.
 	qHardRisk, _, err := cs.h.questions.CreateOrReuse(ctx, chat, store.Question{
 		ChatID:         chat.ID,
 		Kind:           store.QuestionKindQuestion,
@@ -252,7 +261,11 @@ func TestTieredDecisionHardToReverseGating(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := cs.h.questions.TryImmediateAutopilot(ctx, qHardRisk, true); ok {
-		t.Fatal("risk category must still halt even when auto_answer_hard_to_reverse=true")
+		t.Fatal("risk category must still halt with a not-reversible timeout set")
+	}
+	cs.h.questions.AfterCreated(qHardRisk)
+	if got, _ := cs.st.GetQuestion(ctx, qHardRisk.ID); got.Status != store.QuestionOpen || got.Delegation != nil {
+		t.Fatalf("risk category must stay open with no countdown, got status=%s deleg=%+v", got.Status, got.Delegation)
 	}
 }
 
@@ -410,7 +423,7 @@ func TestEscalateToHumanMCPToolEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cs.h.questions.DelegateWithLevel(ctx, q.ID, true, store.QuestionAutonomyFullAutopilot); err != nil {
+	if _, err := cs.h.questions.DelegateWithLevel(ctx, q.ID, true, store.QuestionAutonomyFullAutopilot, store.AutopilotRuleOrchestrator); err != nil {
 		t.Fatalf("delegateQuestionWithLevel: %v", err)
 	}
 	// While silently delegated in full_autopilot, it is hidden from the Decisions queue.
@@ -673,7 +686,7 @@ func TestAcceptDelegationEndpoint(t *testing.T) {
 	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q2.SID+"/accept", map[string]any{}); code != http.StatusBadRequest {
 		t.Fatalf("expected 400 accepting open question, got %d %s", code, raw)
 	}
-	if _, ok := cs.h.questions.AutoAnswerByRecommendation(ctx, q2, store.QuestionAutonomyAutoOverride, 10*time.Minute, false); !ok {
+	if _, ok := cs.h.questions.AutoAnswerByRecommendation(ctx, q2, store.QuestionAutonomyAutoOverride, 10*time.Minute, false, store.AutopilotRuleRecommendation); !ok {
 		t.Fatal("expected autoAnswerByRecommendation to succeed")
 	}
 	if code, raw := cs.api(t, http.MethodPost, "/api/questions/"+q2.SID+"/hold", map[string]any{}); code != http.StatusOK {

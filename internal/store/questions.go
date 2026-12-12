@@ -118,6 +118,40 @@ const (
 	DelegationOverridden = "overridden" // the user replaced the orchestrator's choice
 	DelegationEscalated  = "escalated"  // the orchestrator escalated the question back to the human
 	DelegationFailed     = "failed"     // no orchestrator could decide; back in the user's queue
+	// DelegationWaiting: autopilot left the open question with the user (Stop says why).
+	// With DeliverAt set it continues down its ladder then, unless held.
+	DelegationWaiting = "waiting"
+)
+
+// AutopilotRule names the rule by which autopilot answered a question, or handed it to
+// the orchestrator (QuestionDelegation.Rule; docs/design/autopilot-plan.md §3.5).
+type AutopilotRule string
+
+const (
+	// AutopilotRuleRecommendation: an ask_user question answered with the option the
+	// asking agent recommended.
+	AutopilotRuleRecommendation AutopilotRule = "recommendation"
+	// AutopilotRuleProseConfidentRecommendation: a prose question of routine stakes that
+	// Syre read confidently, answered with the agent's own recommendation.
+	AutopilotRuleProseConfidentRecommendation AutopilotRule = "prose_confident_recommendation"
+	// AutopilotRuleOrchestrator: no recommendation autopilot may use (or the question is
+	// routed to the orchestrator), so the orchestrator decides.
+	AutopilotRuleOrchestrator AutopilotRule = "orchestrator"
+	// AutopilotRuleNotReversibleTimeout: a not-reversible question nobody answered within
+	// the not-reversible timeout, then handled as a routine one (Source says by whom).
+	AutopilotRuleNotReversibleTimeout AutopilotRule = "not_reversible_timeout"
+)
+
+// AutopilotStop is why autopilot left a question with the user (QuestionDelegation.Stop).
+type AutopilotStop string
+
+const (
+	// AutopilotStopNotReversible: an answer could not be taken back (an ask_user question
+	// marked hard_to_reverse, a prose question of elevated stakes).
+	AutopilotStopNotReversible AutopilotStop = "not_reversible"
+	// AutopilotStopLoopCap: autopilot answered as many questions in a row in the session
+	// as the loop cap allows, with no word from the user in between.
+	AutopilotStopLoopCap AutopilotStop = "loop_cap"
 )
 
 // QuestionDelegation is the receipt of "Let the orchestrator decide" or an autopilot decision.
@@ -128,7 +162,15 @@ type QuestionDelegation struct {
 	Auto          bool      `json:"auto,omitzero"`            // by an auto-delegate or autonomy rule
 	Source        string    `json:"source,omitempty"`         // "recommendation" | "orchestrator"
 	AutonomyLevel string    `json:"autonomy_level,omitempty"` // "auto_override" | "full_autopilot"
-	ChatID        string    `json:"chat_id,omitempty"`
+	// Rule names the autopilot rule that answered the question or handed it to the
+	// orchestrator ("" for a delegation a person asked for and for a permission countdown).
+	Rule AutopilotRule `json:"rule,omitempty"`
+	// Stop is why autopilot left the question with the user (State DelegationWaiting).
+	Stop AutopilotStop `json:"stop,omitempty"`
+	// HumanTurnAfter is set on an automatic answer once the user sent the session a
+	// message after it: the loop cap's count of answers in a row ends there.
+	HumanTurnAfter bool   `json:"human_turn_after,omitzero"`
+	ChatID         string `json:"chat_id,omitempty"`
 	// SentAt is when the question was handed to the orchestrator (a turn started).
 	SentAt    *time.Time `json:"sent_at,omitzero"`
 	OptionID  string     `json:"option_id,omitempty"`
@@ -136,7 +178,8 @@ type QuestionDelegation struct {
 	Text      string     `json:"text,omitempty"`
 	Rationale string     `json:"rationale,omitempty"`
 	DecidedAt *time.Time `json:"decided_at,omitzero"`
-	// DeliverAt is when a decided answer goes to the agent unless the user overrides it.
+	// DeliverAt is when a decided answer goes to the agent unless the user overrides it;
+	// for a waiting question, when autopilot stops waiting for the user.
 	DeliverAt *time.Time `json:"deliver_at,omitzero"`
 	// HeldAt is set while the user holds/pauses the hub countdown timer; HeldRemainingMS
 	// freezes the remaining milliseconds so resuming recomputes DeliverAt.
@@ -278,6 +321,12 @@ func (q Question) EffectiveImpact() string {
 // IsHardToReverse reports whether q is explicitly marked hard_to_reverse.
 func (q Question) IsHardToReverse() bool {
 	return strings.EqualFold(strings.TrimSpace(q.Reversibility), QuestionReversibilityHardToReverse)
+}
+
+// WaitsOnUser reports whether autopilot left open question q with the user
+// (DelegationWaiting).
+func (q Question) WaitsOnUser() bool {
+	return q.Status == QuestionOpen && q.Delegation != nil && q.Delegation.State == DelegationWaiting
 }
 
 // QuestionFilter selects questions, newest first. Zero values mean no filter.

@@ -1,5 +1,6 @@
 import { Show, createMemo } from 'solid-js';
 import {
+  autopilotStopNotice,
   graceCountdownLabel,
   isAutoPermissionDelegation,
   isOrchestratorEscalated,
@@ -61,8 +62,10 @@ function GraceCountdownBar(props: { card: QuestionCardState; label: string }) {
 
 /**
  * What stands between the ask and its actions when something else is deciding or has a
- * say: a manual-approval stop, the orchestrator handing it back, an automatic answer
- * counting down (Hold pauses it), or a proposed answer to accept, hold or veto.
+ * say: a manual-approval stop, the orchestrator handing it back, autopilot leaving it
+ * with the user (not reversible, with its timeout counting down, or the loop cap), an
+ * automatic answer counting down (Hold pauses it), or a proposed answer to accept, hold
+ * or veto.
  */
 export function QuestionNotices(props: QuestionNoticesProps) {
   const app = useApp();
@@ -76,6 +79,9 @@ export function QuestionNotices(props: QuestionNoticesProps) {
   const countdownLabel = createMemo(() =>
     autoPermission() ? 'Time remaining before auto-approval' : 'Time remaining before auto-answer',
   );
+  // Autopilot left it with the user: not reversible (with a countdown when a timeout is
+  // set), or the loop cap's check-in.
+  const stopNotice = createMemo(() => autopilotStopNotice(q(), props.card.grace()));
 
   const delegationText = createMemo(() => {
     const d = q().delegation;
@@ -117,9 +123,11 @@ export function QuestionNotices(props: QuestionNoticesProps) {
   const holdButton = () => (
     <Tooltip
       text={
-        autoPermission()
-          ? 'Pause or resume the auto-approval countdown while you review'
-          : 'Pause or resume the auto-answer countdown while you review'
+        stopNotice()
+          ? 'Pause or resume the countdown after which autopilot continues'
+          : autoPermission()
+            ? 'Pause or resume the auto-approval countdown while you review'
+            : 'Pause or resume the auto-answer countdown while you review'
       }
     >
       <button
@@ -155,6 +163,35 @@ export function QuestionNotices(props: QuestionNoticesProps) {
             <Show when={orchestratorEscalationReason(q())}>{(reason) => <span>: {reason()}</span>}</Show>
           </span>
         </div>
+      </Show>
+
+      <Show when={stopNotice()}>
+        {(text) => (
+          <div
+            class="sy-q-note flex-col !gap-2"
+            data-tone={q().delegation?.stop === 'loop_cap' ? 'violet' : 'amber'}
+            data-testid="question-autopilot-stop"
+            data-stop={q().delegation?.stop}
+            role="status"
+          >
+            <p class="m-0 flex items-start gap-1.5">
+              <Icon
+                name={q().delegation?.stop === 'loop_cap' ? 'orchestrator' : 'lock'}
+                size={13}
+                class="mt-0.5 shrink-0"
+              />
+              <span>{text()}</span>
+            </p>
+            <Show when={props.card.grace()}>
+              <div class="flex items-end gap-3 w-full">
+                <div class="flex-1 min-w-0">
+                  <GraceCountdownBar card={props.card} label="Time remaining before autopilot continues" />
+                </div>
+                {holdButton()}
+              </div>
+            </Show>
+          </div>
+        )}
       </Show>
 
       <Show

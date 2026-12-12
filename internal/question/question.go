@@ -334,6 +334,14 @@ func answerChoiceText(a *store.QuestionAnswer) string {
 	}
 }
 
+// endWaitOnUser drops the record that autopilot left q with the user, once the user
+// answered it: the wait is over and nothing of it belongs on the receipt.
+func endWaitOnUser(q *store.Question) {
+	if q.Delegation != nil && q.Delegation.State == store.DelegationWaiting {
+		q.Delegation = nil
+	}
+}
+
 // isAutoActor reports whether actor is an automatic answerer (orchestrator or autopilot system).
 func isAutoActor(actor string) bool {
 	return actor == store.ActorOrchestrator || actor == store.ActorSystem
@@ -572,9 +580,11 @@ func (s *Service) registerAsk(chatID, questionID string) askWaiter {
 // so it never appears in Needs You.
 func (s *Service) showAsk(ctx context.Context, cs store.ChatSession, q store.Question, reused bool) {
 	if !reused {
-		level, _ := s.EffectiveAutonomy(ctx, q)
-		if level == store.QuestionAutonomyFullAutopilot {
-			if _, derr := s.DelegateWithLevel(cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); derr == nil {
+		level, set := s.EffectiveAutonomy(ctx, q)
+		// A question a brake stops (not reversible, the loop cap) is shown: AfterCreated
+		// leaves it with the user and says why.
+		if _, braked := s.autopilotBrake(ctx, q, set); level == store.QuestionAutonomyFullAutopilot && !braked {
+			if _, derr := s.DelegateWithLevel(cause.With(ctx, autopilotCause), q.ID, true, level, store.AutopilotRuleOrchestrator); derr == nil {
 				s.bg.Go(func(bctx context.Context) { s.Enrich(bctx, q.ID) })
 				return
 			}
@@ -884,7 +894,11 @@ func (s *Service) showQuestionInChat(ctx context.Context, q store.Question) {
 // AfterCreated runs the asynchronous follow-ups of a new question: reference
 // enrichment, autonomy rules (Level 1 auto_override, Level 2 full_autopilot), and the
 // per-category auto-delegation rules. It never delays the question itself.
-func (s *Service) AfterCreated(q store.Question) {
+func (s *Service) AfterCreated(q store.Question) { s.afterCreated(q, true) }
+
+// afterCreated is AfterCreated; with route false it leaves out who answers the question
+// (routeNew), which the caller runs once the prose classifier is done with it.
+func (s *Service) afterCreated(q store.Question, route bool) {
 	ctx := context.WithoutCancel(s.life)
 	// Observed (external) session questions are read-only until adopted: enrich references
 	// and broadcast, but never auto-delegate or run autopilot on sessions Syre does not own.
@@ -920,40 +934,10 @@ func (s *Service) AfterCreated(q store.Question) {
 		return
 	}
 
-	level, set := s.EffectiveAutonomy(ctx, q)
-	route := decisionRouteForQuestion(q, set)
-	if q.Status == store.QuestionOpen && route != DecisionRouteHumanOnly && (level == store.QuestionAutonomyAutoOverride || level == store.QuestionAutonomyFullAutopilot) {
-		grace := time.Duration(set.DelegationGraceSeconds) * time.Second
-		if level == store.QuestionAutonomyFullAutopilot {
-			grace = 0
-		}
-		// A prose question's recommended option is Syre's reading of the agent's prose
-		// ("Go ahead"), not a recommendation the agent made through ask_user: nothing
-		// answers it by itself. A policy that auto-answers a prose confirm goes here.
-		if route == DecisionRouteLocalRecommendation && q.Source != store.QuestionSourceProse {
-			if _, ok := s.AutoAnswerByRecommendation(ctx, q, level, grace, false); ok {
-				return
-			}
-		}
-		// Route to Orchestrator (explicitly routed to "orchestrator" or fallback when
-		// "local_recommendation" has no recommendation). If no orchestrator is running,
-		// falls through and stays open for the human.
-		if _, err := s.DelegateWithLevel(cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "autopilot", Confidence: store.ConfidenceCertain}), q.ID, true, level); err == nil {
-			return
-		} else {
-			s.logger.Info("autonomy orchestrator routing skipped", "question", q.SID, "level", level, "route", route, "err", err)
-		}
-	}
-
-	if cur, err := s.store.GetQuestion(ctx, q.ID); err == nil {
+	if route {
+		s.routeNew(ctx, q.ID)
+	} else if cur, err := s.store.GetQuestion(ctx, q.ID); err == nil {
 		s.broadcastQuestion(ctx, cur)
-	}
-	if s.AutoDelegates(ctx, q) {
-		s.bg.Go(func(ctx context.Context) {
-			if _, err := s.DelegateWithLevel(cause.With(ctx, store.Cause{Actor: store.ActorSystem, Source: "auto-delegate", Confidence: store.ConfidenceCertain}), q.ID, true, store.QuestionAutonomyAutoOverride); err != nil {
-				s.logger.Info("auto-delegation skipped", "question", q.SID, "err", err)
-			}
-		})
 	}
 }
 
@@ -1141,6 +1125,11 @@ func (s *Service) answerQuestionIf(ctx context.Context, id string, in AnswerInpu
 		q.Delegation.HeldAt = nil
 		q.Delegation.HeldRemainingMS = 0
 		s.stopDelegationTimer(q.ID)
+		endWaitOnUser(&q)
+	}
+	rule := store.AutopilotRule("")
+	if q.Delegation != nil && isAutoActor(causedBy.Actor) {
+		rule = q.Delegation.Rule
 	}
 	needSummary := q.Thread != nil && !q.Thread.Discarded && s.threadHasUserMessages(ctx, q.ID)
 	a.Preparing = needSummary
@@ -1158,7 +1147,7 @@ func (s *Service) answerQuestionIf(ctx context.Context, id string, in AnswerInpu
 	s.timeline.Record(ctx, store.FleetEvent{
 		Kind: store.EventKindQuestion, Action: "answered", Cause: causedBy, WorkerID: q.WorkerID, ChatID: q.ChatID,
 		Summary:  fmt.Sprintf("%s answered question %s (%s): %s", textutil.Capitalize(cause.DescribeActor(causedBy)), q.SID, textutil.Clip(q.Prompt, 120), answerChoiceText(a)),
-		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "clarified": needSummary}),
+		MetaJSON: audit.Meta(map[string]any{"question_sid": q.SID, "option_id": a.OptionID, "clarified": needSummary, "rule": rule}),
 	})
 	if needSummary {
 		s.bg.Go(func(bctx context.Context) {
@@ -2071,12 +2060,13 @@ func (s *Service) View(ctx context.Context, v *ViewContext, q store.Question, wi
 	return out
 }
 
-// activeCountdownDeadline returns the active unheld DeliverAt deadline for q, if any.
+// activeCountdownDeadline returns the active unheld DeliverAt deadline for q, if any:
+// of a decision in its grace countdown, or of a not-reversible question's wait.
 func activeCountdownDeadline(q store.Question) (time.Time, bool) {
 	if !q.Pending() || q.HardStop || q.Delegation == nil {
 		return time.Time{}, false
 	}
-	if q.Delegation.State != store.DelegationDecided || q.Delegation.HeldAt != nil {
+	if (q.Delegation.State != store.DelegationDecided && q.Delegation.State != store.DelegationWaiting) || q.Delegation.HeldAt != nil {
 		return time.Time{}, false
 	}
 	if q.Delegation.DeliverAt == nil || q.Delegation.DeliverAt.IsZero() {

@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { QuestionOption } from '../../../core/models/question.models';
-import { sentMessage } from '../../../core/state/questions-logic';
+import { autopilotRuleLabel, sentMessage } from '../../../core/state/questions-logic';
 import { useApp } from '../../../core/app-context';
 import { shortSha } from '../../../shared/digest';
 import { Icon } from '../../../shared/Icon';
@@ -29,6 +29,12 @@ export function QuestionReceipt(props: QuestionReceiptProps) {
       return `${base}. Reason: ${q().delegation?.rationale}`;
     }
     return base;
+  });
+  // An automatic answer names the rule that fired; an answer of the user's has none.
+  const rule = createMemo(() => {
+    const actor = q().answer?.by?.actor;
+    if (actor !== 'orchestrator' && actor !== 'system') return '';
+    return autopilotRuleLabel(q().delegation?.rule);
   });
   const closedText = createMemo(() => {
     switch (q().status) {
@@ -76,7 +82,20 @@ export function QuestionReceipt(props: QuestionReceiptProps) {
         >
           <p class="sy-q-receipt m-0" data-testid="question-receipt" role="status">
             <Icon name="check" size={14} class="mt-[3px] shrink-0" />
-            <span>{receipt()}</span>
+            <span>
+              {receipt()}
+              <Show when={rule()}>
+                {(label) => (
+                  <span
+                    class="block fs-11.5 text-[var(--sy-text-muted)]"
+                    data-testid="question-receipt-rule"
+                    data-rule={q().delegation?.rule}
+                  >
+                    Autopilot · {label()}
+                  </span>
+                )}
+              </Show>
+            </span>
           </p>
         </Show>
 

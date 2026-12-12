@@ -8,11 +8,11 @@ import {
   type QuestionAutonomyLevel,
   type QuestionMetrics,
   type QuestionSettings,
-  SAFETY_VALVE_CATEGORIES,
 } from '../../core/models/question.models';
 import type { Project } from '../../core/models/syre.models';
 import { useApp } from '../../core/app-context';
 import { formatDuration } from '../../shared/duration';
+import { AutopilotBrakes } from './AutopilotBrakes';
 
 export interface QuestionInsightsProps {
   class?: string;
@@ -21,21 +21,23 @@ export interface QuestionInsightsProps {
 /**
  * Settings -> Questions (PRD §5.8b): question quality over the last week, 3-level
  * Question Autonomy (global default + per-project overrides), recommendation-first vs
- * orchestrator answer source, safety-valve categories, grace period, and link to the
+ * orchestrator answer source, the autopilot brakes (not-reversible timeout, loop cap),
+ * grace period, and link to the
  * Decisions Audit Log. Rules save as they change.
  */
 export function QuestionInsights(props: QuestionInsightsProps) {
   const app = useApp();
 
   const [metrics, setMetrics] = createSignal<QuestionMetrics | null>(null);
-  // The settings this panel edits; the rest (category routes, hard-to-reverse, which agent
+  // The settings this panel edits; the rest (category routes, which agent
   // reads questions) stay as the hub has them, since a PUT keeps every field it leaves out.
   const [settings, setSettings] = createSignal<
-    Omit<QuestionSettings, 'category_routes' | 'auto_answer_hard_to_reverse' | 'prose_classifier' | 'prose_classifier_agent'>
+    Omit<QuestionSettings, 'category_routes' | 'prose_classifier' | 'prose_classifier_agent'>
   >({
     autonomy_level: 'manual',
     answer_source: 'recommendation',
-    safety_valve_categories: ['risk', 'policy'],
+    not_reversible_timeout: 'unlimited',
+    autopilot_loop_cap: 5,
     auto_delegate: [],
     delegation_grace_seconds: 600,
     auto_permission_timeout_seconds: 90,
@@ -82,13 +84,6 @@ export function QuestionInsights(props: QuestionInsightsProps) {
 
   const setAnswerSource = (source: QuestionAnswerSource) => {
     void save({ ...settings(), answer_source: source });
-  };
-
-  const isSafetyValve = (id: string) => settings().safety_valve_categories.includes(id);
-
-  const toggleSafetyValve = (id: string, on: boolean) => {
-    const cur = settings().safety_valve_categories.filter((c) => c !== id);
-    void save({ ...settings(), safety_valve_categories: on ? [...cur, id] : cur });
   };
 
   const isAuto = (id: string) => settings().auto_delegate.includes(id);
@@ -385,27 +380,17 @@ export function QuestionInsights(props: QuestionInsightsProps) {
         </label>
       </fieldset>
 
-      <fieldset class="space-y-1.5 pt-2 border-t border-[var(--sy-hairline)]">
-        <legend class="fs-11 text-[var(--sy-text-muted)] mb-1">
-          Safety-valve categories (always halt and ask you, even in Level 2)
+      <fieldset class="space-y-2 pt-2 border-t border-[var(--sy-hairline)]">
+        <legend class="fs-11 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)] mb-1">
+          Autopilot brakes
         </legend>
-        <For each={SAFETY_VALVE_CATEGORIES}>
-          {(c) => (
-            <label class="flex items-start gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                class="mt-0.5"
-                data-testid={`safety-valve-${c.id}`}
-                checked={isSafetyValve(c.id)}
-                onChange={(ev) => toggleSafetyValve(c.id, ev.currentTarget.checked)}
-              />
-              <span>
-                <span class="text-[var(--sy-text)]">{c.label}</span>{' '}
-                <span class="text-[var(--sy-text-muted)]">— {c.hint}</span>
-              </span>
-            </label>
-          )}
-        </For>
+        <AutopilotBrakes
+          testid="questions"
+          timeout={settings().not_reversible_timeout}
+          loopCap={settings().autopilot_loop_cap}
+          onTimeout={(v) => void save({ ...settings(), not_reversible_timeout: v })}
+          onLoopCap={(n) => void save({ ...settings(), autopilot_loop_cap: n })}
+        />
       </fieldset>
 
       <Show when={app.fleet.projects().length > 0}>

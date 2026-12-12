@@ -272,8 +272,22 @@ tool-call title as a subtitle.
   production, and credentials, secrets, tokens or keys. A rule may carry an exception
   (a "push back", a "release notes"). The classifier may also say `elevated`; the stored
   value is `elevated` when either does, so the model raises the stakes and never lowers
-  them. The card shows an outlined "elevated" chip and nothing else changes: no policy
-  reads the stakes yet, and no prose question is answered automatically.
+  them. The card shows an outlined "elevated" chip.
+
+  *Autopilot* (`internal/question/autopilot.go`; the ladder is in
+  [autopilot-plan.md](autopilot-plan.md) §3.5) answers a prose question of a session
+  Syre runs when the question's level is automatic. A routine question that Syre read
+  confidently (a confirm the detector shaped, a classifier's confirm whose *Go ahead*
+  quotes the agent's recommendation, a choice with exactly one preferred option) is
+  answered with the agent's own recommendation, by the reply below, with no model call.
+  A routine question without that (an open one, a choice without a preference, a multi)
+  goes to the orchestrator, which may not send *You decide*. An elevated question is not
+  reversible and stops for the user, for good or for the `not_reversible_timeout`
+  setting, counted from when it was asked. A question the classifier is still reading is
+  decided once, after the classifier ended. An observed session's question is never
+  answered automatically; once the session is adopted, its questions are. After
+  `autopilot_loop_cap` automatic answers in a row in one session the next question stops
+  for the user.
 
   *The reply* is a normal user turn that Syre writes (`proseReplyText`), so the agent reads
   the same words whoever clicked:
