@@ -2,6 +2,7 @@
   "id": "copilot-device-code",
   "agent": "copilot",
   "launch": "device_code",
+  "kind": "device_code",
   "screen_pattern": "https://[^\\s]+/login/device|enter code [A-Z0-9]{4}-[A-Z0-9]{4}",
   "initial_state": "wait_device",
   "extractors": {

@@ -31,6 +31,27 @@ const (
 	LoginEventHandover  LoginEventKind = "handover"   // a screen was not recognized: the live PTY is handed over (PtyID)
 )
 
+// LoginFlowKind is the kind of sign-in a declarative login flow walks the user
+// through (AgentLoginEvent.Flow). Each flow declares it, so the browser knows the
+// steps ahead from the first event rather than inferring them from later ones.
+type LoginFlowKind string
+
+const (
+	// LoginFlowDeviceCode: the user copies a one-time code and types it on the
+	// provider's site, then the CLI finishes on its own (Codex, Copilot).
+	LoginFlowDeviceCode LoginFlowKind = "device_code"
+	// LoginFlowDeviceLink: the link already carries the code; the code is shown only
+	// so the user can check it matches, then the CLI finishes on its own (Grok device flow).
+	LoginFlowDeviceLink LoginFlowKind = "device_link"
+	// LoginFlowPasteBack: the user signs in on the provider's site and pastes an
+	// authorization code back into Syre (Claude, Antigravity; Antigravity may also
+	// finish without a paste).
+	LoginFlowPasteBack LoginFlowKind = "paste_back"
+	// LoginFlowBrowserLink: the user opens a link and the CLI finishes on its own,
+	// with no code at all (Grok's unified browser link).
+	LoginFlowBrowserLink LoginFlowKind = "browser_link"
+)
+
 // AgentLoginStart requests a worker to run the sign-in flow for AccountID (or for a new
 // subscription when Provider and SubscriptionName are set).
 type AgentLoginStart struct {
@@ -64,6 +85,7 @@ type AgentLoginEvent struct {
 	WorkerID  string         `json:"worker_id,omitempty"`
 	AccountID string         `json:"account_id"`
 	Kind      LoginEventKind `json:"kind"`
+	Flow      LoginFlowKind  `json:"flow,omitempty"` // the selected flow's kind; empty before a flow is selected or when none is
 	URL       string         `json:"url,omitempty"`
 	UserCode  string         `json:"user_code,omitempty"`
 	NeedsCode bool           `json:"needs_code,omitempty"`

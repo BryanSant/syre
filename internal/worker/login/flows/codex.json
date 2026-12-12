@@ -2,6 +2,7 @@
   "id": "codex-device-auth",
   "agent": "codex",
   "launch": "device_auth",
+  "kind": "device_code",
   "screen_pattern": "https://auth\\.openai\\.com/codex/device|device code authorization",
   "initial_state": "wait_device",
   "extractors": {

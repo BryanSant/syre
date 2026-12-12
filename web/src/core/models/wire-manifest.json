@@ -10332,6 +10332,10 @@
       "at": {
         "type": "time.Time"
       },
+      "flow": {
+        "type": "protocol.LoginFlowKind",
+        "optional": true
+      },
       "kind": {
         "type": "protocol.LoginEventKind"
       },
@@ -24189,6 +24193,12 @@
       "needs_code",
       "url",
       "user_code"
+    ],
+    "protocol.LoginFlowKind": [
+      "browser_link",
+      "device_code",
+      "device_link",
+      "paste_back"
     ],
     "protocol.MCPTransport": [
       "http",

@@ -240,6 +240,11 @@ func TestEngineFixtureFlowEmitsEventsProbesSuccessAndNeverLogsSecrets(t *testing
 	if !evNeeds.NeedsCode {
 		t.Fatal("expected NeedsCode=true")
 	}
+	for _, ev := range []protocol.AgentLoginEvent{evURL, evCode, evNeeds} {
+		if ev.Flow != protocol.LoginFlowPasteBack {
+			t.Fatalf("%s event flow = %q, want %q", ev.Kind, ev.Flow, protocol.LoginFlowPasteBack)
+		}
+	}
 
 	// Step 4: Submit pasted authorization code.
 	secretPastedCode := "AUTH-PASTE-SECRET-7777"
@@ -250,7 +255,9 @@ func TestEngineFixtureFlowEmitsEventsProbesSuccessAndNeverLogsSecrets(t *testing
 
 	// Step 5: Done screen -> engine runs status probe and refreshes capabilities.
 	fp.EmitFixture(t, "screen_done.ansi")
-	expectEvent(t, events, protocol.LoginEventDone, 2*time.Second)
+	if evDone := expectEvent(t, events, protocol.LoginEventDone, 2*time.Second); evDone.Flow != protocol.LoginFlowPasteBack {
+		t.Fatalf("done event flow = %q, want %q", evDone.Flow, protocol.LoginFlowPasteBack)
+	}
 
 	if probeCalled.Load() != 1 {
 		t.Fatalf("expected StatusProbe called once, got %d", probeCalled.Load())
@@ -425,6 +432,7 @@ func TestEngineStepTimeoutYieldsHandover(t *testing.T) {
 		"id": "fast-timeout",
 		"agent": "codex",
 		"launch": "login",
+		"kind": "device_code",
 		"initial_state": "s1",
 		"states": {
 			"s1": {

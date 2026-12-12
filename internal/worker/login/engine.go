@@ -450,6 +450,10 @@ type session struct {
 	pty   Pty
 	ptyID string
 
+	// flowKind is the selected flow's kind, stamped on every event emitted after
+	// selection. Set and read only on the drive goroutine.
+	flowKind protocol.LoginFlowKind
+
 	screen     *Screen
 	handover   atomic.Bool
 	subscribed atomic.Bool
@@ -491,6 +495,7 @@ func (s *session) emitEvent(kind protocol.LoginEventKind, mutate func(*protocol.
 		LoginID:   s.loginID,
 		AccountID: s.accountID,
 		Kind:      kind,
+		Flow:      s.flowKind,
 		At:        time.Now().UTC(),
 	}
 	if mutate != nil {
@@ -681,6 +686,8 @@ func (s *session) drive(candidates []*CompiledFlow) {
 		s.runHandover(reason)
 		return
 	}
+
+	s.flowKind = flow.Kind
 
 	// Execute the declarative state machine.
 	outcome, handoverReason := s.runFlow(flow)

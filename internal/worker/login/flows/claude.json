@@ -2,6 +2,7 @@
   "id": "claude-oauth-paste",
   "agent": "claude",
   "launch": "claudeai",
+  "kind": "paste_back",
   "screen_pattern": "https://claude\\.(?:ai|com)/oauth/authorize|Paste code here|Opening browser to sign in",
   "initial_state": "wait_url",
   "extractors": {

@@ -2,6 +2,7 @@
   "id": "agy-oauth-paste",
   "agent": "agy",
   "launch": "acp_login",
+  "kind": "paste_back",
   "screen_pattern": "https://accounts\\.google\\.com/o/oauth2/auth|paste the authorization code|Open this link in a browser to log in with Google",
   "initial_state": "wait_url",
   "extractors": {

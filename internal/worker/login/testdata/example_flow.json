@@ -2,6 +2,7 @@
   "id": "example-device-paste",
   "agent": "claude",
   "launch": "login",
+  "kind": "paste_back",
   "version_range": ">=1.0.0 <3.0.0",
   "screen_pattern": "Example Agent Sign-In",
   "initial_state": "welcome",

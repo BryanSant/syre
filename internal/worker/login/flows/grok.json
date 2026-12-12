@@ -2,6 +2,7 @@
   "id": "grok-device-code",
   "agent": "grok",
   "launch": "login",
+  "kind": "device_link",
   "screen_pattern": "https://accounts\\.x\\.ai/oauth2/device|Confirm this code in your browser",
   "initial_state": "wait_device",
   "extractors": {

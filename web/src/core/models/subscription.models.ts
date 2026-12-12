@@ -12,20 +12,22 @@ export type SubscriptionStatus = 'active' | 'cooling_down' | 'expired' | 'disabl
 export interface SubscriptionProviderInfo {
   id: SubscriptionProviderId;
   label: string;
+  /** The company whose website the subscription signs in on ("Sign in on Anthropic's website"). */
+  vendor: string;
   /** External billing / credit top-up page for API-key or prepaid accounts, when one exists. */
   billingUrl?: string;
 }
 
 export const SUBSCRIPTION_PROVIDERS: ReadonlyArray<SubscriptionProviderInfo> = [
-  { id: 'claude', label: 'Claude', billingUrl: 'https://console.anthropic.com/settings/billing' },
-  { id: 'codex', label: 'Codex', billingUrl: 'https://platform.openai.com/settings/organization/billing/overview' },
-  { id: 'copilot', label: 'Copilot', billingUrl: 'https://github.com/settings/billing' },
-  { id: 'grok', label: 'Grok', billingUrl: 'https://console.x.ai' },
-  { id: 'agy', label: 'Antigravity', billingUrl: 'https://aistudio.google.com/spend' },
-  { id: 'muse', label: 'Muse' },
-  { id: 'opencode', label: 'OpenCode', billingUrl: 'https://openrouter.ai/credits' },
-  { id: 'kiro', label: 'Kiro' },
-  { id: 'pi', label: 'Pi' },
+  { id: 'claude', label: 'Claude', vendor: 'Anthropic', billingUrl: 'https://console.anthropic.com/settings/billing' },
+  { id: 'codex', label: 'Codex', vendor: 'OpenAI', billingUrl: 'https://platform.openai.com/settings/organization/billing/overview' },
+  { id: 'copilot', label: 'Copilot', vendor: 'GitHub', billingUrl: 'https://github.com/settings/billing' },
+  { id: 'grok', label: 'Grok', vendor: 'xAI', billingUrl: 'https://console.x.ai' },
+  { id: 'agy', label: 'Antigravity', vendor: 'Google', billingUrl: 'https://aistudio.google.com/spend' },
+  { id: 'muse', label: 'Muse', vendor: 'Meta' },
+  { id: 'opencode', label: 'OpenCode', vendor: 'OpenCode', billingUrl: 'https://openrouter.ai/credits' },
+  { id: 'kiro', label: 'Kiro', vendor: 'AWS' },
+  { id: 'pi', label: 'Pi', vendor: 'Pi' },
 ];
 
 /**
@@ -39,6 +41,11 @@ export const SIGN_IN_SUBSCRIPTION_PROVIDERS: ReadonlyArray<SubscriptionProviderI
 
 export function isSubscriptionProvider(agent: string): agent is SubscriptionProviderId {
   return SUBSCRIPTION_PROVIDERS.some((p) => p.id === agent);
+}
+
+/** The company whose website an agent's subscription signs in on; the agent's id when unknown. */
+export function providerVendor(agent: string): string {
+  return SUBSCRIPTION_PROVIDERS.find((p) => p.id === agent)?.vendor ?? agent;
 }
 
 export function providerBillingUrl(agent: string): string | undefined {

@@ -525,6 +525,25 @@ const ICONS: Record<string, IconDef> = {
       { kind: 'path', d: 'm7.4 8.6 6-6M11.4 4.6l1.6 1.6M9.8 6.2l1.2 1.2' },
     ],
   },
+  clipboard: {
+    stroke: 'currentColor',
+    strokeWidth: '1.4',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    shapes: [
+      { kind: 'rect', x: '3.4', y: '2.8', width: '9.2', height: '11.4', rx: '1.4' },
+      { kind: 'path', d: 'M6 2.8V2h4v.8M6 7h4M6 10h2.6' },
+    ],
+  },
+  'external-link': {
+    stroke: 'currentColor',
+    strokeWidth: '1.4',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    shapes: [
+      { kind: 'path', d: 'M9.6 2.4h4v4M13.6 2.4 7.6 8.4M12 9.6v3.2a.8.8 0 0 1-.8.8H3.2a.8.8 0 0 1-.8-.8V4.8a.8.8 0 0 1 .8-.8h3.2' },
+    ],
+  },
   alert: {
     stroke: 'currentColor',
     strokeWidth: '1.4',

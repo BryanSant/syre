@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 // Default and maximum timeouts for declarative login flows.
@@ -22,14 +24,15 @@ const (
 // or file-path access, and send tokens are restricted to named keys, short strict
 // literals (such as "/login" or "y"), and "{user_code}".
 type Flow struct {
-	ID            string           `json:"id"`
-	Agent         string           `json:"agent"`
-	Launch        string           `json:"launch"`
-	VersionRange  string           `json:"version_range,omitempty"`
-	ScreenPattern string           `json:"screen_pattern,omitempty"`
-	InitialState  string           `json:"initial_state"`
-	Extractors    Extractors       `json:"extractors,omitempty"`
-	States        map[string]State `json:"states"`
+	ID            string                 `json:"id"`
+	Agent         string                 `json:"agent"`
+	Launch        string                 `json:"launch"`
+	Kind          protocol.LoginFlowKind `json:"kind"`
+	VersionRange  string                 `json:"version_range,omitempty"`
+	ScreenPattern string                 `json:"screen_pattern,omitempty"`
+	InitialState  string                 `json:"initial_state"`
+	Extractors    Extractors             `json:"extractors,omitempty"`
+	States        map[string]State       `json:"states"`
 }
 
 // Extractors are optional regular expressions run against the VT-rendered screen.
@@ -143,6 +146,9 @@ func CompileFlow(f Flow) (*CompiledFlow, error) {
 	if !identRe.MatchString(f.Launch) {
 		return nil, fmt.Errorf("invalid launch entry %q", f.Launch)
 	}
+	if err := validateKind(f.Kind); err != nil {
+		return nil, err
+	}
 	if len(f.States) == 0 {
 		return nil, errors.New("flow must declare at least one state")
 	}
@@ -168,6 +174,18 @@ func CompileFlow(f Flow) (*CompiledFlow, error) {
 	}
 
 	return cf, nil
+}
+
+// validateKind checks that a flow declares one of the known sign-in kinds.
+func validateKind(k protocol.LoginFlowKind) error {
+	switch k {
+	case protocol.LoginFlowDeviceCode, protocol.LoginFlowDeviceLink, protocol.LoginFlowPasteBack, protocol.LoginFlowBrowserLink:
+		return nil
+	}
+	if k == "" {
+		return errors.New("flow must declare kind (device_code, device_link, paste_back, browser_link)")
+	}
+	return fmt.Errorf("invalid flow kind %q (allowed: device_code, device_link, paste_back, browser_link)", k)
 }
 
 // compilePatterns parses the flow's version_range and compiles its screen_pattern

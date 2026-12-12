@@ -369,6 +369,8 @@ export interface AgentChatError {
 
 /** What a sign-in event says (LoginEventKind in Go). */
 export type LoginEventKind = 'url' | 'user_code' | 'needs_code' | 'done' | 'error' | 'handover';
+/** The kind of sign-in a login flow walks the user through (LoginFlowKind in Go). */
+export type LoginFlowKind = 'device_code' | 'device_link' | 'paste_back' | 'browser_link';
 
 export interface AgentLoginStart {
   login_id?: string;
@@ -406,6 +408,7 @@ export interface AgentLoginEvent {
   worker_id?: string;
   account_id: string;
   kind: LoginEventKind;
+  flow?: LoginFlowKind;
   url?: string;
   user_code?: string;
   needs_code?: boolean;
