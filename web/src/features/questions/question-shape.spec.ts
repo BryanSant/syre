@@ -12,6 +12,7 @@ import {
   inConfirmBatch,
   primaryLabel,
   recommendationText,
+  splitLongContext,
   spokenDuration,
 } from './question-shape';
 
@@ -97,11 +98,18 @@ describe('question shape', () => {
     expect(askerName(q({ orchestrator: true }))).toBe('Orchestrator');
   });
 
-  it("quotes a confirm's recommendation and collapses the end of a prose message", () => {
+  it("quotes a confirm's recommendation and opens the agent's message in the Decisions dialog", () => {
     const confirm = q({ prose_shape: 'confirm', options: [goAhead, no], context: 'One.\n\nTwo.\n\nThree.' });
     expect(recommendationText(confirm, askLayout(confirm))).toBe('I recommend pushing.');
-    expect(askContext(confirm, 'confirm')).toEqual({ label: 'the end of its message (3 paragraphs)', open: false });
-    expect(askContext(q({ context: 'One.' }), 'open')).toEqual({ label: 'the end of its message', open: true });
+    // Inline in a chat: prose confirm starts collapsed because the transcript sits right above it.
+    expect(askContext(confirm, 'confirm', 'inline')).toEqual({ label: "agent's message", open: false });
+    // In the Decisions dialog (`detail`): always starts open so the user can read tables/options immediately.
+    expect(askContext(confirm, 'confirm', 'detail')).toEqual({ label: "agent's message", open: true });
+    expect(askContext(q({ context: 'One.' }), 'open', 'inline')).toEqual({ label: "agent's message", open: true });
+    expect(askContext(q({ source: 'observed', context: 'About to run script.' }), 'prompt', 'detail')).toEqual({
+      label: 'Latest message',
+      open: true,
+    });
     expect(askContext(q({ source: 'ask_user', why_now: 'Blocks the release' }), 'choice')).toEqual({
       label: 'Context and why now',
       open: true,
@@ -109,6 +117,26 @@ describe('question shape', () => {
     expect(askContext(q(), 'open')).toBeNull();
     const choice = q({ prose_shape: 'choice', options: [goAhead] });
     expect(recommendationText(choice, askLayout(choice))).toBe('');
+  });
+
+  it('splits very long Markdown context cleanly on heading or paragraph boundaries outside code fences', () => {
+    expect(splitLongContext('Short message with a table.\n\n| A | B |\n|---|---|\n| 1 | 2 |')).toBeNull();
+
+    const earlier = `${'Earlier audit details line.\n'.repeat(80)}\n`;
+    const recent = `## Two options\n\n${'Option details and rationale line.\n'.repeat(55)}Which do you want?`;
+    const split = splitLongContext(earlier + recent);
+    expect(split).not.toBeNull();
+    expect(split?.recent.startsWith('## Two options')).toBe(true);
+    expect(split?.earlier).toContain('Earlier audit details line.');
+    expect(split?.earlierLines).toBeGreaterThan(50);
+
+    // Never splits inside a fenced code block.
+    const fenced = `${'Intro text.\n'.repeat(60)}\n\`\`\`ts\n${'const x = 1;\n'.repeat(120)}\n\`\`\`\n\nClosing question?`;
+    const fencedSplit = splitLongContext(fenced);
+    if (fencedSplit) {
+      expect(fencedSplit.earlier.match(/```/g)?.length ?? 0).toBeOneOf([0, 2]);
+      expect(fencedSplit.recent.match(/```/g)?.length ?? 0).toBeOneOf([0, 2]);
+    }
   });
 
   it('speaks a waiting time', () => {

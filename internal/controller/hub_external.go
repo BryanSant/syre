@@ -126,7 +126,7 @@ func (h *Hub) handleExternalSession(ctx context.Context, workerID string, p prot
 				// session's end: what it asked no longer waits.
 				h.questions.CloseObservedQuestions(ctx, taskID, "external session moved on")
 			case p.Status == protocol.ChatStatusAwaitingDecision:
-				askingQuestion, hasAskingQuestion = h.questions.SyncObservedPrompt(ctx, updated, p.Account, textutil.FirstNonBlank(p.Waiting, p.Summary), p.PendingCall, newWork)
+				askingQuestion, hasAskingQuestion = h.questions.SyncObservedPrompt(ctx, updated, p.Account, textutil.FirstNonBlank(p.Waiting, p.Summary), p.PendingCall, p.LastReplyTail, newWork)
 			case p.Status == protocol.ChatStatusIdle:
 				askingQuestion, hasAskingQuestion = h.questions.SyncObservedIdle(ctx, updated, p.Account, p.LastReplyTail, newWork)
 				if hasAskingQuestion && updated.Status != protocol.TaskStatusWaitingInput {

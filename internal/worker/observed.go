@@ -478,7 +478,7 @@ func (st *observedState) settleStatus(s observe.Session) {
 	} else {
 		p.Settlement = ""
 	}
-	if p.Status == protocol.ChatStatusIdle {
+	if p.Status == protocol.ChatStatusIdle || p.Status == protocol.ChatStatusAwaitingDecision {
 		p.LastReplyTail = protocol.ObservedReplyTail(st.lastMessage)
 	} else {
 		p.LastReplyTail = ""

@@ -70,10 +70,6 @@ func (s *Service) AskAbout(ctx context.Context, id, text string) (store.Question
 		s.mu.Unlock()
 		return q, ErrClosed
 	}
-	if isObservedQuestion(q) {
-		s.mu.Unlock()
-		return q, ErrObservedNeedsAdopt
-	}
 	first := q.Thread == nil || q.Thread.Discarded
 	if !first && q.Thread.Status == "working" {
 		s.mu.Unlock()
@@ -107,10 +103,33 @@ func (s *Service) AskAbout(ctx context.Context, id, text string) (store.Question
 	return s.questionByID(ctx, q.ID), nil
 }
 
+// threadAsker returns the chat session metadata of the asking session: the managed chat
+// for a managed question, or a synthetic snapshot built from the observed external task.
+func (s *Service) threadAsker(ctx context.Context, q store.Question) (store.ChatSession, error) {
+	if !isObservedQuestion(q) {
+		return s.store.GetChatSession(ctx, q.ChatID)
+	}
+	t, err := s.store.GetTask(ctx, q.TaskID)
+	if err != nil {
+		return store.ChatSession{}, err
+	}
+	return store.ChatSession{
+		TaskID:         t.ID,
+		WorkerID:       t.WorkerID,
+		Agent:          t.Agent,
+		AccountID:      q.AccountID,
+		AgentSessionID: t.ExternalID,
+		Model:          t.Model,
+		Cwd:            t.Workdir,
+		ProjectID:      t.ProjectID,
+		Title:          t.Title,
+	}, nil
+}
+
 // newThreadChat creates the hidden answerer chat: a fork of the asking session when its
 // agent can fork, else the orchestrator's agent. Caller holds s.mu.
 func (s *Service) newThreadChat(ctx context.Context, q store.Question) (store.ChatSession, *store.QuestionThread, error) {
-	asker, err := s.store.GetChatSession(ctx, q.ChatID)
+	asker, err := s.threadAsker(ctx, q)
 	if err != nil {
 		return store.ChatSession{}, nil, err
 	}
@@ -160,7 +179,12 @@ func (s *Service) createThreadChat(ctx context.Context, q store.Question, asker 
 		Title: "Side conversation about " + q.SID, QuestionID: q.ID,
 	}
 	if answerer == store.AnswererFork {
-		cs.ForkOf = asker.ID
+		if asker.ID != "" {
+			cs.ForkOf = asker.ID
+		} else {
+			// Observed session fork: buildChatOpen resolves ForkFrom from the external task's ExternalID.
+			cs.TaskID = asker.TaskID
+		}
 		cs.WorkerID, cs.Agent, cs.AccountID = asker.WorkerID, asker.Agent, asker.AccountID
 		cs.Model, cs.Effort, cs.Cwd = asker.Model, asker.Effort, asker.Cwd
 	} else {
@@ -237,25 +261,43 @@ func (s *Service) threadPrompt(ctx context.Context, q store.Question, text strin
 // contextPack describes the asking session for the orchestrator fallback: who asked,
 // where, its goal, a recent transcript excerpt and the files it touched.
 func (s *Service) contextPack(ctx context.Context, q store.Question) string {
-	cs, err := s.store.GetChatSession(ctx, q.ChatID)
-	if err != nil {
-		return ""
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Asked by: %s in chat %s (%q) on %s, working directory %s.\n", agentLabel(cs), cs.SID, cs.Title, s.links.Label(ctx, cs.WorkerID), cs.Cwd)
-	evs, err := s.store.ListChatEvents(ctx, cs.ID, 0, 5000)
-	if err != nil {
-		return b.String()
+	var events []protocol.AgentChatEvent
+	if isObservedQuestion(q) {
+		t, err := s.store.GetTask(ctx, q.TaskID)
+		if err != nil {
+			return ""
+		}
+		fmt.Fprintf(&b, "Asked by: %s in observed session %s (%q) on %s, working directory %s.\n",
+			t.Agent, t.SID, t.Title, s.links.Label(ctx, t.WorkerID), t.Workdir)
+		if s.observed != nil {
+			if tr, terr := s.observed.Transcript(ctx, t.ID); terr == nil && tr.Available {
+				events = tr.Events
+			}
+		}
+	} else {
+		cs, err := s.store.GetChatSession(ctx, q.ChatID)
+		if err != nil {
+			return ""
+		}
+		fmt.Fprintf(&b, "Asked by: %s in chat %s (%q) on %s, working directory %s.\n", agentLabel(cs), cs.SID, cs.Title, s.links.Label(ctx, cs.WorkerID), cs.Cwd)
+		evs, err := s.store.ListChatEvents(ctx, cs.ID, 0, 5000)
+		if err != nil {
+			return b.String()
+		}
+		events = make([]protocol.AgentChatEvent, 0, len(evs))
+		for _, e := range evs {
+			var ev protocol.AgentChatEvent
+			if json.Unmarshal([]byte(e.JSON), &ev) == nil {
+				events = append(events, ev)
+			}
+		}
 	}
 	var goal string
 	var lines []string
 	files := map[string]bool{}
 	var fileOrder []string
-	for _, e := range evs {
-		var ev protocol.AgentChatEvent
-		if json.Unmarshal([]byte(e.JSON), &ev) != nil {
-			continue
-		}
+	for _, ev := range events {
 		switch ev.Kind {
 		case protocol.EventUserMessage:
 			t := ev.Text
@@ -423,7 +465,7 @@ func (s *Service) fallbackToOrchestrator(ctx context.Context, id, reason string)
 		s.mu.Unlock()
 		return
 	}
-	asker, err := s.store.GetChatSession(ctx, q.ChatID)
+	asker, err := s.threadAsker(ctx, q)
 	if err != nil {
 		s.mu.Unlock()
 		return

@@ -189,11 +189,13 @@ type ObservedAdoptResult struct {
 }
 
 // ObservedTasks manages observed external tasks for questions attached to them:
-// settling a task's status when an observed question opens or closes, and adopting an
-// observed session for "Adopt and reply". Optional (nil in chat-only tests).
+// settling a task's status when an observed question opens or closes, adopting an
+// observed session for "Adopt and reply", and reading its transcript on demand.
+// Optional (nil in chat-only tests).
 type ObservedTasks interface {
 	SetStatus(ctx context.Context, taskID string, status protocol.TaskStatus, summary string, causedBy store.Cause) (store.Task, error)
 	AdoptForReply(ctx context.Context, taskID string, forceStop bool) (ObservedAdoptResult, int, error)
+	Transcript(ctx context.Context, taskID string) (protocol.ObservedTranscript, error)
 }
 
 // Deps is what a Service is built from.

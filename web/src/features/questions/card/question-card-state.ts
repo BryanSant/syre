@@ -55,8 +55,10 @@ export interface QuestionCardState {
   busy: Accessor<boolean>;
   snoozed: Accessor<boolean>;
   dismissible: Accessor<boolean>;
-  /** A side chat can be opened (not for a session Syre does not run yet). */
+  /** A side chat can be opened (read-only fork or orchestrator, including observed sessions). */
   discussable: Accessor<boolean>;
+  /** True when rendered in the Decisions dialog (`detail`), false inline in a chat. */
+  detail: Accessor<boolean>;
   delegable: Accessor<boolean>;
   takesText: Accessor<boolean>;
   waiting: Accessor<string>;
@@ -103,7 +105,10 @@ export interface QuestionCardState {
   openInDecisions: () => void;
 }
 
-export function createQuestionCard(question: Accessor<QuestionView>): QuestionCardState {
+export function createQuestionCard(
+  question: Accessor<QuestionView>,
+  layoutMode: Accessor<'detail' | 'inline'> = () => 'inline',
+): QuestionCardState {
   const app = useApp();
   // What is typed belongs to one question: a card kept across questions must not carry it over.
   const [typed, setTyped] = createSignal({ id: '', text: '' });
@@ -135,13 +140,14 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
   const takesText = createMemo(
     () => (!observed() || adopting()) && (question().allow_text || !question().options?.length),
   );
+  const detail = createMemo(() => layoutMode() === 'detail');
   const snoozed = createMemo(() => isSnoozed(question(), app.questions.now()));
   const dismissible = createMemo(() => isQuestionDismissible(question()));
-  const discussable = createMemo(() => pending() && !observed());
+  const discussable = createMemo(() => pending());
   const delegable = createMemo(() => !observed() && question().status === 'open');
   const waiting = createMemo(() => elapsedSince(question().blocked_since, app.questions.now()));
   const recommendation = createMemo(() => recommendationText(question(), layout()));
-  const context = createMemo(() => askContext(question(), layout().kind));
+  const context = createMemo(() => askContext(question(), layout().kind, layoutMode()));
   const grace = createMemo(() => graceCountdown(question(), app.questions.now()));
   const graceHeld = createMemo(() => !!question().delegation?.held_at);
   const ready = () => canAct() && !busy() && (!hasProposal() || vetoOpen());
@@ -253,6 +259,7 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
     snoozed,
     dismissible,
     discussable,
+    detail,
     delegable,
     takesText,
     waiting,
@@ -307,7 +314,7 @@ export function createQuestionCard(question: Accessor<QuestionView>): QuestionCa
     },
     forceAdopt: () => adoptReply(true, { optionId: conflict()?.optionId, optionIds: conflict()?.optionIds }),
     discuss: () => {
-      if (!pending() || observed()) return false;
+      if (!pending()) return false;
       openHere();
       app.questions.threadOpen.set(true);
       return true;

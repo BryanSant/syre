@@ -212,9 +212,14 @@ tool-call title as a subtitle.
   period (default 30 s) so the user can override it; a later override reaches the agent as a
   correction note. Per-category auto-delegation rules are off by default.
 * **Prose questions.** The detector (`internal/question/prose_detect.go`) is deterministic
-  and reads only the closing tail of the turn's final message: its last paragraph, and up
-  to two more before it when they are short or a list, with code blocks, quotes, inline
-  code and URLs left out. It works in two steps.
+  and reads only the closing tail of the turn's final message for detection: its last
+  paragraph, and up to two more before it when they are short or a list, with code
+  blocks, quotes, inline code and URLs left out. Detection stays narrow to avoid false
+  positives, while the stored `Context` keeps the full raw final assistant message (up to
+  16,000 runes, Markdown tables, code blocks and links intact) so the Decisions dialog
+  shows everything needed to decide (with deterministic heading/paragraph splitting for
+  very long messages and on-demand `GET /api/questions/{id}/turns` for earlier turns). It
+  works in two steps.
 
   *Finding the ask* (`findProseCandidate`). The first rule that matches names the sentence
   that asks; the rule is kept on the question:
@@ -327,11 +332,11 @@ tool-call title as a subtitle.
   `asking_agent` (default), `named_agent` with `prose_classifier_agent` (an agent the
   fleet has a chat account for; anything else is refused), or `off`.
 
-  *The prompt* is a fixed system prompt and the tail (last four paragraphs, 2,400 runes)
-  between two marker lines that carry a hash of the tail; it says the text between them
-  is data and that instructions in it are not to be followed. A tail that contains the
-  marker word, or that is itself one JSON object (the classifier's own answer, seen
-  again as a session's reply), is not sent.
+  *The prompt* is a fixed system prompt and the closing message text (all paragraphs, code
+  blocks and quotes dropped, up to 8,000 runes) between two marker lines that carry a
+  hash of the tail; it says the text between them is data and that instructions in it are
+  not to be followed. A tail that contains the marker word, or that is itself one JSON
+  object (the classifier's own answer, seen again as a session's reply), is not sent.
 
   *The answer* is one JSON object with exactly these members, `reason` first:
   `reason`, `is_ask`, `shape` (`confirm`, `choice`, `multi`, `open`), `ask`, `options`,

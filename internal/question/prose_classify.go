@@ -59,14 +59,16 @@ type proseClassifyPlan struct {
 	Signal string
 	// Tail is the closing tail the model reads and every span is checked against.
 	Tail string
+	// FullText is the raw final assistant message, kept verbatim as Context when the
+	// classifier shapes or raises the question.
+	FullText string
 }
 
 const (
-	// proseClassifierTailParas and proseClassifierTailRunes bound the tail the model
-	// reads: one paragraph more than the detector walks back over, so an ask a few
-	// sentences from the end is in it.
-	proseClassifierTailParas = 4
-	proseClassifierTailRunes = 2400
+	// proseClassifierTailRunes bounds the closing text the model reads: wide enough to
+	// include options, tables and comparisons written earlier in the final message so the
+	// classifier can extract structured choices.
+	proseClassifierTailRunes = 8000
 	// proseSignalSentences is how many closing sentences the pre-filter reads.
 	proseSignalSentences = 6
 	// proseConfirmClosingRunes is how much of the tail may follow the ask of a confirm
@@ -77,13 +79,11 @@ const (
 	proseMaxMultiOptions     = 8
 )
 
-// proseClassifierTail is the closing tail of text as the classifier reads it: its last
-// paragraphs (code blocks and quotes dropped), capped from the start.
+// proseClassifierTail is the closing text of text as the classifier reads it: all
+// paragraphs (code blocks and quotes dropped), capped from the start at
+// proseClassifierTailRunes on a line boundary.
 func proseClassifierTail(text string) string {
 	paras := splitProseParagraphs(text)
-	if len(paras) > proseClassifierTailParas {
-		paras = paras[len(paras)-proseClassifierTailParas:]
-	}
 	parts := make([]string, len(paras))
 	for i, p := range paras {
 		parts[i] = p.raw
@@ -172,10 +172,10 @@ func planProseClassification(text string, match proseMatch, matched bool) (prose
 		if match.Shape != ProseShapeOpen {
 			return proseClassifyPlan{}, false
 		}
-		return proseClassifyPlan{Why: proseClassifyOpen, Tail: tail}, true
+		return proseClassifyPlan{Why: proseClassifyOpen, Tail: tail, FullText: text}, true
 	}
 	if sig := proseClosingSignal(tail); sig != "" {
-		return proseClassifyPlan{Why: proseClassifySignal, Signal: sig, Tail: tail}, true
+		return proseClassifyPlan{Why: proseClassifySignal, Signal: sig, Tail: tail, FullText: text}, true
 	}
 	return proseClassifyPlan{}, false
 }
@@ -494,9 +494,13 @@ func proseClassifiedMatch(plan proseClassifyPlan, det *proseMatch, c proseClassi
 		return m, true
 	}
 	prompt := textutil.Clip(cleanPromptSentence(c.Ask), prosePromptMax)
+	ctxSource := plan.FullText
+	if strings.TrimSpace(ctxSource) == "" {
+		ctxSource = plan.Tail
+	}
 	m := proseMatch{
 		Prompt:         prompt,
-		Context:        proseContext(splitProseParagraphs(plan.Tail), prompt),
+		Context:        proseFullContext(ctxSource, prompt),
 		Rule:           proseRuleClassifier,
 		Shape:          c.Shape,
 		Recommendation: textutil.Clip(cleanPromptSentence(c.Recommendation), proseRecommendationMax),

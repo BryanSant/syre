@@ -163,18 +163,125 @@ export interface AskContext {
 }
 
 /**
- * A prose question's context is the end of the agent's message, which the transcript
- * already shows: collapsed. An open question has nothing else to go on, and an
- * `ask_user` context was written for this decision: open.
+ * In the Decisions dialog (`detail`), the chat transcript is not visible, so the agent's
+ * full message starts open for every shape. Inside the asking chat (`inline`), the
+ * transcript already shows it above the card, so prose confirm/choice/multi cards start
+ * collapsed while open questions and explicit `ask_user` contexts start open.
  */
-export function askContext(q: QuestionView, kind: AskKind): AskContext | null {
+export function askContext(
+  q: QuestionView,
+  kind: AskKind,
+  layout: 'detail' | 'inline' = 'inline',
+): AskContext | null {
   const context = (q.context ?? '').trim();
   const why = (q.why_now ?? '').trim();
   if (!context && !why) return null;
-  if (q.source !== 'prose') return { label: 'Context and why now', open: true };
-  const paragraphs = context.split(/\n\s*\n/).filter((p) => p.trim()).length;
-  const count = paragraphs > 1 ? ` (${paragraphs} paragraphs)` : '';
-  return { label: `the end of its message${count}`, open: kind === 'open' };
+  if (q.source !== 'prose') {
+    if (q.source === 'observed') return { label: 'Latest message', open: true };
+    return { label: 'Context and why now', open: true };
+  }
+  return { label: "agent's message", open: layout === 'detail' || kind === 'open' };
+}
+
+/** A long message split deterministically into an earlier section and its closing section. */
+export interface LongContextSplit {
+  earlier: string;
+  recent: string;
+  earlierLines: number;
+}
+
+const LONG_CONTEXT_THRESHOLD = 3500;
+const RECENT_CONTEXT_TARGET = 2500;
+const MIN_EARLIER_CHARS = 200;
+
+/**
+ * Splits a long Markdown message into an earlier section and its closing section on a
+ * heading or paragraph boundary outside fenced code blocks. Short and medium messages
+ * return null so the whole message renders immediately.
+ */
+export function splitLongContext(raw: string): LongContextSplit | null {
+  const text = raw.replaceAll('\r\n', '\n').trim();
+  if (text.length <= LONG_CONTEXT_THRESHOLD) return null;
+
+  const lines = text.split('\n');
+  // Track which lines are outside fenced code blocks and their starting character offsets.
+  const offsets: number[] = new Array<number>(lines.length);
+  const outsideFence: boolean[] = new Array<boolean>(lines.length);
+  let pos = 0;
+  let fence = '';
+  for (let i = 0; i < lines.length; i++) {
+    offsets[i] = pos;
+    const trimmed = lines[i].trimStart();
+    if (fence) {
+      outsideFence[i] = false;
+      if (trimmed.startsWith(fence)) fence = '';
+    } else if (trimmed.startsWith('```')) {
+      outsideFence[i] = false;
+      fence = '```';
+    } else if (trimmed.startsWith('~~~')) {
+      outsideFence[i] = false;
+      fence = '~~~';
+    } else {
+      outsideFence[i] = true;
+    }
+    pos += lines[i].length + 1;
+  }
+
+  const target = text.length - RECENT_CONTEXT_TARGET;
+  const minOffset = Math.max(MIN_EARLIER_CHARS, text.length - 3300);
+  const maxOffset = text.length - 1000;
+
+  let splitLine = -1;
+  // 1. Prefer a Markdown heading near the target window.
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (let i = 1; i < lines.length; i++) {
+    if (!outsideFence[i]) continue;
+    const off = offsets[i];
+    if (off < minOffset || off > maxOffset) continue;
+    if (/^#{1,6}\s+/.test(lines[i])) {
+      const dist = Math.abs(off - target);
+      if (dist < bestDist) {
+        bestDist = dist;
+        splitLine = i;
+      }
+    }
+  }
+
+  // 2. Otherwise split after a blank line (paragraph/table boundary) near the target.
+  if (splitLine < 0) {
+    bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 1; i < lines.length; i++) {
+      if (!outsideFence[i] || lines[i - 1].trim() !== '' || lines[i].trim() === '') continue;
+      const off = offsets[i];
+      if (off < minOffset || off > maxOffset) continue;
+      const dist = Math.abs(off - target);
+      if (dist < bestDist) {
+        bestDist = dist;
+        splitLine = i;
+      }
+    }
+  }
+
+  // 3. Fallback: nearest line start outside a code fence.
+  if (splitLine < 0) {
+    bestDist = Number.POSITIVE_INFINITY;
+    for (let i = 1; i < lines.length; i++) {
+      if (!outsideFence[i]) continue;
+      const off = offsets[i];
+      if (off < MIN_EARLIER_CHARS || off > maxOffset) continue;
+      const dist = Math.abs(off - target);
+      if (dist < bestDist) {
+        bestDist = dist;
+        splitLine = i;
+      }
+    }
+  }
+
+  if (splitLine <= 0) return null;
+  const earlier = lines.slice(0, splitLine).join('\n').trim();
+  const recent = lines.slice(splitLine).join('\n').trim();
+  if (earlier.length < MIN_EARLIER_CHARS || !recent) return null;
+  return { earlier, recent, earlierLines: earlier.split('\n').length };
 }
 
 /** A waiting time as a screen reader says it: "4 minutes", "1 hour 5 minutes", "2 days". */

@@ -661,3 +661,183 @@ func TestObservedAdoptReplyRunsOncePerSession(t *testing.T) {
 		t.Fatalf("adopt-reply on an answered question = %d %s (%v), want 409 with only an error", code, raw, err)
 	}
 }
+
+// A bare Notification hook ("Claude needs your permission", PendingCall == nil) must not
+// downgrade an already-open identified permission prompt; and when no PendingCall is
+// known, LastReplyTail is kept as fallback context so the card is never empty.
+func TestObservedPermissionPromptKeptOverBareHookAndFallbackContext(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	w := cs.connectAgentWorker(t, "w1", "bocabox", claudeAccount("claude", true))
+
+	call := &protocol.ObservedPendingCall{
+		Tool:    "Bash",
+		Action:  protocol.PermissionActionRun,
+		Command: "rm -rf $X/$p",
+		Summary: "Build jk and copy projects",
+		Note:    "From general-purpose subagent: Scoreboard re-run",
+	}
+	w.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
+		ExternalID:  "obs-perm-keep",
+		Agent:       "claude",
+		Account:     "claude",
+		Cwd:         "/tmp/repo",
+		Status:      protocol.ChatStatusAwaitingDecision,
+		Waiting:     "approve Bash",
+		PendingCall: call,
+		Source:      protocol.ObservedSourceTranscript,
+		Activity:    protocol.ActivityNew,
+		Title:       "Scoreboard re-run",
+	})
+	var permQ store.Question
+	waitFor(t, 3*time.Second, "permission question created", func() bool {
+		ext, err := cs.st.GetExternalTask(ctx, "w1", "obs-perm-keep")
+		if err != nil {
+			return false
+		}
+		qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{TaskID: ext.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
+		if len(qs) != 1 {
+			return false
+		}
+		permQ = qs[0]
+		return true
+	})
+	if permQ.Kind != store.QuestionKindPermission || permQ.Permission == nil || permQ.Permission.Note != call.Note {
+		t.Fatalf("permission question = %+v", permQ)
+	}
+
+	// Now a bare Notification hook arrives with PendingCall == nil and no new work:
+	// the richer permission prompt must stay open and not be downgraded.
+	w.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
+		ExternalID: "obs-perm-keep",
+		Agent:      "claude",
+		Cwd:        "/tmp/repo",
+		Status:     protocol.ChatStatusAwaitingDecision,
+		Summary:    "Claude needs your permission",
+		Source:     protocol.ObservedSourceHook,
+		Event:      "Notification",
+	})
+	time.Sleep(100 * time.Millisecond)
+	cur, err := cs.st.GetQuestion(ctx, permQ.ID)
+	if err != nil || cur.Status != store.QuestionOpen || cur.Kind != store.QuestionKindPermission {
+		t.Fatalf("bare hook downgraded permission question: %+v (err=%v)", cur, err)
+	}
+
+	// When PendingCall is nil from the start, LastReplyTail populates Context.
+	w.send(protocol.MsgExternalSession, protocol.ExternalSessionPayload{
+		ExternalID:    "obs-prompt-ctx",
+		Agent:         "claude",
+		Account:       "claude",
+		Cwd:           "/tmp/repo",
+		Status:        protocol.ChatStatusAwaitingDecision,
+		Waiting:       "Claude needs your permission",
+		LastReplyTail: "About to run the release rehearsal script on bocabox.",
+		Source:        protocol.ObservedSourceTranscript,
+		Activity:      protocol.ActivityNew,
+		Title:         "Release rehearsal",
+	})
+	var fallbackQ store.Question
+	waitFor(t, 3*time.Second, "fallback prompt question", func() bool {
+		ext, err := cs.st.GetExternalTask(ctx, "w1", "obs-prompt-ctx")
+		if err != nil {
+			return false
+		}
+		qs, _ := cs.st.ListQuestions(ctx, store.QuestionFilter{TaskID: ext.ID, Statuses: []store.QuestionStatus{store.QuestionOpen}})
+		if len(qs) != 1 {
+			return false
+		}
+		fallbackQ = qs[0]
+		return true
+	})
+	if fallbackQ.Context != "About to run the release rehearsal script on bocabox." {
+		t.Fatalf("fallback prompt Context = %q", fallbackQ.Context)
+	}
+}
+
+// Observed questions support on-demand earlier turns (GET /api/questions/{id}/turns) and
+// read-only side conversations (POST /api/questions/{id}/ask) that fork the external
+// session without adopting or closing the live CLI.
+func TestObservedQuestionEarlierTurnsAndReadOnlySideChat(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cs := newChatServer(t)
+	acct := claudeAccount("claude", true)
+	acct.Fork = true
+	acct.Approvals = []protocol.AgentApprovalMode{
+		{ID: protocol.ApprovalModePlan, Label: "Plan", Risk: 1},
+		{ID: "default", Label: "Ask", Risk: 2},
+	}
+	w := cs.connectAgentWorker(t, "w1", "bocabox", acct)
+
+	_, q := seedObservedProseQuestion(t, cs, w, "obs-side-1")
+
+	openCh := make(chan protocol.AgentChatOpen, 1)
+	stopResp := make(chan struct{})
+	defer close(stopResp)
+	go func() {
+		for {
+			select {
+			case <-stopResp:
+				return
+			case env := <-w.frames:
+				switch env.Type {
+				case protocol.MsgObservedTranscript:
+					w.sendWithID(protocol.MsgObservedTranscript, env.ID, protocol.ObservedTranscript{
+						ExternalID: "obs-side-1",
+						Available:  true,
+						Events: []protocol.AgentChatEvent{
+							{Seq: 1, Kind: protocol.EventUserMessage, Text: "Prepare v0.72.0 release notes"},
+							{Seq: 2, Kind: protocol.EventMessage, Text: "Drafted notes for v0.72.0 with the new Windows fix."},
+							{Seq: 3, Kind: protocol.EventUserMessage, Text: "Is CI green?"},
+							{Seq: 4, Kind: protocol.EventMessage, Text: "Ready to tag v0.72.0. Say go if you want me to push it?"},
+						},
+					})
+				case protocol.MsgAgentChatOpen:
+					open, _ := protocol.DecodePayload[protocol.AgentChatOpen](env)
+					select {
+					case openCh <- open:
+					default:
+					}
+					w.send(protocol.MsgAgentChatEvent, protocol.AgentChatEvent{
+						ChatID: open.ChatID, Kind: protocol.EventSessionReady, AgentSessionID: "fork-session-1",
+					})
+				}
+			}
+		}
+	}()
+
+	// 1. GET /api/questions/{id}/turns fetches preceding turns from the observed transcript.
+	code, raw := cs.api(t, http.MethodGet, "/api/questions/"+q.ID+"/turns", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /turns: %d %s", code, raw)
+	}
+	var turns question.ContextTurns
+	if err := json.Unmarshal(raw, &turns, protocol.JSONOptions); err != nil {
+		t.Fatalf("decode turns: %v", err)
+	}
+	if !turns.Available || len(turns.Turns) != 3 || turns.Turns[1].Text != "Drafted notes for v0.72.0 with the new Windows fix." {
+		t.Fatalf("turns = %+v", turns)
+	}
+
+	// 2. POST /api/questions/{id}/ask opens a read-only fork of the observed session without adopting it.
+	code, raw = cs.api(t, http.MethodPost, "/api/questions/"+q.ID+"/ask", map[string]any{
+		"text": "What commit does v0.72.0 point at?",
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST /ask on observed question: %d %s", code, raw)
+	}
+	select {
+	case open := <-openCh:
+		if open.ForkFrom != "obs-side-1" || open.ApprovalMode != protocol.ApprovalModePlan {
+			t.Fatalf("observed side-chat open = %+v, want ForkFrom=obs-side-1 ApprovalMode=plan", open)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for MsgAgentChatOpen for observed side chat")
+	}
+	// The observed question itself remains open and unadopted.
+	cur, err := cs.st.GetQuestion(ctx, q.ID)
+	if err != nil || !cur.Pending() || cur.ChatID != "" || cur.Thread == nil || cur.Thread.Answerer != store.AnswererFork {
+		t.Fatalf("observed question after side chat = %+v (err=%v)", cur, err)
+	}
+}

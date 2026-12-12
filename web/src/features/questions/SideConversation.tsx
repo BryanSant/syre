@@ -91,9 +91,18 @@ export function SideConversation(props: SideConversationProps) {
     send();
   };
 
+  const canAnswerHere = createMemo(() => !props.question.observed || !!props.question.adopt_eligible);
+
   const useDraft = () => {
     const d = draft();
-    if (!d) return;
+    if (!d || !canAnswerHere()) return;
+    if (props.question.observed) {
+      void app.questions.adoptReply(props.question, {
+        optionId: d.option_id,
+        text: d.text,
+      });
+      return;
+    }
     void app.questions.answer(
       props.question,
       d.option_id ? { option_id: d.option_id, text: d.text } : { text: d.text },
@@ -101,6 +110,11 @@ export function SideConversation(props: SideConversationProps) {
   };
 
   const choose = (o: QuestionOption) => {
+    if (!canAnswerHere()) return;
+    if (props.question.observed) {
+      void app.questions.adoptReply(props.question, { optionId: o.id });
+      return;
+    }
     void app.questions.answer(props.question, { option_id: o.id });
   };
 
@@ -190,15 +204,17 @@ export function SideConversation(props: SideConversationProps) {
               Suggested answer
             </div>
             <div class="fs-12.5 text-[var(--sy-text)]">{draftText()}</div>
-            <button
-              type="button"
-              class="sy-btn sy-btn-sm sy-btn-primary"
-              data-testid="thread-use-draft"
-              disabled={app.questions.busy.has(props.question.id)}
-              onClick={useDraft}
-            >
-              Use this answer
-            </button>
+            <Show when={canAnswerHere()}>
+              <button
+                type="button"
+                class="sy-btn sy-btn-sm sy-btn-primary"
+                data-testid="thread-use-draft"
+                disabled={app.questions.busy.has(props.question.id)}
+                onClick={useDraft}
+              >
+                {props.question.observed ? 'Adopt and use this answer' : 'Use this answer'}
+              </button>
+            </Show>
           </div>
         </Show>
 
@@ -257,40 +273,42 @@ export function SideConversation(props: SideConversationProps) {
           </button>
         </form>
 
-        {/* The original options stay pinned and answerable. */}
-        <section
-          class="shrink-0 border-t border-[var(--sy-hairline)] px-3 pt-2 pb-3 space-y-1.5"
-          aria-label="Original options"
-          data-testid="thread-pinned-options"
-        >
-          <div class="fs-10 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
-            Original options
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            <For each={props.question.options ?? []}>
-              {(o) => (
-                <button
-                  type="button"
-                  class={[
-                    'sy-btn sy-btn-sm',
-                    {
-                      'sy-btn-soft': !o.recommended,
-                      'bg-[var(--sy-green-soft)]': !!o.recommended,
-                    },
-                  ]}
-                  data-testid={`thread-option-${o.id}`}
-                  disabled={app.questions.busy.has(props.question.id)}
-                  onClick={() => choose(o)}
-                >
-                  {o.label}
-                  <Show when={o.recommended}>
-                    <span class="fs-10 text-[var(--sy-green)]">Recommended</span>
-                  </Show>
-                </button>
-              )}
-            </For>
-          </div>
-        </section>
+        {/* The original options stay pinned and answerable when Syre can answer or adopt. */}
+        <Show when={canAnswerHere() && (props.question.options?.length ?? 0) > 0}>
+          <section
+            class="shrink-0 border-t border-[var(--sy-hairline)] px-3 pt-2 pb-3 space-y-1.5"
+            aria-label="Original options"
+            data-testid="thread-pinned-options"
+          >
+            <div class="fs-10 font-semibold uppercase tracking-wider text-[var(--sy-text-muted)]">
+              Original options
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <For each={props.question.options ?? []}>
+                {(o) => (
+                  <button
+                    type="button"
+                    class={[
+                      'sy-btn sy-btn-sm',
+                      {
+                        'sy-btn-soft': !o.recommended,
+                        'bg-[var(--sy-green-soft)]': !!o.recommended,
+                      },
+                    ]}
+                    data-testid={`thread-option-${o.id}`}
+                    disabled={app.questions.busy.has(props.question.id)}
+                    onClick={() => choose(o)}
+                  >
+                    {o.label}
+                    <Show when={o.recommended}>
+                      <span class="fs-10 text-[var(--sy-green)]">Recommended</span>
+                    </Show>
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
       </Show>
     </div>
   );

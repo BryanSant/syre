@@ -118,6 +118,10 @@ func (*recordingObserved) AdoptForReply(context.Context, string, bool) (Observed
 	return ObservedAdoptResult{}, 0, errors.New("not in this test")
 }
 
+func (*recordingObserved) Transcript(context.Context, string) (protocol.ObservedTranscript, error) {
+	return protocol.ObservedTranscript{}, nil
+}
+
 // recordingActivity keeps the last activity set.
 type recordingActivity struct {
 	mu   sync.Mutex

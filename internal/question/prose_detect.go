@@ -270,7 +270,10 @@ func (c proseCandidate) ask() proseSentence { return c.sents[c.at] }
 
 // detectProseQuestion inspects the scrubbed closing tail of an assistant's final message
 // and reports whether it appears to be asking the user for a decision, answer, or
-// confirmation, and in what shape.
+// confirmation, and in what shape. The detection window stays tight on the closing tail
+// so earlier rhetorical questions don't trigger, while the stored Context keeps the full
+// final assistant message (tables, code blocks, links intact) so the user has everything
+// needed to decide.
 func detectProseQuestion(text string) (proseMatch, bool) {
 	c, ok := findProseCandidate(text)
 	if !ok {
@@ -278,7 +281,7 @@ func detectProseQuestion(text string) (proseMatch, bool) {
 	}
 	// The one place a candidate gets its shape, prompt, recommendation and options: a
 	// classifier that refines the deterministic reading replaces this call.
-	return shapeProseCandidate(c), true
+	return shapeProseCandidate(c, text), true
 }
 
 // findProseCandidate applies the rules to the closing tail of text.
@@ -389,11 +392,12 @@ func findProseCandidate(text string) (proseCandidate, bool) {
 }
 
 // shapeProseCandidate is the deterministic reading of a candidate: its prompt, the kind
-// of answer it wants, and what a confirm agrees to or a choice chooses from.
-func shapeProseCandidate(c proseCandidate) proseMatch {
+// of answer it wants, and what a confirm agrees to or a choice chooses from. fullText
+// is the agent's full final message, preserved verbatim (Markdown intact) as Context.
+func shapeProseCandidate(c proseCandidate, fullText string) proseMatch {
 	prompt := textutil.Clip(cleanPromptSentence(c.ask().raw), prosePromptMax)
 	m := proseMatch{
-		Prompt: prompt, Context: proseContext(c.tail, prompt), Rule: c.rule, Shape: ProseShapeOpen,
+		Prompt: prompt, Context: proseFullContext(fullText, prompt), Rule: c.rule, Shape: ProseShapeOpen,
 		Ask: c.ask().raw, Tail: proseTailText(c.tail), Source: ProseSourceDeterministic,
 	}
 	switch opts := proseChoiceOptions(c); {
@@ -1056,16 +1060,23 @@ func proseTailText(tail []prosePara) string {
 	return strings.TrimSpace(strings.Join(parts, "\n\n"))
 }
 
-// proseContext builds Context from the closing tail when it adds information beyond the
-// single extracted prompt sentence (e.g. option bullets or a trailing recommendation).
-func proseContext(tail []prosePara, prompt string) string {
-	full := proseTailText(tail)
+// proseMaxContextRunes caps the verbatim final assistant message kept on a question.
+const proseMaxContextRunes = 16000
+
+// proseFullContext keeps the agent's full final assistant message (Markdown tables, code
+// blocks, quotes and links intact) when it adds information beyond the single extracted
+// prompt sentence, capped from the start on a line boundary.
+func proseFullContext(fullText, prompt string) string {
+	full := strings.TrimSpace(strings.ReplaceAll(fullText, "\r\n", "\n"))
 	if full == "" || textutil.Clip(cleanPromptSentence(full), prosePromptMax) == textutil.Clip(prompt, prosePromptMax) {
 		return ""
 	}
-	const maxContextRunes = 1200
-	if r := []rune(full); len(r) > maxContextRunes {
-		return "…" + strings.TrimSpace(string(r[len(r)-maxContextRunes+1:]))
+	if r := []rune(full); len(r) > proseMaxContextRunes {
+		tail := string(r[len(r)-proseMaxContextRunes:])
+		if nl := strings.IndexByte(tail, '\n'); nl >= 0 && nl < len(tail)-1 {
+			tail = tail[nl+1:]
+		}
+		return "…\n" + strings.TrimSpace(tail)
 	}
 	return full
 }

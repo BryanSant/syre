@@ -23,8 +23,9 @@ const (
 	observedPromptPrefix = "obs:"
 )
 
-// ErrObservedNeedsAdopt is returned when a caller tries to directly answer, delegate,
-// or start a side conversation on a question attached to an unadopted observed session.
+// ErrObservedNeedsAdopt is returned when a caller tries to directly answer or delegate
+// a question attached to an unadopted observed session. (Side conversations run read-only
+// without adopting.)
 var ErrObservedNeedsAdopt = errors.New("observed sessions must be adopted before replying from Syre")
 
 // ErrAdoptInProgress is returned by AdoptAndReply while another call is adopting the
@@ -241,11 +242,14 @@ func (s *Service) SyncObservedIdle(ctx context.Context, t store.Task, account, r
 // approve, when the session's machine identified it (nil otherwise): with one that can
 // be told from other calls (observedPermission) the question is a permission with Allow
 // and Deny, showing the call as a managed chat's permission prompt does; without, it is
-// a free-text question. newPrompt says the report follows new work in the session (it
-// was running, or the report carries new activity): without it the report repeats the
-// prompt the session already showed, so one the user dismissed is not raised again.
+// a free-text question carrying replyContext (the session's latest assistant message,
+// when available) so the card is never an empty shell. newPrompt says the report follows
+// new work in the session (it was running, or the report carries new activity): without
+// it the report repeats the prompt the session already showed, so one the user dismissed
+// is not raised again, and a bare hook notification never downgrades an already-open
+// identified permission prompt.
 // Returns (question, true) when a pending question exists for this prompt.
-func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account, prompt string, call *protocol.ObservedPendingCall, newPrompt bool) (store.Question, bool) {
+func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account, prompt string, call *protocol.ObservedPendingCall, replyContext string, newPrompt bool) (store.Question, bool) {
 	if s == nil || s.store == nil || t.ID == "" || t.Origin != protocol.TaskOriginExternal {
 		return store.Question{}, false
 	}
@@ -273,6 +277,12 @@ func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account,
 	for _, e := range existing {
 		if e.Source == store.QuestionSourceObserved {
 			if e.ElicitationID == key && e.Pending() {
+				s.mu.Unlock()
+				return e, true
+			}
+			// A bare Notification hook ("Claude needs your permission", perm == nil) must
+			// not clobber an open permission prompt that already carries the tool call.
+			if e.Pending() && e.Kind == store.QuestionKindPermission && perm == nil && !newPrompt {
 				s.mu.Unlock()
 				return e, true
 			}
@@ -309,6 +319,8 @@ func (s *Service) SyncObservedPrompt(ctx context.Context, t store.Task, account,
 	if perm != nil {
 		q.Kind, q.Permission, q.Options = store.QuestionKindPermission, perm, observedPermissionOptions()
 		q.Prompt = textutil.Clip(textutil.FirstNonBlank(protocol.PermissionHeadline(call.Permission()), prompt), 240)
+	} else if replyContext != "" {
+		q.Context = proseFullContext(protocol.ObservedReplyTail(replyContext), prompt)
 	}
 	q.Refs = s.Refs(ctx, q.Prompt, q.Context)
 	q.GroupKey = questionGroupKey(q, store.ChatSession{})
@@ -562,6 +574,14 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 		return AdoptReplyResult{}, http.StatusInternalServerError, err
 	}
 
+	// If the user discussed this observed question in a side conversation before adopting,
+	// summarize it into the delivered answer and discard the read-only side chat.
+	if q.Thread != nil && !q.Thread.Discarded && s.threadHasUserMessages(ctx, q.ID) {
+		qCopy := q
+		qCopy.Answer = answer
+		answer.Summary = s.threadSummary(ctx, qCopy)
+	}
+
 	s.mu.Lock()
 	cur, err := s.store.GetQuestion(ctx, id)
 	if err == nil {
@@ -607,6 +627,7 @@ func (s *Service) AdoptAndReply(ctx context.Context, id string, in AdoptReplyInp
 		s.broadcastQuestion(ctx, o)
 		s.discardThread(ctx, o.ID)
 	}
+	s.discardThread(ctx, cur.ID)
 	s.broadcastQuestion(ctx, cur)
 	s.timeline.Record(ctx, store.FleetEvent{
 		Kind:     store.EventKindQuestion,

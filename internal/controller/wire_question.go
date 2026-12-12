@@ -196,6 +196,10 @@ func (o questionObserved) AdoptForReply(ctx context.Context, taskID string, forc
 	}, code, err
 }
 
+func (o questionObserved) Transcript(ctx context.Context, taskID string) (protocol.ObservedTranscript, error) {
+	return o.h.observed.Transcript(ctx, taskID)
+}
+
 // questionAudit is the audit log of the question routes (the worker named per event).
 type questionAudit struct{ h *Hub }
 

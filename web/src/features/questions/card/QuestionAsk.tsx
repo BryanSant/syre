@@ -1,11 +1,12 @@
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
-import type { QuestionRef } from '../../../core/models/question.models';
+import type { QuestionContextTurns, QuestionRef } from '../../../core/models/question.models';
+import { useApp } from '../../../core/app-context';
 import { DisclosureButton } from '../../../shared/disclosure/Disclosure';
 import { Icon } from '../../../shared/Icon';
 import { MarkdownView } from '../../../shared/MarkdownView';
 import { Collapse } from '../../../shared/motion/Collapse';
 import { safeHttpUrl } from '../../../shared/safe-url';
-import { agentName } from '../question-shape';
+import { agentName, splitLongContext } from '../question-shape';
 import { PermissionDetail } from './PermissionDetail';
 import type { QuestionCardState } from './question-card-state';
 
@@ -37,6 +38,7 @@ interface QuestionAskProps {
  * only the end of the agent's message), and the references as cards.
  */
 export function QuestionAsk(props: QuestionAskProps) {
+  const app = useApp();
   const q = () => props.card.question();
   const waiting = createMemo(() => q().blocks ?? []);
   const highImpact = createMemo(() => (q().impact ?? '').trim().toLowerCase() === 'high');
@@ -46,17 +48,62 @@ export function QuestionAsk(props: QuestionAskProps) {
   const refs = createMemo(() => q().refs ?? []);
   const [openRef, setOpenRef] = createSignal('');
 
-  // The context starts as its kind says (question-shape's askContext) and follows the
-  // user's toggle after; a card reused for another question starts over.
+  // The context starts as its kind and layout say (question-shape's askContext) and follows
+  // the user's toggle after; a card reused for another question starts over.
   const [toggled, setToggled] = createSignal<{ id: string; open: boolean } | null>(null);
   const contextOpen = createMemo(() => {
     const t = toggled();
     return t && t.id === q().id ? t.open : !!props.card.context()?.open;
   });
+
+  // For long messages (> 3.5K chars), show the closing section first and let the user
+  // expand the earlier part of the message in place.
+  const [fullExpandedFor, setFullExpandedFor] = createSignal('');
+  const contextSplit = createMemo(() => {
+    const text = q().context ?? '';
+    return text ? splitLongContext(text) : null;
+  });
+  const showFullContext = createMemo(() => !contextSplit() || fullExpandedFor() === q().id);
+
+  // On-demand preceding conversation turns for multi-turn back-references in the Decisions dialog.
+  const [turnsOpenFor, setTurnsOpenFor] = createSignal('');
+  const [turnsLoading, setTurnsLoading] = createSignal(false);
+  const [turnsCache, setTurnsCache] = createSignal<{ id: string; data: QuestionContextTurns } | null>(null);
+  const turnsOpen = createMemo(() => turnsOpenFor() === q().id);
+  const turnsData = createMemo(() => {
+    const c = turnsCache();
+    return c && c.id === q().id ? c.data : null;
+  });
+  const canLoadTurns = createMemo(() => props.card.detail() && !!(q().chat_id || q().task_id));
+
+  const toggleTurns = () => {
+    const id = q().id;
+    if (turnsOpen()) {
+      setTurnsOpenFor('');
+      return;
+    }
+    setTurnsOpenFor(id);
+    if (turnsData() || turnsLoading()) return;
+    setTurnsLoading(true);
+    void app.api
+      .getQuestionTurns(id)
+      .then((data) => {
+        if (q().id === id) setTurnsCache({ id, data });
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : 'Could not load earlier turns';
+        if (q().id === id) setTurnsCache({ id, data: { available: false, reason: msg } });
+      })
+      .finally(() => {
+        if (q().id === id) setTurnsLoading(false);
+      });
+  };
+
   createEffect(
     () => q().id,
     () => {
       setOpenRef('');
+      setTurnsLoading(false);
     },
   );
 
@@ -104,6 +151,55 @@ export function QuestionAsk(props: QuestionAskProps) {
         )}
       </Show>
 
+      <Show when={canLoadTurns()}>
+        <div class="min-w-0">
+          <DisclosureButton
+            class="sy-q-quiet"
+            expanded={turnsOpen()}
+            data-testid="question-earlier-turns-toggle"
+            onClick={toggleTurns}
+          >
+            {turnsOpen() ? 'Hide earlier turns' : 'Show earlier turns'}
+          </DisclosureButton>
+          <Collapse when={turnsOpen()}>
+            <section class="sy-q-earlier-turns mt-1.5 space-y-2.5" data-testid="question-earlier-turns">
+              <Show when={turnsLoading()}>
+                <div class="flex items-center gap-2 fs-12 text-[var(--sy-text-muted)]">
+                  <span class="sy-spinner" style={{ width: '10px', height: '10px' }} />
+                  Loading earlier turns…
+                </div>
+              </Show>
+              <Show when={!turnsLoading() && turnsData()}>
+                {(data) => (
+                  <Show
+                    when={data().available && (data().turns?.length ?? 0) > 0}
+                    fallback={
+                      <p class="m-0 fs-12 text-[var(--sy-text-muted)]" data-testid="question-earlier-turns-empty">
+                        {data().reason || 'No earlier turns in this session.'}
+                      </p>
+                    }
+                  >
+                    <Show when={data().truncated}>
+                      <p class="m-0 fs-11 text-[var(--sy-text-muted)]">Showing the most recent earlier turns</p>
+                    </Show>
+                    <For each={data().turns ?? []} keyed={false}>
+                      {(turn) => (
+                        <div class="sy-q-turn" data-role={turn().role} data-testid="question-earlier-turn">
+                          <div class="sy-q-label">
+                            {turn().role === 'user' ? 'You' : agentName(q())}
+                          </div>
+                          <MarkdownView content={turn().text} />
+                        </div>
+                      )}
+                    </For>
+                  </Show>
+                )}
+              </Show>
+            </section>
+          </Collapse>
+        </div>
+      </Show>
+
       <Show when={props.card.context()}>
         {(ctx) => (
           <div class="min-w-0">
@@ -117,7 +213,25 @@ export function QuestionAsk(props: QuestionAskProps) {
             </DisclosureButton>
             <Collapse when={contextOpen()}>
               <section class="sy-q-context mt-1.5 space-y-2" data-testid="question-context">
-                <Show when={q().context}>{(text) => <MarkdownView content={text()} />}</Show>
+                <Show when={contextSplit()}>
+                  {(split) => (
+                    <button
+                      type="button"
+                      class="sy-q-quiet sy-q-expand-earlier"
+                      data-testid="question-context-expand-earlier"
+                      onClick={() => setFullExpandedFor((cur) => (cur === q().id ? '' : q().id))}
+                    >
+                      {showFullContext()
+                        ? 'Collapse earlier part of message'
+                        : `Show earlier in this message (${split().earlierLines} lines)`}
+                    </button>
+                  )}
+                </Show>
+                <Show when={q().context}>
+                  {(text) => (
+                    <MarkdownView content={showFullContext() ? text() : (contextSplit()?.recent ?? text())} />
+                  )}
+                </Show>
                 <Show when={q().why_now}>
                   {(why) => (
                     <div class="flex gap-1.5">

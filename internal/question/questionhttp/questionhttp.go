@@ -2,6 +2,7 @@
 //
 //	GET  /api/questions?status=open|all&chat_id=   the fleet-wide queue (sorted)
 //	GET  /api/questions/{id}                       one question with its side conversation
+//	GET  /api/questions/{id}/turns                 recent preceding turns of the asking session
 //	POST /api/questions/{id}/answer   {option_id?, option_ids?, text?}  option_ids for a question that takes several
 //	POST /api/questions/{id}/revert   {option_id?, text?}  revert checkout to decision checkpoint & re-run
 //	POST /api/questions/{id}/ask      {text}        "Discuss in a side chat" (side conversation)
@@ -57,6 +58,7 @@ var routes = []hubapi.Route{
 	{Pattern: "GET /api/questions/settings", Access: hubapi.Person},
 	{Pattern: "PUT /api/questions/settings", Access: hubapi.Person},
 	{Pattern: "GET /api/questions/{id}", Access: hubapi.Person},
+	{Pattern: "GET /api/questions/{id}/turns", Access: hubapi.Person},
 	{Pattern: "POST /api/questions/{id}/answer", Access: hubapi.Person},
 	{Pattern: "POST /api/questions/{id}/revert", Access: hubapi.Person},
 	{Pattern: "POST /api/questions/{id}/ask", Access: hubapi.Person},
@@ -75,7 +77,7 @@ func New(svc *question.Service, refs ids.Resolver, a Audit) *Handler {
 	h := &Handler{svc: svc, refs: refs, audit: a, mux: http.NewServeMux()}
 	for i, fn := range []http.HandlerFunc{
 		h.list, h.decisions, h.metrics, h.getSettings, h.putSettings,
-		hubapi.ByRef(h.refs, ids.Question, h.get), hubapi.ByRef(h.refs, ids.Question, h.answer), hubapi.ByRef(h.refs, ids.Question, h.revert), hubapi.ByRef(h.refs, ids.Question, h.askAbout), hubapi.ByRef(h.refs, ids.Question, h.delegate),
+		hubapi.ByRef(h.refs, ids.Question, h.get), hubapi.ByRef(h.refs, ids.Question, h.turns), hubapi.ByRef(h.refs, ids.Question, h.answer), hubapi.ByRef(h.refs, ids.Question, h.revert), hubapi.ByRef(h.refs, ids.Question, h.askAbout), hubapi.ByRef(h.refs, ids.Question, h.delegate),
 		hubapi.ByRef(h.refs, ids.Question, h.accept), hubapi.ByRef(h.refs, ids.Question, h.hold), hubapi.ByRef(h.refs, ids.Question, h.resume), hubapi.ByRef(h.refs, ids.Question, h.snooze), hubapi.ByRef(h.refs, ids.Question, h.dismiss), hubapi.ByRef(h.refs, ids.Question, h.adoptReply),
 	} {
 		h.mux.HandleFunc(routes[i].Pattern, fn)
@@ -122,6 +124,19 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hubapi.WriteJSON(w, http.StatusOK, h.svc.View(r.Context(), h.svc.NewViewContext(), q, true))
+}
+
+func (h *Handler) turns(w http.ResponseWriter, r *http.Request) {
+	limit := 0
+	if n, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit"))); err == nil && n > 0 {
+		limit = n
+	}
+	res, err := h.svc.EarlierTurns(r.Context(), r.PathValue("id"), limit)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	hubapi.WriteJSON(w, http.StatusOK, res)
 }
 
 // writeError answers a failed question action: 404 for an unknown question, 409 for one

@@ -4,8 +4,8 @@
 .sy-decisions {
   display: flex;
   flex-direction: column;
-  width: min(1180px, 95vw);
-  height: min(740px, 92vh);
+  width: min(1240px, 95vw);
+  height: min(840px, 92vh);
   max-height: none;
   overflow: hidden;
   border-radius: var(--sy-radius-xl);

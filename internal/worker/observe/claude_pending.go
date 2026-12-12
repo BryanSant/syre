@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/BryanSant/syre/internal/protocol"
+	"github.com/BryanSant/syre/internal/textutil"
 	"github.com/BryanSant/syre/internal/worker/chat"
 )
 
@@ -20,12 +22,14 @@ const claudePendingTailMax = 8 << 20
 const claudeApprovePrefix = "approve "
 
 // claudePendingRead is the pending call read for one waiting transcript, and what it was
-// read from: the same file and prompt give the same answer without another read.
+// read from: the same file, sub-agent transcripts and prompt give the same answer without
+// another read.
 type claudePendingRead struct {
-	size    int64
-	mod     time.Time
-	waiting string
-	call    *protocol.ObservedPendingCall
+	size       int64
+	mod        time.Time
+	subVersion int64
+	waiting    string
+	call       *protocol.ObservedPendingCall
 }
 
 // pendingCall is the tool call live session s's permission prompt asks about (nil when
@@ -36,17 +40,40 @@ func (c *ClaudeSource) pendingCall(s Session, now map[string]claudePendingRead) 
 	if !ok || s.Status != protocol.ChatStatusAwaitingDecision || s.Path == "" || strings.TrimSpace(tool) == "" {
 		return nil
 	}
+	subVer := claudeSubagentPendingVersion(s.Path)
 	c.mu.Lock()
 	prev, had := c.pending[s.Path]
 	c.mu.Unlock()
-	if !had || prev.size != s.Size || !prev.mod.Equal(s.ModTime) || prev.waiting != s.Waiting {
-		prev = claudePendingRead{size: s.Size, mod: s.ModTime, waiting: s.Waiting}
+	if !had || prev.size != s.Size || !prev.mod.Equal(s.ModTime) || prev.subVersion != subVer || prev.waiting != s.Waiting {
+		prev = claudePendingRead{size: s.Size, mod: s.ModTime, subVersion: subVer, waiting: s.Waiting}
 		if tail, whole, err := readTail(s.Path, claudePendingTailMax); err == nil {
-			prev.call = claudePendingCall(tail, whole, tool)
+			prev.call = claudePendingCallForSession(s.Path, tail, whole, tool)
 		}
 	}
 	now[s.Path] = prev
 	return prev.call
+}
+
+// claudeSubagentPendingVersion combines the file versions of unfinished sub-agent
+// transcripts under sessionPath so pendingCall re-reads when a sub-agent writes a new
+// tool_use even while the parent transcript is unchanged.
+func claudeSubagentPendingVersion(sessionPath string) int64 {
+	if sessionPath == "" {
+		return 0
+	}
+	files, _ := filepath.Glob(filepath.Join(claudeSubagentsDir(sessionPath), "agent-*.jsonl"))
+	var ver int64
+	for _, tr := range files {
+		if readClaudeSubagentMeta(tr).Finished {
+			continue
+		}
+		info, err := os.Stat(tr)
+		if err != nil {
+			continue
+		}
+		ver ^= fileVersion(info)
+	}
+	return ver
 }
 
 // readTail reads the last limit bytes of path from the start of a line; whole says they
@@ -77,30 +104,23 @@ func readTail(path string, limit int64) (tail []byte, whole bool, err error) {
 	return buf[i+1:], false, nil
 }
 
-// claudePendingCall finds, in the transcript records lines (the whole file when whole,
-// else its end), the tool call a permission prompt for tool asks about. claude writes an
-// assistant message's tool_use to the transcript before it asks, and the call's
-// tool_result only once the call ran or was refused, so the call asked about is one of
-// the turn's calls with no result yet. It is told with certainty only when:
-//
-//   - the turn's start is in lines (a typed prompt, an interruption or a turn's end
-//     before the call, or the file's start): a call from before the cut is not missed;
-//   - exactly one call of the turn with no result is a call of tool;
-//   - no Agent (Task) call of the turn is still running: a sub-agent's prompt shows as
-//     the session's, and its call is in the sub-agent's own transcript.
-//
-// Anything else gives nil.
-func claudePendingCall(lines []byte, whole bool, tool string) *protocol.ObservedPendingCall {
-	type openCall struct {
-		id, name string
-		input    []byte
-	}
-	var open []openCall
-	turnSeen := whole
+type claudeOpenCall struct {
+	id, name string
+	input    []byte
+	note     string
+}
+
+// claudeOpenToolCalls scans transcript records lines (the whole file when whole, else
+// its end) and returns the tool_use calls of the latest turn that have no tool_result
+// yet, along with whether the turn's start was seen inside lines. includeSidechain is
+// false for a parent transcript and true for a sub-agent transcript (whose records are
+// all marked isSidechain).
+func claudeOpenToolCalls(lines []byte, whole, includeSidechain bool) (open []claudeOpenCall, turnSeen bool) {
+	turnSeen = whole
 	newTurn := func() { open, turnSeen = open[:0], true }
 	for line := range bytes.Lines(lines) {
 		var r claudeRecord
-		if unmarshal(line, &r) != nil || r.IsSidechain {
+		if unmarshal(line, &r) != nil || (!includeSidechain && r.IsSidechain) {
 			continue
 		}
 		switch r.Type {
@@ -145,31 +165,122 @@ func claudePendingCall(lines []byte, whole bool, tool string) *protocol.Observed
 			}
 			for _, b := range m.blocks() {
 				if b.Type == "tool_use" && b.ID != "" {
-					open = append(open, openCall{id: b.ID, name: b.Name, input: b.Input})
+					open = append(open, claudeOpenCall{id: b.ID, name: b.Name, input: b.Input})
 				}
 			}
 		}
 	}
+	return open, turnSeen
+}
+
+// claudePendingCall finds, in the transcript records lines (the whole file when whole,
+// else its end), the tool call a permission prompt for tool asks about. claude writes an
+// assistant message's tool_use to the transcript before it asks, and the call's
+// tool_result only once the call ran or was refused, so the call asked about is one of
+// the turn's calls with no result yet. It is told with certainty only when:
+//
+//   - the turn's start is in lines (a typed prompt, an interruption or a turn's end
+//     before the call, or the file's start): a call from before the cut is not missed;
+//   - exactly one call of the turn with no result is a call of tool;
+//   - no Agent (Task) call of the turn is still running (claudePendingCallForSession
+//     also inspects unfinished sub-agent transcripts when sessionPath is given).
+//
+// Anything else gives nil.
+func claudePendingCall(lines []byte, whole bool, tool string) *protocol.ObservedPendingCall {
+	return claudePendingCallForSession("", lines, whole, tool)
+}
+
+// claudePendingCallForSession finds the pending tool call for tool across the parent
+// transcript (lines) and, when sessionPath is non-empty, any unfinished sub-agent
+// transcripts under <session>/subagents/agent-*.jsonl (including background sub-agents
+// whose parent Agent call has already returned). Only an unambiguous single match across
+// the parent and all unfinished sub-agents is returned; sub-agent calls carry provenance
+// in ObservedPendingCall.Note.
+func claudePendingCallForSession(sessionPath string, lines []byte, whole bool, tool string) *protocol.ObservedPendingCall {
+	open, turnSeen := claudeOpenToolCalls(lines, whole, false)
 	if !turnSeen {
 		return nil
 	}
-	var match *openCall
-	for i := range open {
-		switch o := &open[i]; {
-		case o.name == "Agent" || o.name == "Task":
-			return nil
-		case o.name == tool && match != nil:
-			return nil
-		case o.name == tool:
-			match = o
+	hasOpenAgent := false
+	var matches []claudeOpenCall
+	for _, o := range open {
+		switch o.name {
+		case "Agent", "Task":
+			hasOpenAgent = true
+		case tool:
+			matches = append(matches, o)
 		}
 	}
-	if match == nil {
+	subFiles := claudeUnfinishedSubagents(sessionPath)
+	if hasOpenAgent && len(subFiles) == 0 {
+		// An Agent/Task call is open in the parent, but no sub-agent transcript is
+		// available to check: do not guess that a parent call is the one prompting.
 		return nil
 	}
+	for _, tr := range subFiles {
+		subTail, subWhole, err := readTail(tr, claudePendingTailMax)
+		if err != nil {
+			continue
+		}
+		subOpen, subTurnSeen := claudeOpenToolCalls(subTail, subWhole, true)
+		if !subTurnSeen {
+			continue
+		}
+		note := claudeSubagentNote(readClaudeSubagentMeta(tr))
+		for _, o := range subOpen {
+			if o.name == tool {
+				o.note = note
+				matches = append(matches, o)
+			}
+		}
+	}
+	if len(matches) != 1 {
+		return nil
+	}
+	match := matches[0]
 	tc := chat.ClaudeToolCall(match.id, match.name, match.input)
 	// The whole input, not the cut one a transcript shows: the command is carried whole
 	// or not at all.
 	tc.Input = chat.Redact(string(match.input))
-	return protocol.ObservedPendingCallOf(tc, "")
+	call := protocol.ObservedPendingCallOf(tc, "")
+	if call != nil && match.note != "" {
+		if call.Note == "" {
+			call.Note = match.note
+		} else {
+			call.Note = match.note + " · " + call.Note
+		}
+	}
+	return call
+}
+
+// claudeUnfinishedSubagents returns the transcript paths of unfinished sub-agents for
+// sessionPath (nil when sessionPath is empty or has no subagents directory).
+func claudeUnfinishedSubagents(sessionPath string) []string {
+	if sessionPath == "" {
+		return nil
+	}
+	files, _ := filepath.Glob(filepath.Join(claudeSubagentsDir(sessionPath), "agent-*.jsonl"))
+	var out []string
+	for _, tr := range files {
+		if !readClaudeSubagentMeta(tr).Finished {
+			out = append(out, tr)
+		}
+	}
+	return out
+}
+
+// claudeSubagentNote describes the sub-agent that requested a permission prompt.
+func claudeSubagentNote(meta claudeSubagentMeta) string {
+	desc := textutil.Clip(textutil.FirstLine(strings.TrimSpace(meta.Description)), 80)
+	kind := strings.TrimSpace(meta.AgentType)
+	switch {
+	case desc != "" && kind != "":
+		return "From " + kind + " subagent: " + desc
+	case desc != "":
+		return "From subagent: " + desc
+	case kind != "":
+		return "From " + kind + " subagent"
+	default:
+		return "From subagent"
+	}
 }

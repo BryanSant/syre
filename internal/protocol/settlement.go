@@ -11,8 +11,9 @@ import (
 const MaxSettlementRunes = 600
 
 // MaxObservedReplyTailRunes caps ExternalSessionPayload.LastReplyTail (the raw closing
-// tail of an observed session's latest assistant reply, used for prose-question detection).
-const MaxObservedReplyTailRunes = 2400
+// tail of an observed session's latest assistant reply, used for prose-question detection
+// and shown as decision context in the Decisions dialog).
+const MaxObservedReplyTailRunes = 16000
 
 // ObservedReplyTail is the closing tail of an observed session's reply as
 // ExternalSessionPayload.LastReplyTail carries it: trimmed, and its last

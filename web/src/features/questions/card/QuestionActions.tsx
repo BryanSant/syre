@@ -32,7 +32,7 @@ export function DiscussButton(props: { card: QuestionCardState; keys: boolean; c
   const off = () => !props.card.discussable();
   const why = () =>
     props.card.observed() && props.card.pending()
-      ? 'A side chat needs a session Syre runs: answer here to adopt it first'
+      ? 'A read-only copy of the agent answers without touching your terminal session'
       : props.compact
         ? 'Discuss in a side chat: a copy of the agent answers, its session is not touched'
         : 'A copy of the agent answers; its session is not touched';

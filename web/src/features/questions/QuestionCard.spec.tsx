@@ -116,8 +116,8 @@ describe('QuestionCard (observed external sessions)', () => {
     expect(screen.getByTestId('question-reply-input')).toBeInTheDocument();
     expect(screen.getByTestId('question-reply-send')).toHaveTextContent('Adopt and reply');
     expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Not waiting on me');
-    // A side chat and the orchestrator need a session Syre runs.
-    expect(screen.getByTestId('question-discuss')).toBeDisabled();
+    // A read-only side chat works on observed sessions without adopting; orchestrator delegation still needs adoption.
+    expect(screen.getByTestId('question-discuss')).not.toBeDisabled();
     expect(screen.queryByTestId('question-delegate')).not.toBeInTheDocument();
 
     t.done();
@@ -278,8 +278,8 @@ describe('QuestionCard (observed external sessions)', () => {
     expect(allow).toHaveAttribute('data-primary');
     expect(screen.getByTestId('question-option-observed_deny')).toHaveTextContent('Deny');
     expect(screen.getByTestId('question-action-row').querySelectorAll('[data-option]')).toHaveLength(2);
-    // A side chat and the orchestrator need a session Syre runs.
-    expect(screen.getByTestId('question-discuss')).toBeDisabled();
+    // A read-only side chat works on observed sessions without adopting; orchestrator delegation still needs adoption.
+    expect(screen.getByTestId('question-discuss')).not.toBeDisabled();
     expect(screen.queryByTestId('question-delegate')).not.toBeInTheDocument();
     expect(screen.getByTestId('question-dismiss')).toHaveTextContent('Not waiting on me');
 
@@ -379,7 +379,7 @@ describe('QuestionCard (the four kinds of ask)', () => {
     expect(screen.getByTestId('question-reply')).toContainElement(screen.getByTestId('question-discuss'));
     expect(screen.getByTestId('question-discuss')).not.toBeDisabled();
     expect(screen.getByTestId('question-reply-input')).toHaveAttribute('placeholder', 'Or type your own answer…');
-    // The end of the agent's message is there, collapsed.
+    // Inline in a chat, the agent's message starts collapsed (transcript is above).
     expect(screen.getByTestId('question-context-toggle')).toHaveAttribute('aria-expanded', 'false');
 
     await fireEvent.click(screen.getByTestId('question-option-go_ahead'));
@@ -390,6 +390,39 @@ describe('QuestionCard (the four kinds of ask)', () => {
     await fireEvent.click(screen.getByTestId('question-option-no'));
     await waitFor(() => expect(t2.answer).toHaveBeenCalledWith(q.id, { option_id: 'no' }));
     t2.done();
+  });
+
+  it('detail layout opens full context, splits very long messages, and lazy-loads earlier turns', async () => {
+    const longContext = `${'Earlier explanation line for the decision.\n'.repeat(90)}\n## Recommendation\n\n${'Recent option detail line.\n'.repeat(55)}Which do you want?`;
+    const q = managed({ prose_shape: 'confirm', options: confirmOptions, context: longContext });
+    const t = mount(q, { layout: 'detail' });
+    const turnsSpy = vi.spyOn(t.app.api, 'getQuestionTurns').mockResolvedValue({
+      available: true,
+      turns: [
+        { role: 'user', text: 'Redesign the sign-in dialog' },
+        { role: 'assistant', text: 'I built mockups A and B.' },
+      ],
+    });
+
+    // In the Decisions dialog, context starts open even for a confirm.
+    expect(screen.getByTestId('question-context-toggle')).toHaveAttribute('aria-expanded', 'true');
+    const expandBtn = screen.getByTestId('question-context-expand-earlier');
+    expect(expandBtn).toHaveTextContent('Show earlier in this message');
+    expect(screen.getByTestId('question-context')).toHaveTextContent('Recommendation');
+    expect(screen.getByTestId('question-context')).not.toHaveTextContent('Earlier explanation line');
+
+    // Expanding reveals the earlier part of the message in place.
+    await fireEvent.click(expandBtn);
+    expect(screen.getByTestId('question-context')).toHaveTextContent('Earlier explanation line');
+
+    // Clicking "Show earlier turns" fetches preceding turns on demand.
+    await fireEvent.click(screen.getByTestId('question-earlier-turns-toggle'));
+    await waitFor(() => expect(turnsSpy).toHaveBeenCalledWith(q.id));
+    await waitFor(() => expect(screen.getAllByTestId('question-earlier-turn')).toHaveLength(2));
+    expect(screen.getByTestId('question-earlier-turns')).toHaveTextContent('Redesign the sign-in dialog');
+    expect(screen.getByTestId('question-earlier-turns')).toHaveTextContent('I built mockups A and B.');
+
+    t.done();
   });
 
   it('confirm: what is typed goes along with the clicked option as a note', async () => {
@@ -665,7 +698,7 @@ describe('QuestionCard (keyboard, in the Decisions dialog)', () => {
     t2.done();
   });
 
-  it('Enter adopts and allows an observed permission prompt, N denies it, and D opens no side chat', async () => {
+  it('Enter adopts and allows an observed permission prompt, N denies it, and D opens the read-only side chat', async () => {
     const q = observedPermission();
     const adopted = {
       adopt: { ok: true, state: 'adopted' as const, task_id: 'task-ext-1', chat_id: 'chat-new-1', chat_sid: 'cnew01' },
@@ -676,7 +709,9 @@ describe('QuestionCard (keyboard, in the Decisions dialog)', () => {
 
     key({ key: 'd' });
     flush();
-    expect(t.app.questions.threadOpen()).toBe(false);
+    expect(t.app.questions.threadOpen()).toBe(true);
+    t.app.questions.threadOpen.set(false);
+    flush();
     key({ key: 'Enter', repeat: true });
     expect(allowSpy).not.toHaveBeenCalled();
     key({ key: 'Enter' });

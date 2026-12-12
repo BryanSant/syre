@@ -237,12 +237,18 @@ func TestPlanProseClassification(t *testing.T) {
 			}
 		})
 	}
-	// The tail the model reads is the closing paragraphs, capped from the start at a
-	// line start.
-	long := strings.Repeat("An early paragraph that says nothing of use.\n\n", 6) + strings.Repeat("A long line of filler text here.\n", 90) + "\nShould we keep it?"
+	// The tail the model reads keeps earlier paragraphs (including tables/options) within
+	// proseClassifierTailRunes, and caps from the start at a line boundary when longer.
+	long := strings.Repeat("An early paragraph that says nothing of use.\n\n", 6) + strings.Repeat("A long line of filler text here.\n", 300) + "\nShould we keep it?"
 	tail := proseClassifierTail(long)
 	if n := len([]rune(tail)); n > proseClassifierTailRunes || !strings.HasSuffix(tail, "Should we keep it?") || !strings.HasPrefix(tail, "A long line") || strings.Contains(tail, "early paragraph") {
 		t.Errorf("tail of %d runes: %q…", n, tail[:40])
+	}
+	// Earlier options and tables within the 8000-rune budget remain visible to the classifier.
+	rich := "I've made two mockups: https://claude.ai/artifact/abc\n\n| Flow | Steps |\n|---|---|\n| Codex | Copy -> Approve |\n\nThe two versions:\n- A, guided steps: progress bar.\n- B, one step at a time: fixed size.\n\nI'd pick B. The step track shows the whole journey.\n\nWhich do you want, and should anything carry over from the other one?"
+	richTail := proseClassifierTail(rich)
+	if !strings.Contains(richTail, "A, guided steps") || !strings.Contains(richTail, "| Codex | Copy -> Approve |") {
+		t.Errorf("rich classifier tail dropped table/options: %q", richTail)
 	}
 }
 

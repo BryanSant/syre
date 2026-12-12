@@ -32,11 +32,11 @@
   min-width: 0;
 }
 .sy-q[data-layout='detail'] > .sy-q-scroll {
-  flex: 0 1 auto;
-  min-height: 72px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  gap: 18px;
-  padding: 26px 28px 4px;
+  gap: 16px;
+  padding: 24px 28px 16px;
   overscroll-behavior: contain;
 }
 
@@ -195,13 +195,41 @@
 }
 
 .sy-q-context {
-  padding: 10px 12px;
+  padding: 12px 14px;
   border-radius: var(--sy-radius-md);
   background: var(--sy-surface-card);
-  font-size: calc(var(--sy-fs) * 12.5);
+  font-size: calc(var(--sy-fs) * 13);
   line-height: 1.55;
-  color: var(--sy-text-secondary);
+  color: var(--sy-text);
+  overflow-x: auto;
   overflow-wrap: anywhere;
+}
+.sy-q-expand-earlier {
+  display: inline-flex;
+  padding: 2px 8px;
+  margin: 0 0 4px;
+  border-radius: var(--sy-radius-sm);
+  background: var(--sy-raised);
+  font-size: calc(var(--sy-fs) * 11.5);
+  color: var(--sy-text-secondary);
+}
+.sy-q-earlier-turns {
+  padding: 10px 12px;
+  border-radius: var(--sy-radius-md);
+  background: var(--sy-surface-1);
+  box-shadow: inset 0 0 0 1px var(--sy-hairline);
+  font-size: calc(var(--sy-fs) * 12.5);
+  line-height: 1.5;
+  color: var(--sy-text-secondary);
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+}
+.sy-q-turn + .sy-q-turn {
+  padding-top: 8px;
+  border-top: 1px solid var(--sy-hairline);
+}
+.sy-q-turn[data-role='user'] {
+  color: var(--sy-text);
 }
 
 /* A note inside the card: adopting a session, a manual-approval stop, the orchestrator. */
@@ -235,8 +263,9 @@
   min-width: 0;
 }
 .sy-q[data-layout='detail'] > .sy-q-act {
-  flex: 1 0 auto;
-  padding: 18px 28px 16px;
+  flex: 0 0 auto;
+  padding: 14px 28px 16px;
+  border-top: 1px solid var(--sy-hairline);
 }
 .sy-q-row {
   display: flex;

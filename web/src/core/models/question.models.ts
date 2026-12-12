@@ -281,6 +281,24 @@ export interface QuestionAdoptReplyResult {
   error?: string;
 }
 
+/** Who wrote one message in a question's earlier conversation turns (question.TurnRole). */
+export type TurnRole = 'user' | 'assistant';
+
+/** One user or assistant message from earlier in the asking session (question.ContextTurn). */
+export interface QuestionContextTurn {
+  role: TurnRole;
+  text: string;
+  at?: string;
+}
+
+/** Preceding turns fetched on demand for a decision card (GET /api/questions/{id}/turns). */
+export interface QuestionContextTurns {
+  available: boolean;
+  turns?: QuestionContextTurn[];
+  truncated?: boolean;
+  reason?: string;
+}
+
 export interface AgentQuestionMetrics {
   agent: string;
   asked: number;

@@ -90,3 +90,59 @@ func TestReadTailStartsAtALine(t *testing.T) {
 		t.Fatalf("whole file = %q whole %v err %v", tail, whole, err)
 	}
 }
+
+func TestClaudePendingCallSubagents(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	sessionPath := filepath.Join(dir, "s1.jsonl")
+	subDir := filepath.Join(dir, "s1", "subagents")
+	if err := os.MkdirAll(subDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Background subagent: parent Agent call already returned its tool_result,
+	// while the unfinished subagent JSONL holds the pending Bash call (isSidechain: true).
+	agentDone := `{"type":"user","uuid":"u9","timestamp":"2026-11-30T10:00:07Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_6","content":"Async agent launched"}]}}`
+	parent := pendLines(pendPrompt, pendAgent, agentDone)
+	if err := os.WriteFile(sessionPath, parent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	subBash := `{"type":"assistant","isSidechain":true,"uuid":"sa1","timestamp":"2026-11-30T10:00:08Z","message":{"id":"sm1","role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"toolu_sub1","name":"Bash","input":{"command":"rm -rf $X/$p","description":"Build jk and copy projects"}}]}}`
+	subPrompt := `{"type":"user","isSidechain":true,"uuid":"su1","timestamp":"2026-11-30T10:00:07Z","message":{"role":"user","content":"Run the scoreboard"}}`
+	if err := os.WriteFile(filepath.Join(subDir, "agent-bg1.jsonl"), pendLines(subPrompt, subBash), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, "agent-bg1.meta.json"), []byte(`{"agentType":"general-purpose","description":"Scoreboard re-run for 0.72.0","toolUseId":"toolu_6","requestShape":"background","finished":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A finished subagent with an unanswered call must be ignored.
+	if err := os.WriteFile(filepath.Join(subDir, "agent-old.jsonl"), pendLines(subPrompt, subBash), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subDir, "agent-old.meta.json"), []byte(`{"agentType":"Explore","description":"Old job","toolUseId":"toolu_0","finished":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := claudePendingCallForSession(sessionPath, parent, true, "Bash")
+	want := &protocol.ObservedPendingCall{
+		Tool:    "Bash",
+		Action:  protocol.PermissionActionRun,
+		Command: "rm -rf $X/$p",
+		Summary: "Build jk and copy projects",
+		Note:    "From general-purpose subagent: Scoreboard re-run for 0.72.0",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("background subagent pending call = %+v, want %+v", got, want)
+	}
+
+	// Foreground subagent: parent Agent call is still open, and the subagent holds the single Bash call.
+	fgParent := pendLines(pendPrompt, pendAgent)
+	if got := claudePendingCallForSession(sessionPath, fgParent, true, "Bash"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("foreground subagent pending call = %+v, want %+v", got, want)
+	}
+
+	// Ambiguity: both parent and subagent have an unanswered Bash call -> nil.
+	ambigParent := pendLines(pendPrompt, pendAgent, pendBash2)
+	if got := claudePendingCallForSession(sessionPath, ambigParent, true, "Bash"); got != nil {
+		t.Fatalf("ambiguous parent+subagent call = %+v, want nil", got)
+	}
+}

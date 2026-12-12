@@ -1279,6 +1279,12 @@ func (h *Hub) buildChatOpen(ctx context.Context, cs store.ChatSession) (protocol
 			if parent, err := h.store.GetChatSession(ctx, cs.ForkOf); err == nil {
 				open.ForkFrom = parent.AgentSessionID
 			}
+		} else if cs.TaskID != "" {
+			// Side conversation forked read-only from an observed external session without
+			// adopting or touching its live CLI process.
+			if t, err := h.store.GetTask(ctx, cs.TaskID); err == nil && t.Origin == protocol.TaskOriginExternal && t.ExternalID != "" {
+				open.ForkFrom = t.ExternalID
+			}
 		}
 	} else if cs.FleetTools {
 		// The orchestrator's playbooks (SYR-BPFVN), installed by syred for the agent.

@@ -39,6 +39,12 @@ func TestApplyHookInputAndParse(t *testing.T) {
 	if ev4.TranscriptPath != "/home/u/.claude/projects/p/s2.jsonl" || ev4.AgentID != "a-123" || ev4.AgentType != "Explore" {
 		t.Fatalf("hook metadata not captured: %+v", ev4)
 	}
+	// PermissionRequest hook extracts full PendingCall (and subagent provenance Note).
+	ev5 := HookEvent{Agent: "claude", Event: "PermissionRequest"}
+	ApplyHookInput(&ev5, []byte(`{"session_id":"s3","agent_type":"general-purpose","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"rm -rf dist","description":"Remove build dir"}}`))
+	if ev5.PendingCall == nil || ev5.PendingCall.Tool != "Bash" || ev5.PendingCall.Command != "rm -rf dist" || ev5.PendingCall.Summary != "Remove build dir" || ev5.PendingCall.Note != "From general-purpose subagent" {
+		t.Fatalf("PermissionRequest PendingCall = %+v", ev5.PendingCall)
+	}
 }
 
 func TestParseGPUOutputs(t *testing.T) {

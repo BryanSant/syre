@@ -260,6 +260,7 @@ export interface ObservedPendingCall {
   paths?: string[];
   url?: string;
   summary?: string;
+  note?: string;
 }
 
 export interface AgentPermission {

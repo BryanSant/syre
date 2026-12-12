@@ -386,6 +386,7 @@ func parseHookEvent(line string) (HookEvent, protocol.ExternalSessionPayload, bo
 		Cwd:          ev.Cwd,
 		Status:       status,
 		Summary:      ev.Message,
+		PendingCall:  ev.PendingCall,
 		ChangedFiles: changed,
 		Source:       protocol.ObservedSourceHook,
 		Tool:         tool,

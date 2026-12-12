@@ -13805,6 +13805,10 @@
         "type": "string",
         "optional": true
       },
+      "note": {
+        "type": "string",
+        "optional": true
+      },
       "paths": {
         "type": "[]string",
         "optional": true
@@ -17000,6 +17004,35 @@
       },
       "why_now": {
         "type": "string",
+        "optional": true
+      }
+    },
+    "question.ContextTurn": {
+      "at": {
+        "type": "time.Time",
+        "optional": true
+      },
+      "role": {
+        "type": "question.TurnRole"
+      },
+      "text": {
+        "type": "string"
+      }
+    },
+    "question.ContextTurns": {
+      "available": {
+        "type": "bool"
+      },
+      "reason": {
+        "type": "string",
+        "optional": true
+      },
+      "truncated": {
+        "type": "bool",
+        "optional": true
+      },
+      "turns": {
+        "type": "[]question.ContextTurn",
         "optional": true
       }
     },
@@ -24538,6 +24571,10 @@
     "question.ProseStakes": [
       "elevated",
       "routine"
+    ],
+    "question.TurnRole": [
+      "assistant",
+      "user"
     ],
     "question.proseClassifyWhy": [
       "open",

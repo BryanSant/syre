@@ -54,7 +54,10 @@ export function QuestionCard(props: QuestionCardProps) {
   const uid = ++questionCardSeq;
   const titleId = `sy-question-title-${uid}`;
   const inputId = `sy-question-text-${uid}`;
-  const card = createQuestionCard(() => props.question);
+  const card = createQuestionCard(
+    () => props.question,
+    () => props.layout ?? 'inline',
+  );
 
   const inline = () => props.layout !== 'detail';
   const keys = () => !inline() && !!props.shortcuts;

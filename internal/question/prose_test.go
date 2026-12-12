@@ -293,6 +293,53 @@ func TestTurnAssistantTextStopsAtASyreStartedTurn(t *testing.T) {
 	add(protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "No action needed."})
 	add(protocol.AgentChatEvent{Kind: protocol.EventSyreNote, Text: "[Syre] steered in"})
 	if got := s.TurnAssistantText(t.Context(), chat.ID, end()); got != "No action needed." {
-		t.Fatalf("the Syre-started turn's answer = %q", got)
+		t.Fatalf("the Syre-started turn's answer = %q, want %q", got, "No action needed.")
+	}
+}
+
+// A rich final assistant message (URL, markdown table, fenced code, option list, recommendation,
+// question) preserves the entire verbatim Markdown in Context even though detection stays
+// focused on the closing tail.
+func TestProsePreservesFullFinalMessageContext(t *testing.T) {
+	t.Parallel()
+	msg := strings.Join([]string{
+		"I've made two clickable mockups of the sign-in dialog, side by side: https://claude.ai/artifact/DBKinvE9iY1PTTabX9BqSH",
+		"",
+		"| Flow | Steps |",
+		"| --- | --- |",
+		"| Codex, Copilot | 1 Copy code -> 2 Approve -> 3 Waiting |",
+		"| Claude, Antigravity | 1 Sign in -> 2 Paste code |",
+		"",
+		"```tsx",
+		"export function ReloginDialog() { return null; }",
+		"```",
+		"",
+		"The two versions:",
+		"- A, guided steps: a progress bar with finished steps folded into a green summary.",
+		"- B, one step at a time: a fixed-size dialog with a numbered step track at the top.",
+		"",
+		"I'd pick **B**. The step track shows the whole journey from the start, and the fixed size keeps it feeling steady, which matters for a dialog people will open this often. A's green summary of finished steps would still be worth bringing into B.",
+		"",
+		"Which do you want, and should anything carry over from the other one? I'll then rebuild `ReloginDialog.tsx` to match.",
+	}, "\n")
+
+	m, ok := detectProseQuestion(msg)
+	if !ok {
+		t.Fatal("expected prose question match")
+	}
+	if m.Prompt != "Which do you want, and should anything carry over from the other one?" {
+		t.Fatalf("prompt = %q", m.Prompt)
+	}
+	for _, want := range []string{
+		"https://claude.ai/artifact/DBKinvE9iY1PTTabX9BqSH",
+		"| Codex, Copilot | 1 Copy code -> 2 Approve -> 3 Waiting |",
+		"```tsx",
+		"- A, guided steps:",
+		"- B, one step at a time:",
+		"I'd pick **B**.",
+	} {
+		if !strings.Contains(m.Context, want) {
+			t.Errorf("Context missing %q:\n%s", want, m.Context)
+		}
 	}
 }

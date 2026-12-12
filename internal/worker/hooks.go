@@ -36,8 +36,10 @@ type HookEvent struct {
 	// NotificationType is Claude Code's notification_type on Notification hooks
 	// ("permission_prompt", "elicitation_dialog", "idle_prompt", "auth_success").
 	NotificationType string `json:"notification_type,omitempty"`
-	// Tool is the tool a PreToolUse/PostToolUse hook fired for (from the hook's stdin JSON).
+	// Tool is the tool a PreToolUse/PostToolUse/PermissionRequest hook fired for (from the hook's stdin JSON).
 	Tool string `json:"tool,omitempty"`
+	// PendingCall is the tool call a PermissionRequest hook asks to approve, when tool_input is present.
+	PendingCall *protocol.ObservedPendingCall `json:"pending_call,omitzero"`
 	// TranscriptPath is the transcript path the agent passed on hook stdin (Claude's transcript_path).
 	TranscriptPath string `json:"transcript_path,omitempty"`
 	// AgentID and AgentType are set when a hook fires inside an agent's built-in sub-agent.

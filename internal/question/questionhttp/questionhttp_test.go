@@ -23,7 +23,7 @@ func (refs) ResolveID(_ context.Context, _ ids.Kind, ref string) (string, error)
 func TestRoutes(t *testing.T) {
 	t.Parallel()
 	h := New(question.New(question.Deps{}), refs{}, nil)
-	if len(h.Routes()) != 16 {
+	if len(h.Routes()) != 17 {
 		t.Fatalf("routes: %d", len(h.Routes()))
 	}
 	for _, r := range h.Routes() {

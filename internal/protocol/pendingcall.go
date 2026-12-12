@@ -24,6 +24,8 @@ type ObservedPendingCall struct {
 	URL     string   `json:"url,omitempty"`
 	// Summary is the agent's own short description of the call, when it gave one.
 	Summary string `json:"summary,omitempty"`
+	// Note carries short provenance or risk context (e.g. "Outside sandbox", "From general-purpose subagent").
+	Note string `json:"note,omitempty"`
 }
 
 // ObservedPendingCallOf is the pending call a prompt for tool call tc asks about, read
@@ -44,7 +46,7 @@ func ObservedPendingCallOf(tc *AgentToolCall, summary string) *ObservedPendingCa
 	if p.Tool == "" || len(p.Command) > MaxObservedCommandBytes || !wholeCallValues(p) {
 		return nil
 	}
-	return &ObservedPendingCall{Tool: p.Tool, Action: p.Action, Command: p.Command, Paths: p.Paths, URL: p.URL, Summary: p.Summary}
+	return &ObservedPendingCall{Tool: p.Tool, Action: p.Action, Command: p.Command, Paths: p.Paths, URL: p.URL, Summary: p.Summary, Note: p.Note}
 }
 
 // cutMarker ends a value Syre shortened (textutil.Ellipsize*, the workers' TruncateJSON).
@@ -70,7 +72,7 @@ func (c *ObservedPendingCall) Equal(o *ObservedPendingCall) bool {
 		return c == o
 	}
 	return c.Tool == o.Tool && c.Action == o.Action && c.Command == o.Command && c.URL == o.URL &&
-		c.Summary == o.Summary && slices.Equal(c.Paths, o.Paths)
+		c.Summary == o.Summary && c.Note == o.Note && slices.Equal(c.Paths, o.Paths)
 }
 
 // Permission is c as a permission prompt's description.
@@ -78,7 +80,7 @@ func (c *ObservedPendingCall) Permission() *AgentPermission {
 	if c == nil {
 		return nil
 	}
-	return &AgentPermission{Action: c.Action, Summary: c.Summary, Command: c.Command, Paths: slices.Clone(c.Paths), URL: c.URL, Tool: c.Tool}
+	return &AgentPermission{Action: c.Action, Summary: c.Summary, Command: c.Command, Paths: slices.Clone(c.Paths), URL: c.URL, Tool: c.Tool, Note: c.Note}
 }
 
 // PermissionHeadline is the one-line title of permission prompt p: its command, "Edit

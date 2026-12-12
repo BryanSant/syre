@@ -143,6 +143,7 @@ import type {
   QuestionAdoptReplyRequest,
   QuestionAdoptReplyResult,
   QuestionAnswerRequest,
+  QuestionContextTurns,
   QuestionMetrics,
   QuestionSettings,
   QuestionSettingsUpdate,
@@ -1030,6 +1031,12 @@ export class ApiClientService {
   /** "Discuss in a side chat": a message in the question's side conversation. */
   askAboutQuestion(id: string, text: string): Promise<QuestionView> {
     return this.request(`/api/questions/${encodeURIComponent(id)}/ask`, { method: 'POST', body: JSON.stringify({ text }) });
+  }
+
+  /** Recent user and assistant turns preceding the question's closing message. */
+  getQuestionTurns(id: string, limit?: number): Promise<QuestionContextTurns> {
+    const qs = limit ? `?limit=${encodeURIComponent(String(limit))}` : '';
+    return this.request(`/api/questions/${encodeURIComponent(id)}/turns${qs}`);
   }
 
   delegateQuestion(id: string): Promise<QuestionView> {
