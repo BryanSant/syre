@@ -377,7 +377,7 @@ export function FooterUsage(props: FooterUsageProps) {
 
   function relogin(r: FooterAccountRow): void {
     setOpen(false);
-    app.relogin.show(reloginRequest(r.account));
+    app.relogin.show(reloginRequest(r.account, app.subscriptions.loginFlows(r.account.agent)));
   }
 
   /** Opens the Add Agent wizard on agent: install where needed, sign in or API key, check. */

@@ -173,6 +173,10 @@ func TestInactiveAgentIsOutOfTheRoster(t *testing.T) {
 	if !slices.Equal(roster.Inactive, []string{"opencode", "pi"}) || len(roster.Order) != 9 || roster.Order[0] != "claude" || roster.ByUse || roster.Arranged {
 		t.Fatalf("roster: %+v", roster)
 	}
+	// Every agent's candidate sign-in kinds ride along, so the sign-in dialog knows them up front.
+	if k := roster.LoginFlows; len(k) != 9 || !slices.Equal(k["grok"], []protocol.LoginFlowKind{protocol.LoginFlowDeviceLink, protocol.LoginFlowBrowserLink}) || k["kiro"] == nil || len(k["kiro"]) != 0 {
+		t.Fatalf("roster login_flows: %+v", k)
+	}
 	if got := set("pi", true, http.StatusOK); len(got) != 1 || got[0] != "opencode" {
 		t.Fatalf("inactive after turning pi on = %v", got)
 	}

@@ -186,6 +186,9 @@ model's help; only a login that can't be renewed comes back to the user.
   Agents view's Sign in button open the sign-in dialog (`ReloginDialog`), which runs
   the agent's own login flow on a machine (device code, paste-back code, or browser link,
   driven by `internal/worker/login/flows/`) and closes once the account reports signed in.
+  The roster (`GET /api/agents/roster`, `login_flows`) names each agent's candidate flow
+  kinds (`login.FlowKinds`; Grok has two, picked by what its CLI shows), so the dialog
+  reserves room for every step it may show before the login starts and keeps one height.
   Nothing retries a login on its own: every attempt is the user's.
 
 ### 6. Subscriptions as fleet accounts (keepers, `SYR-2Q6YJ`)

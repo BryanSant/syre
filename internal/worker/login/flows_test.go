@@ -378,3 +378,29 @@ func TestBuiltinFlowGrokUnifiedPickerAndURL(t *testing.T) {
 	fp.Exit()
 	expectEvent(t, events, protocol.LoginEventDone, 5*time.Second)
 }
+
+func TestFlowKinds(t *testing.T) {
+	cases := map[string][]protocol.LoginFlowKind{
+		"claude":  {protocol.LoginFlowPasteBack},
+		"agy":     {protocol.LoginFlowPasteBack},
+		"codex":   {protocol.LoginFlowDeviceCode},
+		"copilot": {protocol.LoginFlowDeviceCode},
+		"grok":    {protocol.LoginFlowDeviceLink, protocol.LoginFlowBrowserLink},
+		"kiro":    {},
+		"":        {},
+	}
+	for agent, want := range cases {
+		got := FlowKinds(agent)
+		if got == nil {
+			t.Errorf("FlowKinds(%q) = nil, want a non-nil list", agent)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("FlowKinds(%q) = %v, want %v", agent, got, want)
+		}
+	}
+	// The result is the caller's: changing it leaves the next answer alone.
+	FlowKinds("grok")[0] = protocol.LoginFlowPasteBack
+	if got := FlowKinds("grok"); got[0] != protocol.LoginFlowDeviceLink {
+		t.Errorf("FlowKinds shares its backing list: %v", got)
+	}
+}

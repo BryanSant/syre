@@ -128,6 +128,7 @@ export function AgentsView() {
     app.relogin.show({
       accountId: p.id,
       provider: p.provider,
+      loginFlows: app.subscriptions.loginFlows(p.provider),
       subscriptionName: p.name,
       label: p.name,
       mode: 'reauth',

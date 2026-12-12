@@ -37,7 +37,7 @@ function setup(list: SubscriptionMeta[], inactive: string[] = []) {
   const app = createAppContainer({ hostWindow: null });
   app.fleet.upsertWorker(box);
   vi.spyOn(app.api, 'listSubscriptions').mockResolvedValue({ subscriptions: list });
-  vi.spyOn(app.api, 'agentRoster').mockResolvedValue({ inactive, order: ['claude', 'pi', 'kiro'], by_use: true, arranged: false });
+  vi.spyOn(app.api, 'agentRoster').mockResolvedValue({ inactive, order: ['claude', 'pi', 'kiro'], by_use: true, arranged: false, login_flows: {} });
   app.agentAccounts.apply([
     {
       id: 'one',
@@ -161,7 +161,7 @@ describe('AgentsView', () => {
     expect(pi.checked).toBe(true);
     const set = vi
       .spyOn(app.api, 'setAgentActive')
-      .mockResolvedValue({ inactive: ['kiro', 'pi'], order: ['claude', 'pi', 'kiro'], by_use: true, arranged: false });
+      .mockResolvedValue({ inactive: ['kiro', 'pi'], order: ['claude', 'pi', 'kiro'], by_use: true, arranged: false, login_flows: {} });
     fireEvent.click(pi);
     await waitFor(() => expect(set).toHaveBeenCalledWith('pi', false));
     await waitFor(() => expect(within(rows[0]!).getByText('Off: Syre does not use it')).toBeInTheDocument());

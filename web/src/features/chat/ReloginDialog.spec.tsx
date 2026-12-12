@@ -26,6 +26,7 @@ function setup(req: Partial<ReloginRequest> = {}) {
   app.relogin.request.set({
     accountId: '',
     provider: 'codex',
+    loginFlows: ['device_code'],
     subscriptionName: 'Codex2',
     label: 'Codex2',
     mode: 'add',
@@ -56,6 +57,16 @@ function stubClipboard(ok: boolean) {
 
 function spinners() {
   return screen.queryAllByTestId('relogin-spinner');
+}
+
+function ghosts() {
+  return [...document.querySelectorAll<HTMLElement>('.sy-relogin-ghost')];
+}
+
+function ghostText() {
+  return ghosts()
+    .map((g) => g.textContent ?? '')
+    .join('\n');
 }
 
 function progressStates() {
@@ -325,5 +336,75 @@ describe('ReloginDialog', () => {
     emit({ kind: 'user_code', flow, user_code: 'CODE-0000' });
     expect(screen.getByTestId(`relogin-step-${first}`)).toBeInTheDocument();
     view.unmount();
+  });
+  describe('reserved height', () => {
+    it("lays out every state of the agent's candidate kinds while still starting", () => {
+      const { view } = setup({ provider: 'grok', label: 'Grok', loginFlows: ['device_link', 'browser_link'] });
+      expect(screen.getByTestId('relogin-starting')).toBeInTheDocument();
+      const text = ghostText();
+      // Both of Grok's flows are reserved before the worker says which one it is.
+      expect(text).toContain("Approve on xAI's website");
+      expect(text).toContain('Sign in and approve. The link already carries your code.');
+      expect(text).toContain('The page should show');
+      expect(text).toContain('Browser redirected to a localhost page that failed to load?');
+      expect(text).toContain('Opened accounts.example.com');
+      expect(text).toContain('Getting a sign-in link…');
+      expect(text).toContain('Grok is connected');
+      expect(text).toContain("Checking Grok's sign-in…");
+      expect(text).not.toContain('Copy your one-time code');
+      expect(text).not.toContain('Paste your authorization code');
+      view.unmount();
+    });
+
+    it('ghosts are hidden, inert and carry no ids, test ids or roles', () => {
+      const { emit, view } = setup();
+      emit({ kind: 'url', flow: 'device_code', url: 'https://auth.openai.com/codex/device' });
+      emit({ kind: 'user_code', flow: 'device_code', user_code: '7KQD-M2XF' });
+      expect(ghosts().length).toBeGreaterThan(0);
+      for (const g of ghosts()) {
+        expect(g).toHaveAttribute('aria-hidden', 'true');
+        expect(g).toHaveAttribute('inert');
+        expect([...g.querySelectorAll('[data-testid], [id], [role], [data-relogin-focus], [for], a[href]')].map((e) => e.outerHTML.slice(0, 120))).toEqual([]);
+      }
+      // Every test id is in the live layer, and role queries find only the live controls.
+      for (const el of document.querySelectorAll('[data-testid]')) {
+        expect(el.closest('.sy-relogin-ghost')).toBeNull();
+      }
+      expect(screen.getAllByRole('button', { name: 'Copy code' })).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(ghostText()).toContain('Copy link');
+      view.unmount();
+    });
+
+    it('ghosts show placeholders until the login gives the real code and host', () => {
+      const { emit, view } = setup();
+      expect(ghostText()).toContain('XXXX-XXXX');
+      expect(ghostText()).toContain('Open accounts.example.com');
+      emit({ kind: 'url', flow: 'device_code', url: 'https://auth.openai.com/codex/device' });
+      emit({ kind: 'user_code', flow: 'device_code', user_code: '7KQD-M2XF' });
+      expect(ghostText()).not.toContain('XXXX-XXXX');
+      expect(ghostText()).toContain('7KQD-M2XF');
+      expect(ghostText()).toContain('Opened auth.openai.com');
+      view.unmount();
+    });
+
+    it('with no built-in flow it reserves the kind the worker names once it does', () => {
+      const { emit, view } = setup({ provider: 'claude', label: 'Claude2', loginFlows: [] });
+      expect(ghostText()).not.toContain('Paste your authorization code');
+      emit({ kind: 'url', flow: 'paste_back', url: 'https://claude.ai/oauth/authorize?x=1' });
+      expect(ghostText()).toContain('Paste your authorization code');
+      expect(screen.getByTestId('relogin-step-open')).toBeInTheDocument();
+      view.unmount();
+    });
+
+    it('the fallback is never reserved', () => {
+      const { emit, view } = setup();
+      emit({ kind: 'error', flow: 'device_code', message: 'The CLI exited.' });
+      expect(ghostText()).not.toContain('The CLI exited.');
+      expect(ghostText()).not.toContain('Try again');
+      expect(screen.getByTestId('relogin-retry')).toBeInTheDocument();
+      view.unmount();
+    });
   });
 });

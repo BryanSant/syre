@@ -135,7 +135,7 @@ export function ErrorCard(props: ErrorCardProps) {
   });
 
   const signIn = (a: AgentAccount) => {
-    app.relogin.show(reloginRequest(a));
+    app.relogin.show(reloginRequest(a, app.subscriptions.loginFlows(a.agent)));
   };
 
   return (

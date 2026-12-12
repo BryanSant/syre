@@ -9,6 +9,7 @@ import (
 	"github.com/BryanSant/syre/internal/auth/providers"
 	"github.com/BryanSant/syre/internal/protocol"
 	"github.com/BryanSant/syre/internal/store"
+	workerlogin "github.com/BryanSant/syre/internal/worker/login"
 )
 
 // The roster is the person's arrangement of the fleet's agents: the order work uses the
@@ -93,12 +94,32 @@ type Roster struct {
 	// Arranged: a person put the subscriptions in an order of their own, which the hub
 	// then leaves alone.
 	Arranged bool `json:"arranged"`
+	// LoginFlows names, for every agent Syre runs, the kinds of browser sign-in its
+	// built-in login flows can take (workerlogin.FlowKinds; empty when it has none), so the
+	// sign-in dialog knows the steps it may show before the login starts.
+	LoginFlows map[string][]protocol.LoginFlowKind `json:"login_flows"`
 }
 
 // Roster reads the arrangement of the fleet's agents.
 func (s *Service) Roster(ctx context.Context) Roster {
 	order, byUse := s.AgentOrder(ctx, providers.All())
-	return Roster{Inactive: s.InactiveAgents(ctx), Order: order, ByUse: byUse, Arranged: s.Arranged(ctx)}
+	return Roster{
+		Inactive:   s.InactiveAgents(ctx),
+		Order:      order,
+		ByUse:      byUse,
+		Arranged:   s.Arranged(ctx),
+		LoginFlows: loginFlows(),
+	}
+}
+
+// loginFlows is Roster.LoginFlows: every agent's candidate sign-in kinds.
+func loginFlows() map[string][]protocol.LoginFlowKind {
+	all := providers.All()
+	out := make(map[string][]protocol.LoginFlowKind, len(all))
+	for _, agent := range all {
+		out[agent] = workerlogin.FlowKinds(agent)
+	}
+	return out
 }
 
 // SetAgentActive sets agent aside (active false) or offers it again, and tells the

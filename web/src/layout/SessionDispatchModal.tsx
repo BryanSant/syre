@@ -153,7 +153,7 @@ export function SessionDispatchModal(props: SessionDispatchModalProps) {
   }
 
   function showRelogin(a: AgentAccount): void {
-    app.relogin.show(reloginRequest(a));
+    app.relogin.show(reloginRequest(a, app.subscriptions.loginFlows(a.agent)));
   }
 
   const canSubmit = createMemo(() => {

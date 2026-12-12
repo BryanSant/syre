@@ -23226,6 +23226,9 @@
       "inactive": {
         "type": "[]string"
       },
+      "login_flows": {
+        "type": "map[string][]protocol.LoginFlowKind"
+      },
       "order": {
         "type": "[]string"
       }

@@ -1,3 +1,5 @@
+import type { LoginFlowKind } from './agent-chat.models';
+
 export type SubscriptionProviderId = 'claude' | 'codex' | 'copilot' | 'grok' | 'agy' | 'muse' | 'opencode' | 'kiro' | 'pi';
 /**
  * How a subscription signs in: the agent's own sign-in (refreshed as it expires), a
@@ -88,6 +90,11 @@ export interface AgentRoster {
   by_use: boolean;
   /** A person put the subscriptions in an order of their own; the hub leaves it alone. */
   arranged: boolean;
+  /**
+   * Every agent's candidate sign-in kinds (its built-in login flows; empty when it has
+   * none), so the sign-in dialog knows the steps it may show before the login starts.
+   */
+  login_flows: Record<string, LoginFlowKind[]>;
 }
 
 export interface CreateSubscriptionRequest {

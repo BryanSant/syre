@@ -1,5 +1,5 @@
 import { createEffect, createRoot, getOwner } from 'solid-js';
-import type { AgentAccount, AgentLoginCancel, AgentLoginEvent } from '../../core/models/agent-chat.models';
+import type { AgentAccount, AgentLoginCancel, AgentLoginEvent, LoginFlowKind } from '../../core/models/agent-chat.models';
 import type { AgentAccountsStore } from '../../core/state/agent-accounts.store';
 import { writableSignal } from '../../core/state/orchestrator.store';
 
@@ -26,11 +26,14 @@ export type ReloginMode = 'reauth' | 'add';
  * What the footer alert / chip / Agents view asks the shell to show (the sign-in
  * dialog): a subscription to sign in or reconnect. Its id is the credential
  * profile's (empty when creating a new profile), its label the profile's name, and its
- * provider the agent CLI.
+ * provider the agent CLI. loginFlows are the kinds of sign-in that agent's login may take
+ * (`AgentRoster.login_flows`; empty when none is built in): the dialog lays out room for
+ * every step they can show before the login says which one it is.
  */
 export interface ReloginRequest {
   accountId: string;
   provider: string;
+  loginFlows: readonly LoginFlowKind[];
   subscriptionName: string;
   label: string;
   mode?: ReloginMode;
@@ -38,9 +41,12 @@ export interface ReloginRequest {
   onDone?: () => void;
 }
 
-/** The sign-in request for a subscription. */
-export function reloginRequest(a: Pick<AgentAccount, 'id' | 'agent' | 'label'>): ReloginRequest {
-  return { accountId: a.id, provider: a.agent, subscriptionName: a.label, label: a.label, mode: 'reauth' };
+/** The sign-in request for a subscription, with its agent's candidate sign-in kinds. */
+export function reloginRequest(
+  a: Pick<AgentAccount, 'id' | 'agent' | 'label'>,
+  loginFlows: readonly LoginFlowKind[],
+): ReloginRequest {
+  return { accountId: a.id, provider: a.agent, loginFlows, subscriptionName: a.label, label: a.label, mode: 'reauth' };
 }
 
 /** A live login PTY handed over from the sign-in dialog to the terminal view (memory-only). */

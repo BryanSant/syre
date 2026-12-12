@@ -809,7 +809,7 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const showRelogin = (a: AgentAccount) => {
-    app.relogin.show(reloginRequest(a));
+    app.relogin.show(reloginRequest(a, app.subscriptions.loginFlows(a.agent)));
   };
 
   const clearErrors = () => {

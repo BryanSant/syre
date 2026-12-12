@@ -1,15 +1,12 @@
 import {
   For,
-  Match,
   Show,
-  Switch,
   createEffect,
   createMemo,
   createSignal,
   onSettled,
   untrack,
 } from 'solid-js';
-import type { JSX } from '@solidjs/web';
 import { useApp } from '../../core/app-context';
 import type { AgentLoginEvent, LoginFlowKind } from '../../core/models/agent-chat.models';
 import { providerVendor } from '../../core/models/subscription.models';
@@ -17,39 +14,35 @@ import { isApplePlatform, shortcutLabel } from '../../layout/hotkey.service';
 import { AutoHeight } from '../../shared/AutoHeight';
 import { createCopied } from '../../shared/copied';
 import { Icon } from '../../shared/Icon';
+import { EASE_OUT, animationsEnabled } from '../../shared/motion/motion';
 import { ModalDialog } from '../../shared/ModalDialog';
 import { openSafeUrl, safeHttpUrl } from '../../shared/safe-url';
 import type { ReloginRequest } from './relogin.service';
+import {
+  LoginView,
+  PLACEHOLDER_CODE,
+  PLACEHOLDER_HOST,
+  ghostStatesFor,
+  stepsFor,
+  type CopyState,
+  type LoginStep,
+  type LoginViewControls,
+  type LoginViewPhase,
+  type LoginViewState,
+} from './ReloginSteps';
 import './ReloginDialog.css';
-
-/** One step the user walks through. */
-type LoginStep = 'copy' | 'open' | 'paste' | 'wait';
 
 /** Where the login itself is: running (starting or in steps), or past it. */
 type LoginPhase = 'running' | 'finishing' | 'success' | 'fallback';
 
 /** What the dialog shows: `starting` and `steps` split the running login by readiness. */
-type DialogPhase = 'starting' | 'steps' | 'finishing' | 'success' | 'fallback';
-
-/** The copy step's button: as it was, just copied (about to move on), or refused. */
-type CopyState = 'idle' | 'copied' | 'failed';
+type DialogPhase = LoginViewPhase | 'fallback';
 
 /** How long "Copied" shows before the copy step moves on. */
 const COPIED_ADVANCE_MS = 600;
 
-/** The steps of a flow kind, in order. Derived from the kind only, never from events. */
-function stepsFor(kind: LoginFlowKind): readonly LoginStep[] {
-  switch (kind) {
-    case 'device_code':
-      return ['copy', 'open', 'wait'];
-    case 'device_link':
-      return ['open', 'wait'];
-    case 'paste_back':
-      return ['open', 'paste'];
-    case 'browser_link':
-      return ['open', 'wait'];
-  }
-}
+/** How long the body crossfades when it changes state. */
+const CROSSFADE_MS = 150;
 
 /** Whether the flow's first step has what it shows. */
 function firstStepReady(kind: LoginFlowKind, url: string, userCode: string): boolean {
@@ -60,25 +53,6 @@ function firstStepReady(kind: LoginFlowKind, url: string, userCode: string): boo
     case 'paste_back':
     case 'browser_link':
       return !!url;
-  }
-}
-
-function openStepCopy(kind: LoginFlowKind, vendor: string): { title: string; body: string } {
-  switch (kind) {
-    case 'device_code':
-      return { title: `Approve on ${vendor}'s website`, body: 'Sign in, enter the code, and approve.' };
-    case 'device_link':
-      return {
-        title: `Approve on ${vendor}'s website`,
-        body: 'Sign in and approve. The link already carries your code.',
-      };
-    case 'browser_link':
-      return { title: `Approve on ${vendor}'s website`, body: 'Sign in and approve.' };
-    case 'paste_back':
-      return {
-        title: `Sign in on ${vendor}'s website`,
-        body: 'Approve access, then copy the code it shows you.',
-      };
   }
 }
 
@@ -104,13 +78,6 @@ function isTypingTarget(el: Element | null): boolean {
   );
 }
 
-/** A step as the body shows it: folded to a row (finished), or the current step's card. */
-interface StepView {
-  step: LoginStep;
-  index: number;
-  folded: boolean;
-}
-
 /**
  * Signs a subscription in (or in again) as a guided stepper: one sign-in for the whole fleet,
  * so no machine is ever named. The worker says which kind of flow its agent uses
@@ -124,8 +91,19 @@ interface StepView {
  * The dialog leaves "Getting a sign-in link…" once the first step has what it shows. The
  * current step is a card; finished steps fold into rows above it that reopen the step when
  * clicked (finishing a reopened step returns to the furthest one reached); steps not reached
- * are not shown. The body's height glides between states (AutoHeight) under a fixed top
- * edge (ModalDialog `align="top"`).
+ * are not shown.
+ *
+ * The dialog keeps one height through the whole wizard. Its body is a single grid cell that
+ * stacks, besides the live state, a hidden ghost (`visibility: hidden`, `aria-hidden`,
+ * `inert`, no ids or test ids, placeholder code and host) of every state it can show for the
+ * agent's candidate flow kinds (`ReloginRequest.loginFlows`, known before the login starts,
+ * plus the kind the worker names): starting, each step with the rows folded above it,
+ * finishing and success. The cell is as tall as the tallest of them at any width or zoom,
+ * with no measuring; the progress segments sit at its top and the state is centered below
+ * them. A state change crossfades (150ms; none under reduced motion). Only the fallback,
+ * whose text varies, and the rare extras (a step's error, the localhost relay) can outgrow
+ * the cell: AutoHeight then glides the body to fit, under a fixed top edge (ModalDialog
+ * `align="top"`).
  *
  * Success comes from the login's done event or from the account probe seeing the
  * subscription signed in again after it was seen signed out; a reauth whose done event
@@ -171,20 +149,24 @@ export function ReloginDialog() {
   const currentStep = createMemo<LoginStep | null>(() =>
     dialogPhase() === 'steps' ? (steps()[current()] ?? null) : null,
   );
-  /** Finished steps fold into rows; the current step is a card; later steps stay hidden. */
-  const visibleSteps = createMemo<StepView[]>(() => {
-    const list = steps();
-    const cur = current();
-    const far = Math.min(furthest(), list.length - 1);
-    const out: StepView[] = [];
-    for (let i = 0; i <= far; i++) {
-      const step = list[i];
-      if (!step) continue;
-      if (i === cur) out.push({ step, index: i, folded: false });
-      else if (i < far) out.push({ step, index: i, folded: true });
-    }
-    return out;
+  /** The live body's state, short of the fallback. */
+  const viewState = createMemo<LoginViewState>(() => {
+    const p = dialogPhase();
+    return {
+      phase: p === 'fallback' ? 'starting' : p,
+      kind: flow(),
+      current: current(),
+      furthest: furthest(),
+    };
   });
+  /** The kinds the login may take: the agent's built-in flows, and the one the worker named. */
+  const candidateKinds = createMemo<LoginFlowKind[]>(() => {
+    const kinds = [...(app.relogin.request()?.loginFlows ?? [])];
+    const named = flow();
+    if (named && !kinds.includes(named)) kinds.push(named);
+    return kinds;
+  });
+  const ghosts = createMemo(() => ghostStatesFor(candidateKinds()));
 
   let activeLoginId = '';
   let activeReq: ReloginRequest | null = null;
@@ -423,6 +405,13 @@ export function ReloginDialog() {
     });
   });
 
+  // A state change crossfades the live body in place (the reserved cell keeps the height).
+  createEffect(focusKey, (key, prev) => {
+    const el = bodyRef;
+    if (!el || prev === undefined || key === prev || !animationsEnabled()) return;
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: CROSSFADE_MS, easing: EASE_OUT });
+  });
+
   /** Finishes the current step: on to the next, or back to the furthest one reached. */
   const advance = () => {
     const last = steps().length - 1;
@@ -530,334 +519,35 @@ export function ReloginDialog() {
     <Show when={app.relogin.request()}>
       {(req) => {
         const vendor = () => providerVendor(req().provider);
-        const hostLabel = () => host() || 'sign-in page';
-        const copyShortcut = () => shortcutLabel('c', false, isApplePlatform());
-
-        const stepError$ = () => (
-          <Show when={stepError()}>
-            {(err) => (
-              <div
-                role="alert"
-                class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3.5 py-2.5 fs-12.5 text-[var(--sy-red)]"
-                data-testid="relogin-step-error"
-              >
-                {err()}
-              </div>
-            )}
-          </Show>
-        );
-
-        const openAgain = (testId: string) => (
-          <button
-            type="button"
-            class="sy-relogin-quiet"
-            data-testid={testId}
-            onClick={() => openSafeUrl(url())}
-          >
-            Open {hostLabel()} again
-          </button>
-        );
-
-        const stepHead = (icon: string, title: JSX.Element, body: string) => (
-          <div class="flex items-start gap-4">
-            <div class="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[14px] bg-[var(--sy-blue-soft)] text-[var(--sy-blue)]">
-              <Icon name={icon} size={26} />
-            </div>
-            <div class="flex min-w-0 flex-col gap-1 pt-[3px]">
-              {title}
-              <p class="m-0 fs-13.5 leading-normal text-[var(--sy-text-secondary)]">{body}</p>
-            </div>
-          </div>
-        );
-
-        const cardClass =
-          'sy-relogin-enter flex flex-col gap-[18px] rounded-[14px] border border-[var(--sy-hairline)] bg-[var(--sy-surface-card)] p-6';
-        const titleClass = 'block fs-18 font-semibold text-[var(--sy-text)]';
-
-        const copyCard = () => (
-          <div class={cardClass} data-testid="relogin-step-copy">
-            {stepHead(
-              'key',
-              <h3 class={`m-0 ${titleClass}`}>Copy your one-time code</h3>,
-              `You'll enter it on ${vendor()}'s website next.`,
-            )}
-            <div class="flex flex-wrap items-center gap-3 rounded-[var(--sy-radius-lg)] bg-[var(--sy-surface-well)] py-3.5 pr-3.5 pl-[22px]">
-              <code
-                ref={(el) => {
-                  codeTextRef = el;
-                }}
-                class="min-w-0 flex-1 font-mono-ide fs-26 font-semibold tracking-[0.14em] text-[var(--sy-text)] select-all"
-                data-testid="relogin-user-code"
-              >
-                {userCode()}
-              </code>
-              <button
-                type="button"
-                class="sy-btn sy-btn-primary sy-relogin-btn"
-                data-testid="relogin-copy-code"
-                data-relogin-focus=""
-                onClick={() => void copyUserCode()}
-              >
-                <Icon name={copyState() === 'copied' ? 'check' : 'copy'} size={16} />
-                {copyState() === 'copied' ? 'Copied' : 'Copy code'}
-              </button>
-            </div>
-            <Show when={copyState() === 'failed'}>
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <p
-                  class="m-0 fs-13 text-[var(--sy-text-secondary)]"
-                  data-testid="relogin-copy-manual"
-                >
-                  Press {copyShortcut()} to copy it
-                </p>
-                <button
-                  type="button"
-                  class="sy-btn sy-relogin-btn-secondary"
-                  data-testid="relogin-copy-continue"
-                  onClick={advance}
-                >
-                  Continue
-                </button>
-              </div>
-            </Show>
-            {stepError$()}
-          </div>
-        );
-
-        const openCard = (kind: LoginFlowKind) => {
-          const text = () => openStepCopy(kind, vendor());
-          return (
-            <div class={cardClass} data-testid="relogin-step-open">
-              {stepHead(
-                'globe',
-                <h3 class={`m-0 ${titleClass}`}>{text().title}</h3>,
-                text().body,
-              )}
-              <div class="flex flex-col gap-3">
-                <div class="flex flex-wrap gap-2.5">
-                  <a
-                    class="sy-btn sy-btn-primary sy-relogin-btn no-underline"
-                    data-testid="relogin-open-url"
-                    data-relogin-focus=""
-                    href={url()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={advance}
-                  >
-                    Open {hostLabel()}
-                    <Icon name="external-link" size={15} />
-                  </a>
-                  <button
-                    type="button"
-                    class="sy-btn sy-relogin-btn-secondary"
-                    data-testid="relogin-copy-url"
-                    onClick={() => void copyLoginUrl()}
-                  >
-                    Copy link
-                  </button>
-                </div>
-                <p class="m-0 fs-12 text-[var(--sy-text-muted)]">
-                  Signing in with another browser profile? Copy the link and open it there.
-                </p>
-              </div>
-              {stepError$()}
-            </div>
-          );
-        };
-
-        const pasteCard = () => (
-          <form
-            class={cardClass}
-            data-testid="relogin-step-paste"
-            onSubmit={(ev) => {
-              ev.preventDefault();
-              submitCode();
-            }}
-          >
-            {stepHead(
-              'clipboard',
-              <label class={titleClass} for="sy-relogin-code-input">
-                Paste your authorization code
-              </label>,
-              `${vendor()} shows it once you approve.`,
-            )}
-            <div class="flex gap-2.5">
-              <input
-                ref={(el) => {
-                  codeInputRef = el;
-                }}
-                id="sy-relogin-code-input"
-                type="text"
-                autocomplete="off"
-                autocapitalize="off"
-                spellcheck="false"
-                data-testid="relogin-code-input"
-                data-relogin-focus=""
-                class="sy-field h-11 min-w-0 flex-1 px-3.5 font-mono-ide fs-14"
-                placeholder="Paste code"
-                value={codeInput()}
-                onInput={(ev) => setCodeInput(ev.currentTarget.value)}
-                disabled={submittingCode()}
-              />
-              <button
-                type="submit"
-                class={[
-                  'sy-btn sy-btn-primary sy-relogin-btn',
-                  { 'sy-relogin-checking': submittingCode() },
-                ]}
-                data-testid="relogin-code-submit"
-                disabled={submittingCode() || !codeInput().trim()}
-              >
-                <Show when={submittingCode()}>
-                  <span
-                    class="sy-relogin-spinner"
-                    style={{ width: '14px', height: '14px', 'border-width': '2px' }}
-                    data-testid="relogin-spinner"
-                    aria-hidden="true"
-                  />
-                </Show>
-                {submittingCode() ? 'Checking' : 'Connect'}
-              </button>
-            </div>
-            {stepError$()}
-            <div>{openAgain('relogin-open-again')}</div>
-          </form>
-        );
-
-        const waitCard = (kind: LoginFlowKind) => (
-          <div class={`${cardClass} items-center text-center`} data-testid="relogin-step-wait">
-            <div
-              role="status"
-              tabindex="-1"
-              data-relogin-focus=""
-              class="flex flex-col items-center gap-3.5 outline-none"
-            >
-              <span
-                class="sy-relogin-spinner"
-                style={{ width: '34px', height: '34px' }}
-                data-testid="relogin-spinner"
-                aria-hidden="true"
-              />
-              <div class="fs-18 font-semibold text-[var(--sy-text)]">Waiting for {vendor()}…</div>
-              <p class="m-0 max-w-[360px] fs-13.5 leading-normal text-[var(--sy-text-secondary)]">
-                Finish in your browser. This moves on by itself once {vendor()} confirms.
-              </p>
-            </div>
-            <Show when={kind === 'device_link' && userCode()}>
-              {(code) => (
-                <div
-                  class="flex items-center gap-2.5 rounded-[10px] bg-[var(--sy-surface-well)] px-3.5 py-2"
-                  data-testid="relogin-check-code"
-                >
-                  <span class="fs-12.5 text-[var(--sy-text-secondary)]">The page should show</span>
-                  <code
-                    class="font-mono-ide fs-15 font-semibold tracking-[0.12em] text-[var(--sy-text)]"
-                    data-testid="relogin-user-code"
-                  >
-                    {code()}
-                  </code>
-                </div>
-              )}
-            </Show>
-            {openAgain('relogin-open-again')}
-            <Show when={kind === 'browser_link'}>
-              <div class="flex w-full flex-col items-center gap-2 text-left">
-                <button
-                  type="button"
-                  class="sy-relogin-quiet fs-12"
-                  aria-expanded={showCallbackHelper() ? 'true' : 'false'}
-                  data-testid="relogin-callback-toggle"
-                  onClick={() => setShowCallbackHelper((v) => !v)}
-                >
-                  {showCallbackHelper()
-                    ? 'Hide localhost callback relay'
-                    : 'Browser redirected to a localhost page that failed to load?'}
-                </button>
-                <Show when={showCallbackHelper()}>
-                  <form
-                    class="w-full space-y-2 rounded-[var(--sy-radius-md)] bg-[var(--sy-surface-well)] p-3"
-                    data-testid="relogin-callback-form"
-                    onSubmit={(ev) => {
-                      ev.preventDefault();
-                      submitCallback();
-                    }}
-                  >
-                    <label class="block fs-12 text-[var(--sy-text-secondary)]" for="sy-relogin-callback">
-                      Copy the <code class="font-mono-ide">http://localhost:…</code> address from
-                      your browser and paste it here so Syre can finish signing in.
-                    </label>
-                    <div class="flex items-center gap-2">
-                      <input
-                        id="sy-relogin-callback"
-                        type="text"
-                        autocomplete="off"
-                        spellcheck="false"
-                        class="sy-field min-w-0 flex-1 font-mono-ide"
-                        placeholder="http://localhost:.../callback?code=..."
-                        value={callbackInput()}
-                        onInput={(ev) => setCallbackInput(ev.currentTarget.value)}
-                        disabled={submittingCallback()}
-                      />
-                      <button
-                        type="submit"
-                        class="sy-btn sy-btn-soft shrink-0"
-                        disabled={!callbackInput().trim() || submittingCallback()}
-                      >
-                        {submittingCallback() ? 'Relaying…' : 'Relay'}
-                      </button>
-                    </div>
-                  </form>
-                </Show>
-              </div>
-            </Show>
-            {stepError$()}
-          </div>
-        );
-
-        const doneSummary = (step: LoginStep): string => {
-          switch (step) {
-            case 'copy':
-              return 'Code copied';
-            case 'open':
-              return `Opened ${host() || 'the sign-in page'}`;
-            case 'paste':
-              return 'Code pasted';
-            case 'wait':
-              return 'Approved';
-          }
-        };
-
-        const doneRow = (view: StepView) => (
-          <button
-            type="button"
-            class="sy-relogin-done-row sy-relogin-row-enter"
-            data-testid="relogin-done-row"
-            data-step={view.step}
-            onClick={() => reopen(view.index)}
-          >
-            <span class="text-[var(--sy-green)]">
-              <Icon name="check" size={18} />
-            </span>
-            <span class="flex-1 fs-13 text-[var(--sy-text-secondary)]">{doneSummary(view.step)}</span>
-            <Show when={view.step === 'copy' && userCode()}>
-              {(code) => (
-                <span class="font-mono-ide fs-12 text-[var(--sy-text-secondary)]">{code()}</span>
-              )}
-            </Show>
-          </button>
-        );
-
-        const stepCard = (step: LoginStep, kind: LoginFlowKind): JSX.Element => {
-          switch (step) {
-            case 'copy':
-              return copyCard();
-            case 'open':
-              return openCard(kind);
-            case 'paste':
-              return pasteCard();
-            case 'wait':
-              return waitCard(kind);
-          }
+        const ghostHost = () => host() || PLACEHOLDER_HOST;
+        const ghostCode = () => userCode() || PLACEHOLDER_CODE;
+        const controls: LoginViewControls = {
+          url,
+          copyState,
+          codeInput,
+          submittingCode,
+          stepError,
+          showCallbackHelper,
+          callbackInput,
+          submittingCallback,
+          copyShortcut: () => shortcutLabel('c', false, isApplePlatform()),
+          copyCode: () => void copyUserCode(),
+          continueAfterCopy: advance,
+          openUrl: advance,
+          copyUrl: () => void copyLoginUrl(),
+          openAgain: () => openSafeUrl(url()),
+          setCodeInput,
+          submitCode,
+          toggleCallbackHelper: () => setShowCallbackHelper((v) => !v),
+          setCallbackInput,
+          submitCallback,
+          reopen,
+          codeTextRef: (el) => {
+            codeTextRef = el;
+          },
+          codeInputRef: (el) => {
+            codeInputRef = el;
+          },
         };
 
         return (
@@ -897,156 +587,87 @@ export function ReloginDialog() {
             </div>
 
             <AutoHeight>
-              <div
-                ref={(el) => {
-                  bodyRef = el;
-                }}
-              >
-                <Show when={dialogPhase() === 'steps' && steps().length > 0}>
-                  <div class="flex flex-col gap-2 px-6 pb-[18px]" data-testid="relogin-progress">
-                    <div class="flex gap-1.5" aria-hidden="true">
-                      <For each={steps()} keyed={false}>
-                        {(_, i) => (
+              <div class="sy-relogin-stack px-6 pb-6">
+                <For each={ghosts()} keyed={(g) => g.key}>
+                  {(ghost) => (
+                    <div class="sy-relogin-layer sy-relogin-ghost" aria-hidden="true" inert>
+                      <LoginView
+                        state={ghost()}
+                        vendor={vendor()}
+                        label={req().label}
+                        host={ghostHost()}
+                        userCode={ghostCode()}
+                      />
+                    </div>
+                  )}
+                </For>
+                <div
+                  ref={(el) => {
+                    bodyRef = el;
+                  }}
+                  class="sy-relogin-layer"
+                >
+                  <Show
+                    when={dialogPhase() === 'fallback'}
+                    fallback={
+                      <LoginView
+                        state={viewState()}
+                        vendor={vendor()}
+                        label={req().label}
+                        host={host()}
+                        userCode={userCode()}
+                        live={controls}
+                      />
+                    }
+                  >
+                    <div class="sy-relogin-center flex flex-col gap-4">
+                      <Show when={errorMessage()}>
+                        {(err) => (
                           <div
-                            class={[
-                              'h-1 flex-1 rounded-sm transition-colors duration-200',
-                              i === current()
-                                ? 'bg-[var(--sy-blue)]'
-                                : i < furthest()
-                                  ? 'bg-[var(--sy-green)]'
-                                  : 'bg-[var(--sy-raised-strong)]',
-                            ]}
-                            data-state={
-                              i === current() ? 'current' : i < furthest() ? 'done' : 'upcoming'
-                            }
-                          />
+                            role="alert"
+                            class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3.5 py-2.5 fs-13 text-[var(--sy-red)]"
+                            data-testid="relogin-fallback-reason"
+                          >
+                            {err()}
+                          </div>
                         )}
-                      </For>
-                    </div>
-                    <div class="fs-11.5 font-medium text-[var(--sy-text-muted)]">
-                      Step {current() + 1} of {steps().length}
-                    </div>
-                  </div>
-                </Show>
-
-                <div class="flex flex-col gap-2.5 px-6 pb-6">
-                  <Switch>
-                    <Match when={dialogPhase() === 'starting'}>
-                      <div
-                        class="flex flex-col items-center gap-3.5 pt-10 pb-7"
-                        role="status"
-                        data-testid="relogin-starting"
+                      </Show>
+                      <p
+                        class="m-0 fs-13 leading-relaxed text-[var(--sy-text-secondary)]"
+                        data-testid="relogin-subscriptions-hint"
                       >
-                        <span
-                          class="sy-relogin-spinner"
-                          style={{ width: '28px', height: '28px' }}
-                          data-testid="relogin-spinner"
-                          aria-hidden="true"
-                        />
-                        <span class="fs-14 text-[var(--sy-text-secondary)]">
-                          Getting a sign-in link…
-                        </span>
-                      </div>
-                    </Match>
-
-                    <Match when={dialogPhase() === 'steps' && flow()}>
-                      {(kind) => (
-                        <div class="flex flex-col gap-2.5" data-testid="relogin-flow">
-                          <For each={visibleSteps()} keyed={(v) => `${v.index}:${v.folded ? 'row' : 'card'}`}>
-                            {(view) => (
-                              <Show when={view().folded} fallback={stepCard(view().step, kind())}>
-                                {doneRow(view())}
-                              </Show>
-                            )}
-                          </For>
-                        </div>
-                      )}
-                    </Match>
-
-                    <Match when={dialogPhase() === 'finishing'}>
-                      <div
-                        class="flex flex-col items-center gap-3.5 pt-10 pb-7"
-                        role="status"
-                        data-testid="relogin-finishing"
-                      >
-                        <span
-                          class="sy-relogin-spinner"
-                          style={{ width: '28px', height: '28px' }}
-                          data-testid="relogin-spinner"
-                          aria-hidden="true"
-                        />
-                        <span class="fs-14 text-[var(--sy-text-secondary)]">
-                          Checking {req().label}'s sign-in…
-                        </span>
-                      </div>
-                    </Match>
-
-                    <Match when={dialogPhase() === 'success'}>
-                      <div
-                        class="sy-relogin-enter flex flex-col items-center gap-3 pt-7 pb-3 text-center"
-                        role="status"
-                        data-testid="relogin-success"
-                      >
-                        <div class="flex h-16 w-16 items-center justify-center rounded-full bg-[var(--sy-green-soft)] text-[var(--sy-green)]">
-                          <Icon name="check" size={32} />
-                        </div>
-                        <div class="fs-18 font-semibold text-[var(--sy-text)]">
-                          {req().label} is connected
-                        </div>
-                        <div class="fs-13.5 text-[var(--sy-text-secondary)]">Saved to Agents.</div>
-                      </div>
-                    </Match>
-
-                    <Match when={dialogPhase() === 'fallback'}>
-                      <div class="sy-relogin-enter flex flex-col gap-4">
-                        <Show when={errorMessage()}>
-                          {(err) => (
-                            <div
-                              role="alert"
-                              class="rounded-[var(--sy-radius-md)] bg-[var(--sy-red-soft)] px-3.5 py-2.5 fs-13 text-[var(--sy-red)]"
-                              data-testid="relogin-fallback-reason"
-                            >
-                              {err()}
-                            </div>
-                          )}
-                        </Show>
-                        <p
-                          class="m-0 fs-13 leading-relaxed text-[var(--sy-text-secondary)]"
-                          data-testid="relogin-subscriptions-hint"
+                        You can also replace this subscription&apos;s login in{' '}
+                        <a
+                          href="/agents"
+                          class="font-medium text-[var(--sy-blue)]"
+                          data-testid="relogin-subscriptions-link"
+                          onClick={cancel}
                         >
-                          You can also replace this subscription&apos;s login in{' '}
-                          <a
-                            href="/agents"
-                            class="font-medium text-[var(--sy-blue)]"
-                            data-testid="relogin-subscriptions-link"
-                            onClick={cancel}
-                          >
-                            Agents
-                          </a>
-                          , or import an active login from a connected machine.
-                        </p>
-                        <div class="flex justify-end gap-2.5">
-                          <button
-                            type="button"
-                            class="sy-btn sy-relogin-btn-secondary"
-                            data-testid="relogin-cancel"
-                            onClick={cancel}
-                          >
-                            Close
-                          </button>
-                          <button
-                            type="button"
-                            class="sy-btn sy-btn-primary sy-relogin-btn"
-                            data-testid="relogin-retry"
-                            data-relogin-focus=""
-                            onClick={retry}
-                          >
-                            Try again
-                          </button>
-                        </div>
+                          Agents
+                        </a>
+                        , or import an active login from a connected machine.
+                      </p>
+                      <div class="flex justify-end gap-2.5">
+                        <button
+                          type="button"
+                          class="sy-btn sy-relogin-btn-secondary"
+                          data-testid="relogin-cancel"
+                          onClick={cancel}
+                        >
+                          Close
+                        </button>
+                        <button
+                          type="button"
+                          class="sy-btn sy-btn-primary sy-relogin-btn"
+                          data-testid="relogin-retry"
+                          data-relogin-focus=""
+                          onClick={retry}
+                        >
+                          Try again
+                        </button>
                       </div>
-                    </Match>
-                  </Switch>
+                    </div>
+                  </Show>
                 </div>
               </div>
             </AutoHeight>

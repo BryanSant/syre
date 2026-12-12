@@ -381,7 +381,7 @@ export function SessionChat(props: SessionChatProps) {
   };
 
   const showRelogin = (a: AgentAccount) => {
-    app.relogin.show(reloginRequest(a));
+    app.relogin.show(reloginRequest(a, app.subscriptions.loginFlows(a.agent)));
   };
 
   const respond = (a: ElicitationAnswer) => {

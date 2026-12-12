@@ -136,6 +136,7 @@ export default function AddAgentWizard(props: { onClose: () => void }) {
     app.relogin.show({
       accountId: '',
       provider: agent(),
+      loginFlows: app.subscriptions.loginFlows(agent()),
       subscriptionName: n,
       label: n,
       mode: 'add',

@@ -4,7 +4,11 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"slices"
 	"sort"
+	"sync"
+
+	"github.com/BryanSant/syre/internal/protocol"
 )
 
 //go:embed flows/*.json
@@ -38,4 +42,28 @@ func BuiltinFlows() []*CompiledFlow {
 		out = append(out, cf)
 	}
 	return out
+}
+
+// builtinFlowKinds maps each agent with a built-in flow to its candidate kinds.
+var builtinFlowKinds = sync.OnceValue(func() map[string][]protocol.LoginFlowKind {
+	out := map[string][]protocol.LoginFlowKind{}
+	for _, f := range BuiltinFlows() {
+		if !slices.Contains(out[f.Agent], f.Kind) {
+			out[f.Agent] = append(out[f.Agent], f.Kind)
+		}
+	}
+	return out
+})
+
+// FlowKinds returns the kinds of sign-in agent's built-in flows can walk the user
+// through, each once, in the order of the embedded flow files. An agent may have
+// several flows, picked at sign-in time by what its CLI shows (grok: device_link or
+// browser_link), so this is the set the browser lays out room for before the login
+// starts. An agent with no built-in flow gets an empty, non-nil list.
+func FlowKinds(agent string) []protocol.LoginFlowKind {
+	kinds := builtinFlowKinds()[agent]
+	if kinds == nil {
+		return []protocol.LoginFlowKind{}
+	}
+	return slices.Clone(kinds)
 }

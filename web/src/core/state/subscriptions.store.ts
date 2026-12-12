@@ -7,6 +7,7 @@ import type {
   SubscriptionProviderId,
   UpdateSubscriptionRequest,
 } from '../models/subscription.models';
+import type { LoginFlowKind } from '../models/agent-chat.models';
 import type { ApiClientService } from '../services/api-client.service';
 
 /** The fleet's subscriptions: one per agent account, its sign-in shared by every machine. */
@@ -43,7 +44,13 @@ export class SubscriptionsStore {
     const [loaded, setLoaded] = createSignal(false);
     this.loaded = loaded;
     this.setLoaded = setLoaded;
-    const [roster, setRoster] = createSignal<AgentRoster>({ inactive: [], order: [], by_use: false, arranged: false });
+    const [roster, setRoster] = createSignal<AgentRoster>({
+      inactive: [],
+      order: [],
+      by_use: false,
+      arranged: false,
+      login_flows: {},
+    });
     this.roster = roster;
     this.setRoster = setRoster;
     const [addAgentOpen, setAddAgentOpen] = createSignal(false);
@@ -82,13 +89,24 @@ export class SubscriptionsStore {
     }
   }
 
+  /** The kinds of sign-in agent's login may take (empty: none built in, or not loaded yet). */
+  loginFlows(agent: string): readonly LoginFlowKind[] {
+    return this.roster().login_flows[agent] ?? [];
+  }
+
   /** The agents a person set aside: installed, but out of the roster and the footer. */
   inactiveAgents(): string[] {
     return this.roster().inactive;
   }
 
   private applyRoster(r: AgentRoster): void {
-    this.setRoster({ inactive: r.inactive ?? [], order: r.order ?? [], by_use: !!r.by_use, arranged: !!r.arranged });
+    this.setRoster({
+      inactive: r.inactive ?? [],
+      order: r.order ?? [],
+      by_use: !!r.by_use,
+      arranged: !!r.arranged,
+      login_flows: r.login_flows ?? {},
+    });
   }
 
   /** The hub's list after a change; the roster changes with it, so it is read again. */
