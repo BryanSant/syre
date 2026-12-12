@@ -33,7 +33,7 @@ import {
 import './ReloginDialog.css';
 
 /** Where the login itself is: running (starting or in steps), or past it. */
-type LoginPhase = 'running' | 'finishing' | 'success' | 'fallback';
+type LoginPhase = 'running' | 'success' | 'fallback';
 
 /** What the dialog shows: `starting` and `steps` split the running login by readiness. */
 type DialogPhase = LoginViewPhase | 'fallback';
@@ -97,18 +97,18 @@ function isTypingTarget(el: Element | null): boolean {
  * stacks, besides the live state, a hidden ghost (`visibility: hidden`, `aria-hidden`,
  * `inert`, no ids or test ids, placeholder code and host) of every state it can show for the
  * agent's candidate flow kinds (`ReloginRequest.loginFlows`, known before the login starts,
- * plus the kind the worker names): starting, each step with the rows folded above it,
- * finishing and success. The cell is as tall as the tallest of them at any width or zoom,
- * with no measuring; the progress segments sit at its top and the state is centered below
- * them. A state change crossfades (150ms; none under reduced motion). Only the fallback,
+ * plus the kind the worker names): starting, each step with the rows folded above it, and
+ * success. The cell is as tall as the tallest of them at any width or zoom, with no
+ * measuring; the progress segments sit at its top and the state is centered below them. A state change crossfades (150ms; none under reduced motion). Only the fallback,
  * whose text varies, and the rare extras (a step's error, the localhost relay) can outgrow
  * the cell: AutoHeight then glides the body to fit, under a fixed top edge (ModalDialog
  * `align="top"`).
  *
- * Success comes from the login's done event or from the account probe seeing the
- * subscription signed in again after it was seen signed out; a reauth whose done event
- * arrives before the probe agrees verifies it first ("finishing"). URL, code and pasted
- * values are cleared whenever the login ends, and the login is canceled on close/unmount.
+ * Success comes from the login's done event, which the hub sends only once it has saved the
+ * new sign-in, or, after a handover to the terminal (which sends no done event), from the
+ * account probe seeing the subscription signed in again after it was seen signed out. URL,
+ * code and pasted values are cleared whenever the login ends, and the login is canceled on
+ * close/unmount.
  */
 export function ReloginDialog() {
   const app = useApp();
@@ -252,28 +252,6 @@ export function ReloginDialog() {
     activeLoginId = loginId;
   };
 
-  const verifySignedIn = async (req: ReloginRequest) => {
-    if (req.mode === 'add' || !req.accountId) {
-      completeWithSuccess(req);
-      return;
-    }
-    const delays = [0, 600, 1200];
-    for (const delayMs of delays) {
-      if (delayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
-      if (app.relogin.request() !== req || phase() === 'success') return;
-      await app.agentAccounts.refresh(req.accountId);
-      if (app.relogin.request() !== req || phase() === 'success') return;
-      const acct = app.agentAccounts.find(req.accountId);
-      if (acct && acct.auth?.state !== 'logged_out') {
-        completeWithSuccess(req);
-        return;
-      }
-    }
-    enterFallback('Sign-in finished, but the subscription still appears signed out.');
-  };
-
   const onEvent = (ev: AgentLoginEvent) => {
     if (!activeLoginId || ev.login_id !== activeLoginId) return;
     const req = app.relogin.request();
@@ -312,22 +290,10 @@ export function ReloginDialog() {
         }
         break;
       }
-      case 'done': {
+      case 'done':
         activeLoginId = '';
-        if (req.mode === 'add' || !req.accountId) {
-          completeWithSuccess(req);
-          return;
-        }
-        const acct = app.agentAccounts.find(req.accountId);
-        if (acct && acct.auth?.state !== 'logged_out') {
-          completeWithSuccess(req);
-          return;
-        }
-        clearSensitiveState();
-        setPhase('finishing');
-        void verifySignedIn(req);
+        completeWithSuccess(req);
         break;
-      }
       case 'error':
         activeLoginId = '';
         enterFallback(ev.message || '');

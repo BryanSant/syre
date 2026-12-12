@@ -129,7 +129,8 @@ Extends `internal/worker/login` and `internal/subscription/login.go`:
 - **Isolated staging dir:** Subscription sign-in launches the CLI login flow inside a temporary `0700` staging directory (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `COPILOT_HOME`, `GH_CONFIG_DIR`, `MUSE_AUTH_PATH`, `XDG_CONFIG_HOME`) so host logins are never mutated.
 - **Device-code & paste-code flows:** Existing declarative PTY flows (`internal/worker/login/flows/*.json`) extract verification URLs, device user codes, and paste prompts and stream `AgentLoginEvent` to the requesting browser over WebSocket. Each flow declares its `kind` (`device_code`: type a one-time code on the provider's site; `device_link`: the link carries the code, shown only to check it matches; `paste_back`: paste an authorization code back into Syre; `browser_link`: open a link, no code), and every event after the flow is selected carries it as `flow`, so the browser knows the steps ahead from the first event.
 - **Localhost OAuth callback paste relay:** When a CLI binds `127.0.0.1:<ephemeral_port>` and redirects the user's remote browser to `http://localhost:<port>/callback?code=...&state=...`, the user pastes the redirect URL into the PWA modal. The hub forwards `agent.login.callback` over WebSocket to `syred`, which executes a local `GET http://127.0.0.1:<port>/callback?...` against the waiting CLI listener (preserving the exact `redirect_uri` without OAuth mismatch).
-- **Harvest & upload:** On `LoginEventDone`, `syred` calls `provider.Harvest(stagingDir)`, sends the resulting `CredentialBundle` back to the hub over WebSocket, and wipes the staging directory.
+- **Harvest & upload:** On `LoginEventDone`, `syred` calls `provider.Harvest(stagingDir)`, sends the resulting `CredentialBundle` back to the hub over WebSocket (`credential.harvest.result` with the login id), wipes the staging directory, and only then forwards the done event.
+- **Done means saved:** the hub relays done to the browser only once it has saved that harvest (`HarvestReplace`). The two messages may be handled in either order, so whichever comes first waits on the sign-in's record. A harvest that failed or could not be saved turns done into an error ("Signed in, but Syre couldn't save the new sign-in: …"), and a done whose harvest has not come within 30 seconds (`loginHarvestWait`) ends the same way, rather than waiting forever.
 - **One-click import:** `POST /api/subscriptions/import-from-machine` asks an online worker to `Harvest(hostHome)` for a provider and store it as a named subscription.
 
 ### 5. Hub OAuth Refresh Loop, Pooling & Zero-Token `429` Failover
@@ -185,7 +186,9 @@ model's help; only a login that can't be renewed comes back to the user.
 - **Handing it to the user.** The footer alert, the chat's auth error card and the
   Agents view's Sign in button open the sign-in dialog (`ReloginDialog`), which runs
   the agent's own login flow on a machine (device code, paste-back code, or browser link,
-  driven by `internal/worker/login/flows/`) and closes once the account reports signed in.
+  driven by `internal/worker/login/flows/`) and shows success on the login's done event,
+  which means the new sign-in is saved; after a handover to the terminal (no done event) it
+  closes once the account reports signed in.
   The roster (`GET /api/agents/roster`, `login_flows`) names each agent's candidate flow
   kinds (`login.FlowKinds`; Grok has two, picked by what its CLI shows), so the dialog
   reserves room for every step it may show before the login starts and keeps one height.

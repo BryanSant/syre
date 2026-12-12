@@ -10,7 +10,7 @@ export type LoginStep = 'copy' | 'open' | 'paste' | 'wait';
 export type CopyState = 'idle' | 'copied' | 'failed';
 
 /** What the body shows, short of the fallback (whose text varies, so it is never reserved). */
-export type LoginViewPhase = 'starting' | 'steps' | 'finishing' | 'success';
+export type LoginViewPhase = 'starting' | 'steps' | 'success';
 
 /** One state of the body: a phase, and for `steps` the flow kind and where in it the user is. */
 export interface LoginViewState {
@@ -66,7 +66,7 @@ function visibleSteps(list: readonly LoginStep[], cur: number, furthest: number)
 /**
  * Every state the body can show for the candidate flow kinds: starting, each step of each
  * kind as it looks then (the rows folded above it included, and a step reopened from a later
- * one), finishing and success. Two positions that look the same are laid out once.
+ * one) and success. Two positions that look the same are laid out once.
  */
 export function ghostStatesFor(kinds: readonly LoginFlowKind[]): GhostState[] {
   const plain = (phase: LoginViewPhase): GhostState => ({ key: phase, phase, kind: null, current: 0, furthest: 0 });
@@ -85,7 +85,7 @@ export function ghostStatesFor(kinds: readonly LoginFlowKind[]): GhostState[] {
       }
     }
   }
-  out.push(plain('finishing'), plain('success'));
+  out.push(plain('success'));
   return out;
 }
 
@@ -564,10 +564,6 @@ export function LoginView(props: LoginViewProps) {
                 </For>
               </div>
             )}
-          </Match>
-
-          <Match when={props.state.phase === 'finishing'}>
-            {pending(<>Checking {props.label}'s sign-in…</>, 'relogin-finishing')}
           </Match>
 
           <Match when={props.state.phase === 'success'}>

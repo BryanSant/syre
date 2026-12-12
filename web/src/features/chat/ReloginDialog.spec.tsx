@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppContext, createAppContainer } from '../../core/app-context';
 import type { AgentLoginEvent, AgentLoginStart, LoginFlowKind } from '../../core/models/agent-chat.models';
 import type { Worker } from '../../core/models/syre.models';
+import { codexLoggedOut, fleetAccount } from '../../testing/agent-chat.fixtures';
 import { ReloginDialog } from './ReloginDialog';
 import type { ReloginRequest } from './relogin.service';
 
@@ -303,6 +304,21 @@ describe('ReloginDialog', () => {
     view.unmount();
   });
 
+  it('a reauth trusts done: success at once, while the account still reads signed out', () => {
+    const { app, emit, view } = setup({ provider: 'codex', label: 'Codex', mode: 'reauth', accountId: 'codex' });
+    app.agentAccounts.apply([fleetAccount(codexLoggedOut(), 'w-1')]);
+    flush();
+    const refresh = vi.spyOn(app.agentAccounts, 'refresh');
+    emit({ kind: 'url', flow: 'device_code', url: 'https://auth.openai.com/codex/device' });
+    emit({ kind: 'user_code', flow: 'device_code', user_code: '7KQD-M2XF' });
+    emit({ kind: 'done', flow: 'device_code' });
+    expect(screen.getByTestId('relogin-success')).toHaveTextContent('Codex is connected');
+    expect(app.agentAccounts.find('codex')?.auth?.state).toBe('logged_out');
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('relogin-fallback-reason')).toBeNull();
+    view.unmount();
+  });
+
   it('closing cancels the login on the worker', () => {
     const { emit, cancel, app, view } = setup();
     emit({ kind: 'url', flow: 'browser_link', url: 'https://accounts.x.ai/oauth?x=1' });
@@ -350,7 +366,6 @@ describe('ReloginDialog', () => {
       expect(text).toContain('Opened accounts.example.com');
       expect(text).toContain('Getting a sign-in link…');
       expect(text).toContain('Grok is connected');
-      expect(text).toContain("Checking Grok's sign-in…");
       expect(text).not.toContain('Copy your one-time code');
       expect(text).not.toContain('Paste your authorization code');
       view.unmount();

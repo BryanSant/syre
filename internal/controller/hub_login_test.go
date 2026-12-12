@@ -196,7 +196,14 @@ func TestHubAgentLoginRelayScopedToRequestingSession(t *testing.T) {
 		t.Fatalf("unexpected PTY frame: ft=%d tid=%s payload=%q err=%v", ft, tid, string(payload), err)
 	}
 
-	// Worker emits done -> requester receives done; bystander received nothing at all.
+	// Worker ships the harvest, then emits done -> requester receives done once the hub has
+	// saved it; bystander received nothing at all.
+	fw.send(protocol.MsgCredentialHarvestResult, protocol.CredentialHarvestResult{
+		LoginID:  loginID,
+		Provider: "claude",
+		Found: []protocol.HarvestedCredential{{AuthType: protocol.SubscriptionAuthAPIKey,
+			Bundle: &protocol.CredentialBundle{EnvVars: map[string]string{"ANTHROPIC_API_KEY": "sk-relay-0000000000"}}}},
+	})
 	fw.send(protocol.MsgAgentLoginEvent, protocol.AgentLoginEvent{
 		LoginID:   loginID,
 		AccountID: "claude",

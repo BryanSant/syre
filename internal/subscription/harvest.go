@@ -32,13 +32,25 @@ func (s *Service) onHarvestResult(ctx context.Context, machine string, env proto
 		s.logger.Warn("dropping a sign-in harvest no login on this machine asked for", "worker_id", machine, "login_id", res.LoginID)
 		return
 	}
-	if res.Error != "" || len(res.Found) == 0 || res.Found[0].Bundle == nil {
+	s.settleHarvest(l, s.saveSignInHarvest(ctx, l, res))
+}
+
+// saveSignInHarvest saves the credential sign-in l's machine shipped as l's subscription,
+// and says how that ended.
+func (s *Service) saveSignInHarvest(ctx context.Context, l *login, res protocol.CredentialHarvestResult) harvestOutcome {
+	switch {
+	case res.Error != "":
 		s.logger.Warn("subscription sign-in harvest failed", "login_id", res.LoginID, "provider", l.provider, "err", res.Error)
-		return
+		return harvestOutcome{failure: res.Error}
+	case len(res.Found) == 0 || res.Found[0].Bundle == nil:
+		s.logger.Warn("subscription sign-in harvest found no credential", "login_id", res.LoginID, "provider", l.provider)
+		return harvestOutcome{failure: "the machine found no credential after the sign-in."}
 	}
 	if _, err := s.SaveHarvested(ctx, l.subscriptionName, l.provider, res.Found[0], 2, HarvestReplace); err != nil {
 		s.logger.Warn("save harvested credential failed", "login_id", res.LoginID, "subscription", l.subscriptionName, "err", err)
+		return harvestOutcome{failure: err.Error()}
 	}
+	return harvestOutcome{}
 }
 
 // onRequestedHarvest hands a result with a request id to what asked for it: a sign-in

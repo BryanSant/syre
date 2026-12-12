@@ -21,6 +21,90 @@ type login struct {
 	subscriptionName string
 	browser          Browser
 	ptyID            string
+
+	// Every sign-in's machine ships the credential it staged (credential.harvest.result)
+	// before its done event, but the two can be handled in either order. The browser is
+	// told done only once the credential is saved: whichever comes first waits here.
+	//
+	// harvest is how saving the shipped credential ended (nil until it has).
+	harvest *harvestOutcome
+	// done is the machine's done event, held until harvest is in, and doneTimer ends the
+	// wait for a harvest that never comes (loginHarvestWait).
+	done      *protocol.AgentLoginEvent
+	doneTimer *time.Timer
+}
+
+// harvestOutcome is how saving a sign-in's shipped credential ended: failure is why it
+// was not saved ("" when it was).
+type harvestOutcome struct {
+	failure string
+}
+
+// loginHarvestWait bounds how long a sign-in's done event waits for its machine's
+// harvest. The machine ships the harvest just before done, so it only runs out when the
+// harvest was lost (the stage was cancelled under the sign-in).
+const loginHarvestWait = 30 * time.Second
+
+// endLoginLocked forgets sign-in l, its handover PTY and its harvest wait. s.mu is held.
+func (s *Service) endLoginLocked(l *login) {
+	if s.logins[l.loginID] == l {
+		delete(s.logins, l.loginID)
+	}
+	if l.ptyID != "" {
+		delete(s.loginPtys, l.ptyID)
+	}
+	if l.doneTimer != nil {
+		l.doneTimer.Stop()
+		l.doneTimer = nil
+	}
+}
+
+// finishedEvent is the event the browser gets for sign-in done event done once its
+// harvest ended as h: done itself when the credential was saved, else an error saying
+// why it was not.
+func finishedEvent(done protocol.AgentLoginEvent, h harvestOutcome) protocol.AgentLoginEvent {
+	if h.failure == "" {
+		return done
+	}
+	done.Kind = protocol.LoginEventError
+	done.Message = "Signed in, but Syre couldn't save the new sign-in: " + h.failure
+	done.At = time.Now().UTC()
+	return done
+}
+
+// settleHarvest records how saving sign-in l's credential ended and, when its done event
+// is already held, finishes the sign-in. A sign-in that ended meanwhile is left alone.
+func (s *Service) settleHarvest(l *login, h harvestOutcome) {
+	s.mu.Lock()
+	if s.logins[l.loginID] != l {
+		s.mu.Unlock()
+		return
+	}
+	l.harvest = &h
+	if l.done == nil {
+		s.mu.Unlock()
+		return
+	}
+	ev := finishedEvent(*l.done, h)
+	s.endLoginLocked(l)
+	target := l.browser
+	s.mu.Unlock()
+	target.Send(protocol.MsgAgentLoginEvent, ev)
+}
+
+// harvestMissing fails sign-in l whose done event waited loginHarvestWait for a harvest
+// that never came.
+func (s *Service) harvestMissing(l *login) {
+	s.mu.Lock()
+	if s.logins[l.loginID] != l || l.harvest != nil || l.done == nil {
+		s.mu.Unlock()
+		return
+	}
+	ev := finishedEvent(*l.done, harvestOutcome{failure: "the machine never sent it."})
+	s.endLoginLocked(l)
+	target := l.browser
+	s.mu.Unlock()
+	target.Send(protocol.MsgAgentLoginEvent, ev)
 }
 
 // HandleLoginMessage relays agent.login.start/code/cancel/callback from browser b to
@@ -247,16 +331,26 @@ func (s *Service) onLoginEvent(machine string, env protocol.Envelope) {
 		l.ptyID = ev.PtyID
 		s.loginPtys[ev.PtyID] = l
 	}
-	if ev.Kind == protocol.LoginEventDone || ev.Kind == protocol.LoginEventError {
-		delete(s.logins, ev.LoginID)
-		if l.ptyID != "" {
-			delete(s.loginPtys, l.ptyID)
+	ev.WorkerID = machine
+	switch ev.Kind {
+	case protocol.LoginEventDone:
+		if l.harvest == nil {
+			if l.done == nil {
+				l.done = &ev
+				l.doneTimer = time.AfterFunc(s.harvestWait, func() { s.harvestMissing(l) })
+			}
+			s.mu.Unlock()
+			return
 		}
+		ev = finishedEvent(ev, *l.harvest)
+		s.endLoginLocked(l)
+	case protocol.LoginEventError:
+		s.endLoginLocked(l)
+	case protocol.LoginEventURL, protocol.LoginEventUserCode, protocol.LoginEventNeedsCode, protocol.LoginEventHandover:
 	}
 	target := l.browser
 	s.mu.Unlock()
 
-	ev.WorkerID = machine
 	target.Send(protocol.MsgAgentLoginEvent, ev)
 }
 
@@ -269,7 +363,7 @@ func (s *Service) BrowserGone(b Browser) {
 	}
 	var cancels []cancelReq
 	s.mu.Lock()
-	for id, l := range s.logins {
+	for _, l := range s.logins {
 		if l.browser != b {
 			continue
 		}
@@ -277,10 +371,7 @@ func (s *Service) BrowserGone(b Browser) {
 			machine: l.machine,
 			req:     protocol.AgentLoginCancel{LoginID: l.loginID, AccountID: l.accountID},
 		})
-		if l.ptyID != "" {
-			delete(s.loginPtys, l.ptyID)
-		}
-		delete(s.logins, id)
+		s.endLoginLocked(l)
 	}
 	s.mu.Unlock()
 
@@ -298,7 +389,7 @@ func (s *Service) cleanupMachineLogins(machine string) {
 	var notes []notify
 	now := time.Now().UTC()
 	s.mu.Lock()
-	for id, l := range s.logins {
+	for _, l := range s.logins {
 		if l.machine != machine {
 			continue
 		}
@@ -313,10 +404,7 @@ func (s *Service) cleanupMachineLogins(machine string) {
 				At:        now,
 			},
 		})
-		if l.ptyID != "" {
-			delete(s.loginPtys, l.ptyID)
-		}
-		delete(s.logins, id)
+		s.endLoginLocked(l)
 	}
 	s.mu.Unlock()
 

@@ -186,6 +186,9 @@ type Service struct {
 	// logins are the active sign-ins by login id, loginPtys the same by handover PTY id.
 	logins    map[string]*login
 	loginPtys map[string]*login
+	// harvestWait is how long a sign-in's done event waits for its harvest
+	// (loginHarvestWait; tests shorten it).
+	harvestWait time.Duration
 	// harvestWaiters wait for the harvest of an import from a machine, by request id.
 	harvestWaiters map[string]chan protocol.CredentialHarvestResult
 	// autoHarvests are the sign-in detections asked of machines, by request id (detect.go).
@@ -215,6 +218,7 @@ func New(d Deps) *Service {
 		logger:         d.Logger,
 		logins:         map[string]*login{},
 		loginPtys:      map[string]*login{},
+		harvestWait:    loginHarvestWait,
 		harvestWaiters: map[string]chan protocol.CredentialHarvestResult{},
 		autoHarvests:   map[string]autoHarvest{},
 		leases:         map[string]string{},
