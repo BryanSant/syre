@@ -281,7 +281,7 @@ func (s *Service) contextPack(ctx context.Context, q store.Question) string {
 			return ""
 		}
 		fmt.Fprintf(&b, "Asked by: %s in chat %s (%q) on %s, working directory %s.\n", agentLabel(cs), cs.SID, cs.Title, s.links.Label(ctx, cs.WorkerID), cs.Cwd)
-		evs, err := s.store.ListChatEvents(ctx, cs.ID, 0, 5000)
+		evs, err := s.store.ListChatEventsBefore(ctx, cs.ID, 0, chatEventScanLimit)
 		if err != nil {
 			return b.String()
 		}

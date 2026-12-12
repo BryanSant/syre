@@ -283,7 +283,7 @@ func (c *chatToolCalls) get(ctx context.Context) []*protocol.AgentToolCall {
 		return c.calls
 	}
 	c.loaded = true
-	evs, err := c.s.store.ListChatEvents(ctx, c.chatID, 0, 5000)
+	evs, err := c.s.store.ListChatEventsBefore(ctx, c.chatID, 0, chatEventScanLimit)
 	if err != nil {
 		return nil
 	}

@@ -36,6 +36,11 @@ type ContextTurns struct {
 	Reason    string        `json:"reason,omitempty"`
 }
 
+// chatEventScanLimit is how many of a chat's newest stored events are read to rebuild
+// its recent context: the turns before a question, its tool calls, the orchestrator's
+// context pack. Newest, so a long chat yields what led up to the question, not its start.
+const chatEventScanLimit = 5000
+
 const (
 	defaultEarlierTurnsLimit = 8
 	maxEarlierTurnsLimit     = 20
@@ -59,7 +64,7 @@ func (s *Service) EarlierTurns(ctx context.Context, id string, limit int) (Conte
 	var events []protocol.AgentChatEvent
 	switch {
 	case q.ChatID != "":
-		rows, err := s.store.ListChatEvents(ctx, q.ChatID, 0, 5000)
+		rows, err := s.store.ListChatEventsBefore(ctx, q.ChatID, 0, chatEventScanLimit)
 		if err != nil {
 			return ContextTurns{}, err
 		}

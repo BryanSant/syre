@@ -93,6 +93,49 @@ func TestEarlierTurnsManagedChat(t *testing.T) {
 	}
 }
 
+// A chat longer than the scan window yields the turns just before the question, not
+// the ones it started with.
+func TestEarlierTurnsLongChatReadsNewest(t *testing.T) {
+	t.Parallel()
+	s, st := newTestService(t)
+	chat := newTestChat(t, st, "claude")
+	var seq int64
+	add := func(ev protocol.AgentChatEvent) {
+		t.Helper()
+		seq++
+		ev.ChatID, ev.Seq = chat.ID, seq
+		raw, err := json.Marshal(ev, protocol.JSONOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.AppendChatEvent(t.Context(), store.ChatEvent{
+			ChatID: chat.ID, Seq: seq, Kind: ev.Kind, JSON: string(raw),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: "the very first ask"})
+	for range chatEventScanLimit {
+		add(protocol.AgentChatEvent{Kind: protocol.EventStatus})
+	}
+	add(protocol.AgentChatEvent{Kind: protocol.EventUserMessage, Text: "the latest ask"})
+	add(protocol.AgentChatEvent{Kind: protocol.EventMessage, Text: "Done. Ship it?"})
+	q, err := st.CreateQuestion(t.Context(), store.Question{
+		ChatID: chat.ID, Kind: store.QuestionKindQuestion, Source: store.QuestionSourceProse,
+		Prompt: "Ship it?", Context: "Done. Ship it?", AllowText: true, Status: store.QuestionOpen,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.EarlierTurns(t.Context(), q.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Turns) != 1 || res.Turns[0].Text != "the latest ask" {
+		t.Fatalf("turns = %+v, want only the latest ask", res.Turns)
+	}
+}
+
 func TestEarlierTurnsObservedSession(t *testing.T) {
 	t.Parallel()
 	obs := &stubTranscriptObserved{

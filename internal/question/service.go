@@ -42,7 +42,6 @@ type Store interface {
 	GetChatSession(ctx context.Context, id string) (store.ChatSession, error)
 	UpdateChatSession(ctx context.Context, s store.ChatSession) error
 	DeleteChatSession(ctx context.Context, id string) error
-	ListChatEvents(ctx context.Context, chatID string, afterSeq int64, limit int) ([]store.ChatEvent, error)
 	ListChatEventsBefore(ctx context.Context, chatID string, beforeSeq int64, limit int) ([]store.ChatEvent, error)
 
 	GetIssue(ctx context.Context, id string) (store.Issue, error)
